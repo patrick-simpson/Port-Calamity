@@ -14,17 +14,17 @@ from mathutils import Vector, Matrix
 
 LOOKS = {
     # Late sun, warm, long shadows, light aerial haze.
-    'golden': dict(haze_lum=1.4, sun_elev=9.0, sun_az=None, sun_strength=4.2, sun_angle=0.6, aerosol=2.2, air=1.0, ozone=1.0,
+    'golden': dict(haze_D=12000.0, haze_far=(1500.0, 8000.0, 0.5), haze_skyfix=True, clouds=0.35, haze_lum=1.4, sun_elev=9.0, sun_az=None, sun_strength=4.2, sun_angle=0.6, aerosol=1.5, air=1.0, ozone=1.0,
                    sky_strength=0.36, haze=0.00004, haze_color=(1.0, 0.86, 0.70), haze_aniso=0.7,
                    wet=0.0, night=0.0, lamps=False, exposure=-0.3, look='Medium High Contrast', bloom=0.6,
                    mist=None, grass=False, fstop=11.0, fill=0.3),
     # Mid afternoon: high clean sun, blue sky, glitter on the water.
-    'afternoon': dict(haze_lum=1.6, sun_elev=38.0, sun_az=None, sun_strength=4.4, sun_angle=0.55, aerosol=1.0, air=1.0, ozone=1.0,
-                      sky_strength=0.11, haze=0.00004, haze_color=(0.86, 0.92, 1.0), haze_aniso=0.6,
-                      wet=0.0, night=0.0, lamps=False, exposure=-1.8, look='Punchy', bloom=0.5,
-                      mist=None, grass=True, fstop=11.0, fill=0.12),
+    'afternoon': dict(haze_D=12000.0, haze_far=(1500.0, 8000.0, 0.5), haze_skyfix=True, clouds=0.3, haze_lum=1.6, sun_elev=38.0, sun_az=None, sun_strength=4.4, sun_angle=0.55, aerosol=1.0, air=1.0, ozone=1.0,
+                      sky_strength=0.15, haze=0.00004, haze_color=(0.86, 0.92, 1.0), haze_aniso=0.6,
+                      wet=0.0, night=0.0, lamps=False, exposure=-1.3, look='Punchy', bloom=0.5,
+                      mist=None, grass=True, fstop=11.0, fill=0.2),
     # Clear morning (the falls): low-ish warm sun, a little haze.
-    'morning': dict(haze_lum=1.4, sun_elev=16.0, sun_az=None, sun_strength=4.0, sun_angle=0.6, aerosol=1.6, air=1.0, ozone=1.0,
+    'morning': dict(haze_D=12000.0, haze_far=(1500.0, 8000.0, 0.5), haze_skyfix=True, clouds=0.25, haze_lum=1.4, sun_elev=16.0, sun_az=None, sun_strength=4.0, sun_angle=0.6, aerosol=1.6, air=1.0, ozone=1.0,
                     sky_strength=0.2, haze=0.00004, haze_color=(1.0, 0.92, 0.82), haze_aniso=0.7,
                     wet=0.1, night=0.0, lamps=False, exposure=-1.2, look='Medium High Contrast', bloom=0.6,
                     mist=None, grass=True, fstop=8.0, fill=0.3),
@@ -299,14 +299,37 @@ def enhance(mat, info, cls, L, ctx):
         ao = nb.n('ShaderNodeAmbientOcclusion', samples=8); ao.inputs['Distance'].default_value = 0.6
         aok = nb.maprange(ao.outputs['AO'], 0.0, 1.0, 0.72, 1.0)
         weather = nb.maprange(nb.noise(pos, scale=0.35, detail=5.0, rough=0.6), 0.3, 0.7, 0.88, 1.06)
+        mpath = (ctx.get('path') or '').lower()
+        if '/ground' in mpath or 'terrain' in mpath:
+            # Open ground (lawns, verges, asphalt): the game's sheet tiles every few metres, which reads flat and printed
+            # from any height. Break it with patches tens of metres across (dry and lush, worn and fresh) plus a finer mottle.
+            big = nb.maprange(nb.noise(pos, scale=0.025, detail=4.0, rough=0.55), 0.3, 0.7, 0.74, 1.10)
+            mid = nb.maprange(nb.noise(pos, scale=0.16, detail=5.0, rough=0.6), 0.25, 0.75, 0.86, 1.06)
+            weather = nb.math('MULTIPLY', big, mid)
         k = nb.math('MULTIPLY', aok, weather)
         kc = nb.n('ShaderNodeCombineXYZ'); nb.link(k, kc.inputs[0]); nb.link(k, kc.inputs[1]); nb.link(k, kc.inputs[2])
         base = nb.mixc(1.0, base, kc.outputs[0], 'MULTIPLY')
         # Roughness varies a little with the same weathering.
         rough = nb.math('ADD', rough, nb.maprange(nb.noise(pos, scale=1.7, detail=4.0), 0.3, 0.7, -0.08, 0.08), clamp=True)
+    is_ramp = 'stunt-park' in (ctx.get('path') or '').lower() and (info.get('color') or '').lower() == '#4a5560'
+    if is_ramp and not isinstance(base, tuple):
+        # The stunt ramps' sides: the game's dark slate read as a black box. Painted steel plate instead: lighter blue-grey,
+        # welded panels every 1.2 m with darker seams, bolt heads, scuffs and rust bloom low down, semi-gloss paint.
+        sp_ = nb.n('ShaderNodeSeparateXYZ'); nb.link(pos, sp_.inputs[0])
+        along = nb.math('ADD', sp_.outputs['X'], sp_.outputs['Y'])
+        seam = nb.maprange(nb.math('ABSOLUTE', nb.math('SUBTRACT', nb.math('FRACT', nb.math('DIVIDE', along, 1.2)), 0.5)), 0.47, 0.5, 1.0, 0.45)
+        hseam = nb.maprange(nb.math('ABSOLUTE', nb.math('SUBTRACT', nb.math('FRACT', nb.math('DIVIDE', sp_.outputs['Z'], 0.9)), 0.5)), 0.475, 0.5, 1.0, 0.6)
+        scuff = nb.maprange(nb.noise(pos, scale=6.0, detail=10.0, rough=0.7), 0.55, 0.72, 1.0, 1.6)
+        rust = nb.maprange(sp_.outputs['Z'], 0.0, 0.8, 1.0, 0.0, smooth=True)
+        rust = nb.math('MULTIPLY', rust, nb.maprange(nb.noise(pos, scale=2.5, detail=6.0), 0.45, 0.65))
+        kk = nb.math('MULTIPLY', nb.math('MULTIPLY', seam, hseam), scuff)
+        kc2 = nb.n('ShaderNodeCombineXYZ'); [nb.link(kk, kc2.inputs[i_]) for i_ in range(3)]
+        base = nb.mixc(1.0, nb.mixc(1.0, base, (2.9, 2.8, 2.6, 1), 'MULTIPLY'), kc2.outputs[0], 'MULTIPLY')
+        base = nb.mixc(nb.math('MULTIPLY', rust, 0.7), base, (0.16, 0.06, 0.025, 1))
+        rough = nb.maprange(scuff, 1.0, 1.6, 0.38, 0.62)
     # Windows painted into the game's facade textures: dark or bluish texels become real glazing (smooth, reflective,
     # darker body), and at night a share of them light up warm, window by window.
-    tex = base_texture(P) if cls == 'surface' else None
+    tex = base_texture(P) if cls == 'surface' and not is_ramp else None
     win = None
     em_src0 = linked_from(P.inputs['Emission Color'])
     alpha_win = None
@@ -314,7 +337,7 @@ def enhance(mat, info, cls, L, ctx):
         # buildings.py models: vertex alpha strictly between 0 and 1 marks a window (the game lights them at night).
         al = nb.attr('_ALPHA', out='Fac')
         alpha_win = nb.math('MULTIPLY', nb.math('GREATER_THAN', al, 0.02), nb.math('LESS_THAN', al, 0.98))
-        if ctx.get('no_alpha_win'):
+        if ctx.get('no_alpha_win') or is_ramp:
             # The riverfront models (the mills) do not follow that contract: read as glazing, a whole mill became a
             # black mirror. Their windows come from the texture alone.
             alpha_win = nb.math('MULTIPLY', alpha_win, 0.0)
@@ -779,7 +802,49 @@ def setup_world(L, sun_dir_b, cam_fwd=None):
             except Exception:
                 pass
     bg = nb.n('ShaderNodeBackground'); bg.inputs['Strength'].default_value = L['sky_strength']
-    nb.link(sky.outputs['Color'], bg.inputs['Color'])
+    skycol = sky.outputs['Color']
+    if not L.get('disc_light') and L['sun_elev'] > -1.0:
+        # The sky's sun disc lights the scene in Cycles but not in EEVEE (its world probe misses a half-degree disc), and
+        # with the sun lamp on top Cycles had two suns: day shots twice as bright as their EEVEE neighbours, roads
+        # washed out. The disc is for the camera only; the lamp is the sun everywhere else.
+        sky2 = nb.n('ShaderNodeTexSky')
+        for p_ in sky.bl_rna.properties:
+            if not p_.is_readonly and p_.identifier not in ('name', 'label', 'location', 'width', 'height', 'select', 'parent', 'color', 'hide', 'mute'):
+                try:
+                    setattr(sky2, p_.identifier, getattr(sky, p_.identifier))
+                except Exception:
+                    pass
+        sky2.sun_disc = False
+        lp = nb.n('ShaderNodeLightPath')
+        skycol = nb.mixc(lp.outputs['Is Camera Ray'], sky2.outputs['Color'], sky.outputs['Color'])
+    if L.get('clouds', 0) > 0 and L.get('night', 0) < 0.5:
+        # Fair-weather cloud: an fBm deck projected on a plane over the town (direction / its height), thinning to the
+        # horizon, lit side bright and sun-tinted, underside greyer. The game's sky has clouds; a bare physical sky
+        # read as a flat grey-blue card behind every day shot.
+        tc0 = nb.n('ShaderNodeTexCoord')
+        d0 = nb.n('ShaderNodeSeparateXYZ'); nb.link(tc0.outputs['Generated'], d0.inputs[0])
+        zc = nb.math('MAXIMUM', d0.outputs['Z'], 0.03)
+        pl = nb.n('ShaderNodeCombineXYZ')
+        nb.link(nb.math('DIVIDE', d0.outputs['X'], zc), pl.inputs[0]); nb.link(nb.math('DIVIDE', d0.outputs['Y'], zc), pl.inputs[1])
+        drift = nb.n('ShaderNodeValue'); drift.outputs[0].driver_add('default_value').driver.expression = 'frame / 24.0 * 0.004'
+        pl.inputs[2].default_value = 0.0
+        n1 = nb.noise(pl.outputs[0], scale=L.get('cloud_scale', 0.55), detail=8.0, rough=0.58, w=drift.outputs[0])
+        cov = float(L['clouds'])
+        dens = nb.maprange(n1, 0.62 - cov * 0.3, 0.80 - cov * 0.3, 0.0, 1.0, smooth=True)
+        dens = nb.math('MULTIPLY', dens, nb.maprange(d0.outputs['Z'], 0.015, 0.16, 0.0, 1.0, smooth=True))
+        # Self-shadow: denser toward the sun -> darker.
+        sdx, sdy = math.sin(az) * 0.08, math.cos(az) * 0.08
+        mp = nb.n('ShaderNodeVectorMath', operation='ADD'); nb.link(pl.outputs[0], mp.inputs[0]); mp.inputs[1].default_value = (sdx, sdy, 0.0)
+        n2 = nb.noise(mp.outputs[0], scale=L.get('cloud_scale', 0.55), detail=8.0, rough=0.58, w=drift.outputs[0])
+        lit = nb.maprange(nb.math('SUBTRACT', n1, n2), -0.06, 0.06, 0.55, 1.25)
+        lum = nb.n('ShaderNodeRGBToBW'); nb.link(skycol, lum.inputs[0])
+        warm = max(0.0, min(1.0, (15.0 - L['sun_elev']) / 15.0))
+        tint = (1.0, 1.0 - 0.18 * warm, 1.0 - 0.38 * warm, 1.0)
+        g = nb.math('MULTIPLY', nb.math('MULTIPLY', lum.outputs[0], lit), L.get('cloud_gain', 2.4))
+        gc = nb.n('ShaderNodeCombineXYZ'); [nb.link(g, gc.inputs[k]) for k in range(3)]
+        ccol = nb.mixc(1.0, gc.outputs[0], tint, 'MULTIPLY')
+        skycol = nb.mixc(nb.math('MULTIPLY', dens, 0.92), skycol, ccol)
+    nb.link(skycol, bg.inputs['Color'])
     surf = bg.outputs[0]
     if L.get('ambient'):
         am = L['ambient']
@@ -1056,16 +1121,46 @@ def color_and_comp(L):
             f0, f1, fs = L['haze_far']
             extra = nb.maprange(mist, f0 / D, f1 / D, 0.0, fs, smooth=True)
             fac = nb.math('SUBTRACT', 1.0, nb.math('MULTIPLY', nb.math('SUBTRACT', 1.0, fac), nb.math('SUBTRACT', 1.0, extra)))
-        if L.get('haze_sky') is not None:
+        if L.get('haze_sky') is not None or L.get('haze_skyfix'):
             # Fog looks: the sky keeps a fixed share (the fog bank is not infinitely deep). Not for thin haze: an edge
             # pixel's blended depth must fall between its two neighbours' or foreground objects get a fringe.
-            sky = nb.math('GREATER_THAN', mist, 0.995)
-            fac = nb.mixf(sky, fac, L['haze_sky'])
+            # The sky mask must NOT come from a hard threshold on the denoised mist pass alone: a camera inside a volume
+            # (S01's harbour mist) leaves the sky's mist at 0.98-0.999 in noisy blobs, the denoiser turns them into
+            # big shapes and the threshold made them a flat grey "box" over the sky (Dec 15). The depth pass is clean
+            # there (a sky sample has depth 1e10), so: sky = max(cleaned depth mask, a soft ramp of the mist).
+            for vl in sc.view_layers:
+                vl.use_pass_z = True
+            zm = nb.math('GREATER_THAN', rl.outputs['Depth'], 1e9)
+            try:
+                ds2 = nb.n('CompositorNodeDespeckle'); nb.link(zm, ds2.inputs['Image']); zm = ds2.outputs['Image']
+                bz = nb.n('CompositorNodeBlur'); setin(bz, 'Size', [(2, 2)]); nb.link(zm, bz.inputs['Image']); zm = bz.outputs['Image']
+            except Exception as e:
+                print('sky mask clean-up skipped:', e)
+            if L.get('haze_sky') is not None:
+                sky = nb.math('MAXIMUM', zm, nb.maprange(mist, 0.6, 0.985, 0.0, 1.0, smooth=True))
+                fac = nb.mixf(sky, fac, L['haze_sky'])
+            else:
+                # Day looks that see 12 km (haze_D) for the far hills: the sky keeps the haze it had at 4 km, or it
+                # would go milky white.
+                fac = nb.mixf(zm, fac, 1.0 - math.exp(-4000.0 * L['haze']))
         hl = L.get('haze_lum', 1.0); hc = L['haze_color']
         mxh = nb.n('ShaderNodeMix', data_type='RGBA', blend_type='MIX')
         nb.link(fac, sock(mxh.inputs, 'Factor', 'VALUE')); nb.link(img, sock(mxh.inputs, 'A', 'RGBA'))
         sock(mxh.inputs, 'B', 'RGBA').default_value = (hc[0] * hl, hc[1] * hl, hc[2] * hl, 1.0)
         img = sock(mxh.outputs, 'Result', 'RGBA')
+    if L.get('night', 0.0) < 0.5:
+        # The day grade, one for every day shot and both engines (it runs on the finished picture, so EEVEE and Cycles
+        # get the same): a little more colour (AgX greys saturated colour), warm highlights, cooler shadows.
+        try:
+            hs = nb.n('CompositorNodeHueSat')
+            setin(hs, 'Saturation', [L.get('sat', 1.14)]); nb.link(img, hs.inputs['Image']); img = hs.outputs['Image']
+            cb = nb.n('CompositorNodeColorBalance')
+            rgba = [i for i in cb.inputs if i.type == 'RGBA' and i.name != 'Image']
+            # Lift / Gamma / Gain colours (the first three colour sockets).
+            rgba[0].default_value = (0.985, 0.995, 1.02, 1); rgba[2].default_value = (1.025, 1.0, 0.975, 1)
+            nb.link(img, cb.inputs['Image']); img = cb.outputs['Image']
+        except Exception as e:
+            print('day grade skipped:', e)
     nb.link(img, gl.inputs['Image']); img = gl.outputs['Image']
     ld = nb.n('CompositorNodeLensdist')
     setin(ld, 'Distortion', [L.get('lens_distort', -0.006)]); setin(ld, 'Dispersion', [L.get('lens_disp', 0.012)])

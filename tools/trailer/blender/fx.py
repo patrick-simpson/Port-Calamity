@@ -633,6 +633,8 @@ def apply(shot, anim, L, cam_pts, log):
         puff('puff%d' % k, loc, (s[0], s[2], s[1]), tuple(p.get('color', (1, 1, 1))), p.get('density', 0.1), p.get('noise', 0.4), p.get('speed', 0.4), parent=parent,
              lo=p.get('lo', 0.35), hi=p.get('hi', 0.75), aniso=p.get('aniso', 0.4))
         log('puff', name=p.get('name', k))
+    if fxs.get('heroBoat'):
+        hero_boat(shot, anim, L, log)
     # A synthetic car (the moose shot's headlights round the bend): a straight track given in the shot.
     car = fxs.get('car')
     if car and rec and rec[0].get(car.get('ref', 'site')):
@@ -646,3 +648,454 @@ def apply(shot, anim, L, cam_pts, log):
         rg = rig('fxcar', fr, frames)
         car_lights('fxcar', rg, dict(L=4.5, W=1.8, H=1.45), power=car.get('power', 1.0), frames=frames)
         log('fx car')
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Hero speedboat (S06): the game's hull is a low-poly box. A look-side rebuild in the game boat's own frame (local -Y is
+# the bow, +Z up, the hull bottom at z = -0.34, the gunwale near 0.8), parented to the game boat so it rides its keyed
+# path; the game mesh is hidden. Plus the water it throws: spray and a rooster tail as droplet points (ballistic, from
+# Scene Time), white water piled against the hull (a bow-wave sheet), and the wake as foam on the sea (the V arms and
+# the churned centre, laid along the boat's path and aged from the frame the boat passed).
+
+def _mat(name, base, rough=0.4, coat=0.0, metal=0.0, trans=0.0, ior=1.5):
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    P = look.principled(m.node_tree)
+    P.inputs['Base Color'].default_value = (*base, 1); P.inputs['Roughness'].default_value = rough
+    P.inputs['Metallic'].default_value = metal
+    P.inputs['Transmission Weight'].default_value = trans; P.inputs['IOR'].default_value = ior
+    if coat:
+        P.inputs['Coat Weight'].default_value = coat; P.inputs['Coat Roughness'].default_value = 0.03
+    return m
+
+
+def _hull_material():
+    """White gelcoat with a navy band and a red pinstripe (the game's cream-and-navy boat), dark bottom paint."""
+    m = _mat('boat-gelcoat', (0.80, 0.78, 0.72), rough=0.18, coat=0.8)
+    nt = m.node_tree; nb = NB(nt, x=-900); P = look.principled(nt)
+    tc = nb.n('ShaderNodeTexCoord'); sp = nb.n('ShaderNodeSeparateXYZ'); nb.link(tc.outputs['Object'], sp.inputs[0])
+    z = sp.outputs['Z']
+    col = nb.mixc(nb.maprange(z, 0.05, 0.07), (0.02, 0.03, 0.06, 1), (0.80, 0.78, 0.72, 1))
+    col = nb.mixc(nb.math('MULTIPLY', nb.math('GREATER_THAN', z, 0.10), nb.math('LESS_THAN', z, 0.27)), col, (0.015, 0.03, 0.10, 1))
+    col = nb.mixc(nb.math('MULTIPLY', nb.math('GREATER_THAN', z, 0.31), nb.math('LESS_THAN', z, 0.34)), col, (0.45, 0.02, 0.02, 1))
+    nb.link(col, P.inputs['Base Color'])
+    nz = nb.noise(tc.outputs['Object'], scale=40.0, detail=3.0, rough=0.5)
+    nb.link(nb.maprange(nz, 0.3, 0.7, 0.12, 0.28), P.inputs['Roughness'])
+    return m
+
+
+def _loft(name, sections, mat, close_stern=True):
+    """sections: list (stern -> bow) of point lists (same count) in local coords -> a skinned surface."""
+    import bmesh
+    me = bpy.data.meshes.new(name); bm = bmesh.new()
+    rows = [[bm.verts.new(p) for p in sec] for sec in sections]
+    for a, b in zip(rows[:-1], rows[1:]):
+        for k in range(len(a) - 1):
+            try:
+                bm.faces.new((a[k], a[k + 1], b[k + 1], b[k]))
+            except ValueError:
+                pass
+    if close_stern:
+        try:
+            bm.faces.new(list(reversed(rows[0])))
+        except ValueError:
+            pass
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.002)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me); bm.free()
+    me.materials.append(mat)
+    for p in me.polygons:
+        p.use_smooth = True
+    return link(bpy.data.objects.new(name, me))
+
+
+def _box(name, lo, hi, mat, bevel=0.03, parent=None):
+    import bmesh
+    me = bpy.data.meshes.new(name); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=tuple(b - a for a, b in zip(lo, hi)), verts=bm.verts)      # in the mesh: the bevel stays round
+    bm.to_mesh(me); bm.free()
+    me.materials.append(mat)
+    ob = link(bpy.data.objects.new(name, me))
+    ob.location = tuple((a + b) / 2 for a, b in zip(lo, hi))
+    if bevel:
+        md = ob.modifiers.new('bevel', 'BEVEL'); md.width = bevel; md.segments = 3
+        md.limit_method = 'NONE'
+        try:
+            md.use_clamp_overlap = True
+        except Exception:
+            pass
+    for p in me.polygons:
+        p.use_smooth = True
+    if parent is not None:
+        ob.parent = parent
+    return ob
+
+
+def _tube(name, pts, radius, mat, parent=None):
+    cu = bpy.data.curves.new(name, 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = radius; cu.bevel_resolution = 3
+    cu.use_fill_caps = True
+    sp = cu.splines.new('POLY'); sp.points.add(len(pts) - 1)
+    for k, p in enumerate(pts):
+        sp.points[k].co = (*p, 1)
+    cu.materials.append(mat)
+    ob = link(bpy.data.objects.new(name, cu))
+    if parent is not None:
+        ob.parent = parent
+    return ob
+
+
+def _hull_shape(u):
+    """u = 0 at the transom, 1 at the stem -> half-beam at the gunwale, sheer z, keel z, chine half-beam, chine z."""
+    wg = 1.12 if u < 0.5 else 1.12 * math.sqrt(max(0.0, 1.0 - ((u - 0.5) / 0.5) ** 2.2))
+    wg = max(wg, 0.015)
+    zg = 0.74 + 0.24 * u * u
+    zk = -0.34 + (0.0 if u < 0.55 else ((u - 0.55) / 0.45) ** 1.9 * (zg - 0.12 + 0.34))
+    wc = 0.90 * wg if u < 0.55 else wg * (0.90 - 0.5 * (u - 0.55) / 0.45)
+    zc = zk + wc * math.tan(math.radians(21.0)) + (0.0 if u < 0.6 else (u - 0.6) * 0.5)
+    zc = min(zc, zg - 0.05)
+    return wg, zg, zk, wc, zc
+
+
+S0, S1 = 3.30, -3.20          # transom and stem, local y (the bow is -y)
+
+
+def speedboat(parent):
+    import bmesh
+    white = _hull_material()
+    deck_m = _mat('boat-deck', (0.70, 0.69, 0.64), rough=0.55)
+    nt = deck_m.node_tree; nb = NB(nt, x=-700); P = look.principled(nt)
+    tc = nb.n('ShaderNodeTexCoord')
+    bp = nb.n('ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.25; bp.inputs['Distance'].default_value = 0.002
+    nb.link(nb.noise(tc.outputs['Object'], scale=220.0, detail=2.0), bp.inputs['Height']); nb.link(bp.outputs['Normal'], P.inputs['Normal'])
+    vinyl = _mat('boat-vinyl', (0.62, 0.60, 0.55), rough=0.45)
+    navy_vinyl = _mat('boat-vinyl-navy', (0.02, 0.035, 0.09), rough=0.4)
+    steel = _mat('boat-steel', (0.85, 0.86, 0.88), rough=0.12, metal=1.0)
+    black = _mat('boat-black', (0.012, 0.012, 0.014), rough=0.25, coat=1.0)
+    glass = _mat('boat-screen', (0.55, 0.62, 0.64), rough=0.02, trans=1.0, ior=1.49)
+    rub = _mat('boat-rubrail', (0.015, 0.015, 0.016), rough=0.5)
+    obs = []
+    N = 34
+    secs = []
+    for k in range(N + 1):
+        u = k / N
+        y = S0 + (S1 - S0) * u
+        wg, zg, zk, wc, zc = _hull_shape(u)
+        mid = (wc + 0.55 * (wg - wc) + 0.03, zc + 0.5 * (zg - zc))
+        half = [(wg, zg), mid, (wc + 0.05, zc + 0.012), (wc, zc), (wc * 0.5, zk + (zc - zk) * 0.48), (0.0, zk)]
+        secs.append([(-x, y, z) for x, z in half] + [(x, y, z) for x, z in reversed(half[:-1])])
+    hull = _loft('boat-hull', secs, white); obs.append(hull)
+    sd = hull.modifiers.new('solid', 'SOLIDIFY'); sd.thickness = 0.045; sd.offset = -1.0
+
+    def deck(name, u0, u1, inset=0.0, flat=None):
+        ss = []
+        for k in range(13):
+            u = u0 + (u1 - u0) * k / 12
+            y = S0 + (S1 - S0) * u
+            wg, zg, _, _, _ = _hull_shape(u)
+            zz = flat if flat is not None else zg
+            w_ = max(0.01, wg - inset)
+            cr = 0.0 if flat is not None else 0.05
+            ss.append([(-w_, y, zz), (-w_ * 0.5, y, zz + cr * 0.75), (0.0, y, zz + cr), (w_ * 0.5, y, zz + cr * 0.75), (w_, y, zz)])
+        return _loft(name, ss, deck_m, close_stern=False)
+    uf = (S0 - (-0.25)) / (S0 - S1)          # the foredeck starts just ahead of the console
+    ua = (S0 - 2.55) / (S0 - S1)
+    obs.append(deck('boat-foredeck', uf, 1.0))
+    obs.append(deck('boat-aftdeck', 0.0, ua))
+    obs.append(deck('boat-floor', ua, uf, inset=0.30, flat=0.18))
+    for sgn in (-1, 1):
+        pts = []
+        for k in range(41):
+            u = k / 40
+            wg, zg, _, _, _ = _hull_shape(u)
+            pts.append((sgn * (wg + 0.012), S0 + (S1 - S0) * u, zg - 0.01))
+        obs.append(_tube('boat-rubrail', pts, 0.028, rub))
+    obs.append(_box('boat-console', (-0.42, -0.25, 0.18), (0.42, 0.55, 1.02), white, 0.06))
+    obs.append(_box('boat-dash', (-0.40, -0.05, 1.0), (0.40, 0.50, 1.08), black, 0.03))
+    ws = bpy.data.meshes.new('boat-screen'); bm = bmesh.new()
+    pts = []
+    for k in range(9):
+        a = -1.0 + 2.0 * k / 8
+        x = a * 0.62; yb = -0.12 + 0.18 * a * a; yt = yb + 0.26
+        pts.append(((x, yb, 1.03), (x * 0.92, yt, 1.40)))
+    vs = [(bm.verts.new(b), bm.verts.new(t)) for b, t in pts]
+    for (b0, t0), (b1, t1) in zip(vs[:-1], vs[1:]):
+        bm.faces.new((b0, b1, t1, t0))
+    bm.to_mesh(ws); bm.free(); ws.materials.append(glass)
+    wso = link(bpy.data.objects.new('boat-screen', ws))
+    s_ = wso.modifiers.new('solid', 'SOLIDIFY'); s_.thickness = 0.008
+    obs.append(wso)
+    obs.append(_tube('boat-screen-frame', [p[1] for p in pts], 0.012, steel))
+    for sx in (-0.48, 0.48):
+        obs.append(_box('boat-seat', (sx - 0.26, 1.25, 0.18), (sx + 0.26, 1.80, 0.62), navy_vinyl, 0.07))
+        obs.append(_box('boat-seatback', (sx - 0.26, 1.72, 0.55), (sx + 0.26, 1.88, 1.10), navy_vinyl, 0.06))
+    obs.append(_box('boat-bench', (-0.95, 2.25, 0.18), (0.95, 2.60, 0.66), vinyl, 0.06))
+    for sgn in (-1, 1):
+        pts = []
+        for k in range(13):
+            u = uf + (0.97 - uf) * k / 12
+            wg, zg, _, _, _ = _hull_shape(u)
+            pts.append((sgn * max(0.02, wg - 0.08), S0 + (S1 - S0) * u, zg + 0.30))
+        obs.append(_tube('boat-bowrail', pts, 0.014, steel))
+        for k in range(0, 13, 4):
+            p = pts[k]
+            obs.append(_tube('boat-stanchion', [(p[0], p[1], p[2] - 0.31), p], 0.012, steel))
+    obs.append(_box('boat-cowl', (-0.30, 3.36, 0.62), (0.30, 4.02, 1.30), black, 0.12))
+    obs.append(_box('boat-cowl-band', (-0.305, 3.40, 0.86), (0.305, 3.98, 0.92), _mat('boat-decal', (0.55, 0.03, 0.02), rough=0.2, coat=1.0), 0.02))
+    obs.append(_box('boat-midsection', (-0.13, 3.42, -0.30), (0.13, 3.76, 0.64), black, 0.05))
+    obs.append(_box('boat-plate', (-0.22, 3.36, -0.34), (0.22, 3.95, -0.31), steel, 0.01))
+    obs.append(_box('boat-gearcase', (-0.07, 3.36, -0.62), (0.07, 3.82, -0.34), black, 0.04))
+    obs.append(_tube('boat-pylon', [(0, 2.95, 0.7), (0, 2.95, 1.55)], 0.03, steel))
+    obs.append(_box('boat-pylon-cap', (-0.07, 2.88, 1.52), (0.07, 3.02, 1.62), black, 0.02))
+    for ob in obs:
+        ob.parent = parent
+        ob.matrix_parent_inverse = Matrix.Identity(4)
+    return obs
+
+
+def _boat_frames(boat, frames, pre):
+    """World matrices of the boat for frames 1-pre .. frames (before the shot: run back along its first heading)."""
+    sc = bpy.context.scene
+    Ms = []
+    for f in range(1, frames + 1):
+        sc.frame_set(f); Ms.append(boat.matrix_world.copy())
+    n = min(5, frames - 1)
+    v = (Ms[n].translation - Ms[0].translation) / max(1, n)
+    pre_ms = []
+    for k in range(pre, 0, -1):
+        M = Ms[0].copy(); M.translation = Ms[0].translation - v * k; pre_ms.append(M)
+    sc.frame_set(1)
+    return pre_ms + Ms, v * 24.0
+
+
+def _water_points(name, P0, V, T0, LIFE, R, OP, TAU, GR, GW, seaz):
+    me = bpy.data.meshes.new(name)
+    me.vertices.add(len(P0))
+    me.vertices.foreach_set('co', np.array(P0, np.float32).ravel())
+    for nm, typ, key, arr in (('B', 'FLOAT_VECTOR', 'vector', P0), ('V', 'FLOAT_VECTOR', 'vector', V), ('t0', 'FLOAT', 'value', T0),
+                              ('life', 'FLOAT', 'value', LIFE), ('r', 'FLOAT', 'value', R), ('op', 'FLOAT', 'value', OP),
+                              ('tau', 'FLOAT', 'value', TAU), ('gr', 'FLOAT', 'value', GR), ('gw', 'FLOAT', 'value', GW)):
+        a = me.attributes.new(nm, typ, 'POINT'); a.data.foreach_set(key, np.array(arr, np.float32).ravel())
+    me.update()
+    ob = link(bpy.data.objects.new(name, me))
+    gn = bpy.data.node_groups.new(name + '-gn', 'GeometryNodeTree')
+    gn.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+    gn.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    nb = NB(gn, x=-1800)
+    gi = nb.n('NodeGroupInput'); go = nb.n('NodeGroupOutput')
+
+    def attr(nm, typ='FLOAT'):
+        a = nb.n('GeometryNodeInputNamedAttribute', data_type=typ); a.inputs['Name'].default_value = nm
+        return a.outputs['Attribute']
+    tm = nb.n('GeometryNodeInputSceneTime')
+    age = nb.math('DIVIDE', nb.math('SUBTRACT', tm.outputs['Frame'], attr('t0')), 24.0)
+    agec = nb.math('MAXIMUM', age, 0.0)
+    tau = attr('tau')
+    # Drag: x = V tau (1 - e^(-t/tau)); gravity gr (droplets fall, mist hangs).
+    ex = nb.math('EXPONENT', nb.math('DIVIDE', nb.math('MULTIPLY', agec, -1.0), tau))
+    e = nb.math('MULTIPLY', tau, nb.math('SUBTRACT', 1.0, ex))
+    vs = nb.n('ShaderNodeVectorMath', operation='SCALE'); nb.link(attr('V', 'FLOAT_VECTOR'), vs.inputs[0]); nb.link(e, vs.inputs['Scale'])
+    drop = nb.n('ShaderNodeCombineXYZ'); nb.link(nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('MULTIPLY', agec, agec), attr('gr')), -0.5), drop.inputs['Z'])
+    p1 = nb.n('ShaderNodeVectorMath', operation='ADD'); nb.link(attr('B', 'FLOAT_VECTOR'), p1.inputs[0]); nb.link(vs.outputs[0], p1.inputs[1])
+    p2 = nb.n('ShaderNodeVectorMath', operation='ADD'); nb.link(p1.outputs[0], p2.inputs[0]); nb.link(drop.outputs[0], p2.inputs[1])
+    vv = nb.n('ShaderNodeVectorMath', operation='SCALE'); nb.link(attr('V', 'FLOAT_VECTOR'), vv.inputs[0]); nb.link(ex, vv.inputs['Scale'])
+    gz = nb.n('ShaderNodeCombineXYZ'); nb.link(nb.math('MULTIPLY', nb.math('MULTIPLY', agec, attr('gr')), -1.0), gz.inputs['Z'])
+    vel = nb.n('ShaderNodeVectorMath', operation='ADD'); nb.link(vv.outputs[0], vel.inputs[0]); nb.link(gz.outputs[0], vel.inputs[1])
+    setp = nb.n('GeometryNodeSetPosition'); nb.link(gi.outputs[0], setp.inputs['Geometry']); nb.link(p2.outputs[0], setp.inputs['Position'])
+    life = attr('life')
+    sep = nb.n('ShaderNodeSeparateXYZ'); nb.link(p2.outputs[0], sep.inputs[0])
+    # Alive: born, not burnt out, above the sea. The dead shrink to nothing (a changing point count breaks motion blur).
+    alive = nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('GREATER_THAN', age, 0.0), nb.math('LESS_THAN', age, life)),
+                    nb.math('GREATER_THAN', sep.outputs['Z'], seaz - 0.02))
+    fade = nb.math('SUBTRACT', 1.0, nb.math('POWER', nb.math('DIVIDE', agec, life), 2.0), clamp=True)
+    rad = nb.math('MULTIPLY', nb.math('MULTIPLY', attr('r'), nb.math('ADD', 1.0, nb.math('MULTIPLY', agec, attr('gw')))), alive)
+    m2p = nb.n('GeometryNodeMeshToPoints'); nb.link(setp.outputs[0], m2p.inputs['Mesh']); nb.link(rad, m2p.inputs['Radius'])
+    sv = nb.n('GeometryNodeStoreNamedAttribute', data_type='FLOAT_VECTOR', domain='POINT'); sv.inputs['Name'].default_value = 'velocity'
+    nb.link(m2p.outputs[0], sv.inputs['Geometry']); nb.link(vel.outputs[0], sv.inputs['Value'])
+    so = nb.n('GeometryNodeStoreNamedAttribute', data_type='FLOAT', domain='POINT'); so.inputs['Name'].default_value = 'opf'
+    nb.link(sv.outputs[0], so.inputs['Geometry']); nb.link(nb.math('MULTIPLY', attr('op'), fade), so.inputs['Value'])
+    mat = bpy.data.materials.get('spray')
+    if mat is None:
+        mat = bpy.data.materials.new('spray'); mat.use_nodes = True
+        mt = mat.node_tree; mnb = NB(mt)
+        for nd in list(mt.nodes):
+            if nd.type == 'BSDF_PRINCIPLED':
+                mt.nodes.remove(nd)
+        out = [nd for nd in mt.nodes if nd.type == 'OUTPUT_MATERIAL'][0]
+        # Spray is white because a cloud of droplets scatters light every way: translucent + diffuse white with a glint,
+        # see-through by 'opf' (fine mist faint, droplets near solid).
+        tr = mnb.n('ShaderNodeBsdfTranslucent'); tr.inputs['Color'].default_value = (0.95, 0.97, 1.0, 1)
+        df = mnb.n('ShaderNodeBsdfDiffuse'); df.inputs['Color'].default_value = (0.92, 0.94, 0.96, 1)
+        gl = mnb.n('ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value = 0.15
+        a1 = mnb.n('ShaderNodeMixShader'); a1.inputs[0].default_value = 0.45
+        mnb.link(df.outputs[0], a1.inputs[1]); mnb.link(tr.outputs[0], a1.inputs[2])
+        a2 = mnb.n('ShaderNodeMixShader'); a2.inputs[0].default_value = 0.12
+        mnb.link(a1.outputs[0], a2.inputs[1]); mnb.link(gl.outputs[0], a2.inputs[2])
+        ts_ = mnb.n('ShaderNodeBsdfTransparent')
+        oa = mnb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='opf')
+        a3 = mnb.n('ShaderNodeMixShader'); mnb.link(oa.outputs['Fac'], a3.inputs[0])
+        mnb.link(ts_.outputs[0], a3.inputs[1]); mnb.link(a2.outputs[0], a3.inputs[2])
+        mnb.link(a3.outputs[0], out.inputs['Surface'])
+    setm = nb.n('GeometryNodeSetMaterial'); nb.link(so.outputs[0], setm.inputs['Geometry']); setm.inputs['Material'].default_value = mat
+    nb.link(setm.outputs[0], go.inputs[0])
+    mod = ob.modifiers.new('spray', 'NODES'); mod.node_group = gn
+    ob.data.materials.append(mat)
+    return ob
+
+
+def _foam_material(name, kind):
+    """kind 'wake': on the sea along the path (attributes tpass, lat, spd); 'bow': white water against the hull (UV)."""
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nt = m.node_tree; nb = NB(nt, x=-1400); P = look.principled(nt)
+    P.inputs['Base Color'].default_value = (0.86, 0.89, 0.90, 1); P.inputs['Roughness'].default_value = 0.35
+    out = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL'][0]
+    pos = world_pos(nb)
+    tdrv = nb.n('ShaderNodeValue'); tdrv.outputs[0].driver_add('default_value').driver.expression = 'frame'
+    t = tdrv.outputs[0]
+    fine = nb.noise(pos, scale=2.2, detail=8.0, rough=0.7, w=nb.math('MULTIPLY', t, 0.03))
+    coarse = nb.noise(pos, scale=0.35, detail=3.0, rough=0.5, w=nb.math('MULTIPLY', t, 0.01))
+    lace = nb.math('MULTIPLY', nb.maprange(fine, 0.38, 0.62), nb.maprange(coarse, 0.3, 0.6, 0.4, 1.0))
+    if kind == 'wake':
+        def ga(nm):
+            return nb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name=nm).outputs['Fac']
+        tp, lat, sp = ga('tpass'), nb.math('ABSOLUTE', ga('lat')), ga('spd')
+        age = nb.math('DIVIDE', nb.math('SUBTRACT', t, tp), 24.0)
+        born = nb.math('GREATER_THAN', age, 0.0)
+        cw = nb.math('ADD', 0.85, nb.math('MULTIPLY', age, 0.55))
+        centre = nb.math('MULTIPLY', nb.maprange(nb.math('SUBTRACT', lat, cw), -0.6, 0.3, 1.0, 0.0, smooth=True),
+                         nb.math('EXPONENT', nb.math('MULTIPLY', age, -0.45)))
+        ad = nb.math('ADD', 1.0, nb.math('MULTIPLY', nb.math('MULTIPLY', age, sp), 0.354))
+        aw = nb.math('ADD', 0.25, nb.math('MULTIPLY', age, 0.45))
+        arm = nb.math('MULTIPLY', nb.math('SUBTRACT', 1.0, nb.math('DIVIDE', nb.math('ABSOLUTE', nb.math('SUBTRACT', lat, ad)), aw), clamp=True),
+                      nb.math('MULTIPLY', nb.math('EXPONENT', nb.math('MULTIPLY', age, -0.7)), 0.8))
+        f = nb.math('MULTIPLY', nb.math('MAXIMUM', nb.math('MULTIPLY', centre, nb.math('ADD', 0.35, lace)), nb.math('MULTIPLY', arm, lace)), born)
+        f = nb.math('MULTIPLY', f, 1.6, clamp=True)
+    else:
+        uvs = nb.n('ShaderNodeSeparateXYZ'); nb.link(nb.n('ShaderNodeUVMap').outputs[0], uvs.inputs[0])
+        across = nb.maprange(uvs.outputs['X'], 0.0, 1.0, 1.0, 0.0)
+        f = nb.math('MULTIPLY', nb.math('ADD', 0.45, lace), nb.math('MULTIPLY', across, 1.6), clamp=True)
+        f = nb.math('MULTIPLY', f, nb.maprange(uvs.outputs['Y'], 0.0, 0.12, 0.0, 1.0), clamp=True)
+    bp = nb.n('ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.6; bp.inputs['Distance'].default_value = 0.03
+    nb.link(fine, bp.inputs['Height']); nb.link(bp.outputs['Normal'], P.inputs['Normal'])
+    ts_ = nb.n('ShaderNodeBsdfTransparent')
+    mx = nb.n('ShaderNodeMixShader'); nb.link(f, mx.inputs[0]); nb.link(ts_.outputs[0], mx.inputs[1]); nb.link(P.outputs[0], mx.inputs[2])
+    nb.link(mx.outputs[0], out.inputs['Surface'])
+    return m
+
+
+def hero_boat(shot, anim, L, log):
+    import bmesh
+    cfg = (shot.get('fx') or {}).get('heroBoat') or {}
+    match = cfg.get('match', 'speedboat')
+    boat = next((o for o in bpy.data.objects if match in o.name.lower() and o.type == 'MESH' and o.animation_data), None)
+    if boat is None:
+        log('hero boat: no boat'); return False
+    seaz = None
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and o.get('cls') == 'water' and o.name.split('|')[-1] == 'sea':
+            seaz = max((o.matrix_world @ Vector(c)).z for c in o.bound_box)
+    seaz = -0.8 if seaz is None else seaz
+    frames = anim['frames']
+    obs = speedboat(boat)
+    boat.hide_render = True
+    try:
+        boat.visible_camera = False; boat.visible_shadow = False
+    except Exception:
+        pass
+    pre = 48
+    Ms, vb = _boat_frames(boat, frames, pre)
+    speed = vb.length
+    rnd = random.Random(7)
+    P0, V, T0, LIFE, R, OP, TAU, GR, GW = [], [], [], [], [], [], [], [], []
+
+    def emit(f, M, loc, vel, r, op, life, tau, g, n, gw=0.0):
+        for _ in range(n):
+            P0.append(tuple(M @ Vector(loc()))); V.append(tuple(vel()))
+            T0.append(f + rnd.random()); LIFE.append(life * rnd.uniform(0.6, 1.0)); R.append(r * rnd.uniform(0.5, 1.5))
+            OP.append(op * rnd.uniform(0.6, 1.0)); TAU.append(tau * rnd.uniform(0.7, 1.3)); GR.append(g); GW.append(gw)
+
+    # Droplets are a few millimetres: alone each is a speck, in their thousands they make the white sheet. Mist rides
+    # with them: big, faint, growing, hanging in the air.
+    dens = float(cfg.get('density', 1.0))
+    up = Vector((0, 0, 1))
+    for k, M in enumerate(Ms):
+        f = k + 1 - pre
+        R3 = M.to_3x3().normalized()
+        fwd = -(R3 @ Vector((0, 1, 0))); fwd.z = 0; fwd.normalize()
+        side = R3 @ Vector((1, 0, 0)); side.z = 0; side.normalize()
+        zl = (M.inverted() @ Vector((M.translation.x, M.translation.y, seaz))).z      # the waterline in local z
+        for sgn in (-1, 1):
+            def loc_side(sgn=sgn):
+                y = rnd.uniform(-1.8, 1.2); u = (S0 - y) / (S0 - S1)
+                wc = _hull_shape(u)[3]
+                return (sgn * (wc + 0.06), y, zl + 0.02)
+            # The sheet: fast and flat near the bow end of the strip, slower and higher aft.
+            emit(f, M, loc_side, lambda sgn=sgn: side * sgn * rnd.uniform(2.5, 6.5) + up * rnd.uniform(0.8, 3.2) + fwd * speed * rnd.uniform(0.1, 0.4),
+                 0.006 if sgn < 0 else 0.011, 1.0, 1.0, 0.7, 9.8, int((1700 if sgn > 0 else 420) * dens))
+            emit(f, M, loc_side, lambda sgn=sgn: side * sgn * rnd.uniform(1.0, 3.5) + up * rnd.uniform(0.5, 2.0) + fwd * speed * rnd.uniform(0.15, 0.35),
+                 0.07, 0.30, 1.6, 0.3, 0.8, int((220 if sgn > 0 else 90) * dens), gw=1.4)
+        loc_tail = lambda: (rnd.gauss(0.0, 0.12), rnd.uniform(3.7, 4.1), zl + 0.02)
+        emit(f, M, loc_tail, lambda: up * rnd.uniform(1.5, 5.0) + fwd * speed * rnd.uniform(0.3, 0.75) + side * rnd.gauss(0.0, 0.5),
+             0.006, 1.0, 1.1, 1.0, 9.8, int(650 * dens))
+        emit(f, M, loc_tail, lambda: up * rnd.uniform(0.8, 2.6) + fwd * speed * rnd.uniform(0.35, 0.6) + side * rnd.gauss(0.0, 0.8),
+             0.08, 0.12, 2.0, 0.35, 0.6, int(90 * dens), gw=1.5)
+        if (k % 11) in (0, 1):          # the stem slapping a wave: a burst every half second
+            def loc_bow():
+                y = rnd.uniform(-2.4, -1.4); u = (S0 - y) / (S0 - S1)
+                return (rnd.choice((-1, 1)) * _hull_shape(u)[3], y, zl + 0.05)
+            emit(f, M, loc_bow, lambda: side * rnd.uniform(-4.5, 4.5) + up * rnd.uniform(2.0, 5.0) + fwd * speed * rnd.uniform(0.3, 0.6),
+                 0.006, 1.0, 1.1, 0.8, 9.8, int(900 * dens))
+    _water_points('boat-spray', P0, V, T0, LIFE, R, OP, TAU, GR, GW, seaz)
+    # Wake: a ribbon on the sea along the transom's path (per vertex: frame passed, lateral metres, speed).
+    tr = [M @ Vector((0.0, 3.4, 0.0)) for M in Ms]
+    lats = [-26.0, -14.0, -7.0, -3.5, -1.6, -0.6, 0.0, 0.6, 1.6, 3.5, 7.0, 14.0, 26.0]
+    me = bpy.data.meshes.new('boat-wake'); bm = bmesh.new()
+    lay_t = bm.verts.layers.float.new('tpass'); lay_l = bm.verts.layers.float.new('lat'); lay_s = bm.verts.layers.float.new('spd')
+    rows = []
+    for k, c in enumerate(tr):
+        d = tr[min(k + 1, len(tr) - 1)] - tr[max(k - 1, 0)]; d.z = 0
+        if d.length < 1e-4:
+            d = Vector((0, 1, 0))
+        d.normalize(); sd_ = Vector((d.y, -d.x, 0))
+        row = []
+        for la in lats:
+            v_ = bm.verts.new(Vector((c.x, c.y, seaz + 0.012)) + sd_ * la)
+            v_[lay_t] = k + 1 - pre; v_[lay_l] = la; v_[lay_s] = speed
+            row.append(v_)
+        rows.append(row)
+    for a, b in zip(rows[:-1], rows[1:]):
+        for j in range(len(lats) - 1):
+            bm.faces.new((a[j], a[j + 1], b[j + 1], b[j]))
+    bm.to_mesh(me); bm.free()
+    me.materials.append(_foam_material('boat-wake', 'wake'))
+    wk = link(bpy.data.objects.new('boat-wake', me))
+    try:
+        wk.visible_shadow = False
+    except Exception:
+        pass
+    # Bow wave: white water piled against each side, flaring out aft; in the boat's frame at frame 1's waterline.
+    M1 = Ms[pre]
+    zl = (M1.inverted() @ Vector((M1.translation.x, M1.translation.y, seaz))).z
+    me = bpy.data.meshes.new('boat-bowwave'); bm = bmesh.new(); uvl = bm.loops.layers.uv.new('UVMap')
+    for sgn in (-1, 1):
+        rows = []
+        NS = 18
+        for k in range(NS + 1):
+            v_ = k / NS
+            y = -2.3 + (3.4 + 2.3) * v_
+            u = (S0 - y) / (S0 - S1)
+            w0 = max(_hull_shape(u)[3], 0.15)
+            out_w = 0.15 + 0.9 * v_
+            prof = [(0.0, 0.16 + 0.06 * (1 - v_)), (0.35, 0.20 * (1 - 0.5 * v_)), (0.7, 0.08), (1.0, 0.0)]
+            rows.append([(bm.verts.new((sgn * (w0 - 0.02 + out_w * a), y, zl + h)), a, v_) for a, h in prof])
+        for a, b in zip(rows[:-1], rows[1:]):
+            for j in range(3):
+                q = (a[j], a[j + 1], b[j + 1], b[j]) if sgn > 0 else (a[j], b[j], b[j + 1], a[j + 1])
+                fc = bm.faces.new([x[0] for x in q])
+                for lp, x in zip(fc.loops, q):
+                    lp[uvl].uv = (x[1], x[2])
+    bm.to_mesh(me); bm.free()
+    me.materials.append(_foam_material('boat-bowwave', 'bow'))
+    for p in me.polygons:
+        p.use_smooth = True
+    bw = link(bpy.data.objects.new('boat-bowwave', me)); bw.parent = boat; bw.matrix_parent_inverse = Matrix.Identity(4)
+    log('hero boat', parts=len(obs), spray=len(P0), speed=round(speed, 1), sea=round(seaz, 2))
+    return True

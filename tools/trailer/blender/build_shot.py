@@ -309,6 +309,11 @@ try:
 
     # Actors: per-frame world matrices and visibility.
     nact = 0
+    RIDE = None
+    SEAZ = None
+    for _ob, _pc in byi.values():
+        if _pc.get('path', '').split('/')[-1] == 'sea' and _ob.type == 'MESH':
+            SEAZ = max((_ob.matrix_world @ Vector(c)).z for c in _ob.bound_box)
     for key, a in anim.get('actors', {}).items():
         i = int(key)
         if i not in byi:
@@ -319,6 +324,17 @@ try:
             B = Cn @ Ms @ Cin
             locs = B[:, :3, 3]
             RS = B[:, :3, :3]
+            rw = shot_def.get('rideWater')
+            if rw and rw.get('match', '~') in ob.name.lower() and SEAZ is not None and RIDE is None:
+                # A boat on Blender's flat sea: the game floats it on its own swell, so its height drifts (S06: down a
+                # metre over two seconds, the hull hanging in the air at the start). Keep its bob, drop the drift, sit it
+                # at ride height on the sea; the camera (and the driver, through CAR_SLOTS) get the same correction.
+                z = locs[:, 2].copy(); tt = np.arange(len(z))
+                resid = z - np.polyval(np.polyfit(tt, z, 1), tt)
+                newz = SEAZ + float(rw.get('ride', 0.22)) + resid * float(rw.get('bob', 1.0))
+                RIDE = newz - z
+                B = B.copy(); B[:, 2, 3] = newz; locs = B[:, :3, 3]
+                LOG['ride_water'] = [ob.name, round(float(SEAZ), 2), round(float(RIDE.min()), 2), round(float(RIDE.max()), 2)]
             if CLEAR > 0 and max(ob.dimensions) < 8.0 and (np.linalg.norm(locs - CAMP[:len(locs)], axis=1) < CLEAR).any():
                 # Part of something that passes through the lens (a driver in a car that was left out): left out too.
                 ob.hide_render = True; LOG['cleared'] = LOG.get('cleared', 0) + 1
@@ -423,6 +439,8 @@ try:
             # Into the mesh's own space (the importer put the y-up -> z-up turn in the vertices or in the object).
             inv = np.array(ob.matrix_world.inverted(), np.float32)
             w = np.stack([d[..., 0], -d[..., 2], d[..., 1]], axis=-1)
+            if RIDE is not None:
+                w[:len(RIDE), :, 2] += RIDE[:len(w), None].astype(np.float32)      # aboard the re-seated boat (rideWater)
             # A driver: the game seats an upright body by the car's road pitch only, so when the stunt park turns the car in
             # the air the legs hang out under the floor. Carry the body rigidly with its car instead, from the first frame.
             if CAR_SLOTS:
@@ -506,8 +524,11 @@ try:
     rows = anim['camera']
     locs, eul, lens, focus = [], [], [], []
     prev = None
-    for r in rows:
+    for k_, r in enumerate(rows):
         p = pt(r[0:3]); tg = pt(r[3:6])
+        if RIDE is not None and k_ < len(RIDE):
+            p.z += float(RIDE[k_]) + float(shot_def['rideWater'].get('camLift', 0.0))
+            tg.z += float(RIDE[k_]) - float(shot_def['rideWater'].get('camDrop', 0.0))
         d = tg - p
         # Pitch and yaw written out (no roll), yaw unwrapped below: an Euler taken from a quaternion can change its
         # representation between two frames, and motion blur then swings the camera through the gap (one smeared frame).
@@ -579,7 +600,7 @@ try:
                 P.inputs['Base Color'].default_value = (*lin, 1); P.inputs['Roughness'].default_value = 0.95
             cls = 'surface'
         try:
-            look.enhance(m, info, cls, L, {'inst_col': m.name in inst_col_mats, 'pbr': m.name in pbr_mats, 'no_alpha_win': False})
+            look.enhance(m, info, cls, L, {'inst_col': m.name in inst_col_mats, 'pbr': m.name in pbr_mats, 'no_alpha_win': False, 'path': path_by_mat.get(m.name, '')})
             n_enh += 1
         except Exception:
             LOG.setdefault('mat_errors', []).append(m.name + ': ' + traceback.format_exc().splitlines()[-1])
