@@ -130,7 +130,8 @@ try:
         cls = look.classify(pc.get('path', ''), mats[0], ob.name)
         if pc.get('kind') in ('points', 'line'):
             cls = 'drop'
-        if any(k in (pc.get('path', '') + ob.name).lower() for k in ('tornado', 'halo', 'landmark-glow', 'people_')):
+        # (roadPuddles: the game's puddle decals, a dark ellipse under S12's teal car; the wet shader makes the puddles.)
+        if any(k in (pc.get('path', '') + ob.name).lower() for k in ('tornado', 'halo', 'landmark-glow', 'people_', 'roadpuddles')):
             cls = 'drop'
         if any(ob.name.startswith(d) for d in shot_def.get('drop', [])):
             cls = 'drop'      # per shot: meshes the game rewrites every frame (a boat's wake ribbon), frozen in the export

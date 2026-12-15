@@ -54,11 +54,13 @@ LOOKS = {
                   wet=0.3, night=0.0, lamps=False, exposure=0.7, look='Medium High Contrast', bloom=0.6,
                   mist=None, grass=True, fstop=8.0, ambient=(0.50, 0.55, 0.52, 0.55), horizon=(1.0, 0.93, 0.78, 1.5)),
     # Clear night: moonlight, lamps, lit windows.
-    'night': dict(haze_lum=0.01, sun_elev=-12.0, sun_az=None, sun_strength=0.07, sun_angle=1.5, aerosol=1.0, air=1.0, ozone=1.0,
-                  sky_strength=0.0, haze=0.0, haze_color=(0.78, 0.84, 1.0), haze_aniso=0.5,
+    # (Dec 15: a little night air in the compositor (far hills soft against the horizon glow, the sky itself untouched).)
+    'night': dict(haze_lum=0.05, haze_D=6000.0, haze_skyfix=True, haze_sky_fac=0.0, night_horizon=(0.075, 0.13, 0.25),
+                  sun_elev=-12.0, sun_az=None, sun_strength=0.07, sun_angle=1.5, aerosol=1.0, air=1.0, ozone=1.0,
+                  sky_strength=0.0, haze=0.00022, haze_color=(0.32, 0.56, 1.0), haze_aniso=0.5,
                   wet=0.25, night=1.0, lamps=True, exposure=2.1, look='Medium High Contrast', bloom=1.1,
                   mist=None, grass=False, fstop=4.0, ambient=(0.035, 0.06, 0.13, 0.3), lamp_elev=38.0, sun_color=(0.62, 0.74, 1.0),
-                  stars=True),
+                  stars=True, star_gain=44.0, lens_disp=0.003),
     # Night after rain: wet streets, lamps and police lights in the puddles, a little more haze for beams.
     'night_wet': dict(haze_lum=0.012, lamp_max=45, haze_mode='comp', sun_elev=-12.0, sun_az=None, sun_strength=0.04, sun_angle=1.5, aerosol=1.0, air=1.0, ozone=1.0,
                       sky_strength=0.0, haze=0.0, haze_color=(0.78, 0.84, 1.0), haze_aniso=0.6,
@@ -341,7 +343,16 @@ def enhance(mat, info, cls, L, ctx):
             # The riverfront models (the mills) do not follow that contract: read as glazing, a whole mill became a
             # black mirror. Their windows come from the texture alone.
             alpha_win = nb.math('MULTIPLY', alpha_win, 0.0)
-    if tex is not None and not isinstance(base, tuple):
+    # A material painted blue as a whole (the stunt park's deck, #2f6f8f) is not glazing: judged by colour it lit up as
+    # one big window at night (S17's deck blown white, Dec 15).
+    hx_ = (info.get('color') or '#ffffff').lstrip('#')
+    try:
+        mc_ = [int(hx_[k:k + 2], 16) / 255.0 for k in (0, 2, 4)]
+    except Exception:
+        mc_ = [1.0, 1.0, 1.0]
+    tinted = (mc_[2] - mc_[0]) > 0.12
+    mpath_ = (ctx.get('path') or '').lower()
+    if tex is not None and not isinstance(base, tuple) and not tinted:
         # Judge the colour as drawn (texture x vertex colour), not the raw texture (the brick maps are grey).
         sepc = nb.n('ShaderNodeSeparateColor'); nb.link(base, sepc.inputs[0])
         r_, g_, b_ = sepc.outputs[0], sepc.outputs[1], sepc.outputs[2]
@@ -356,12 +367,31 @@ def enhance(mat, info, cls, L, ctx):
             vor = nb.n('ShaderNodeTexVoronoi'); vor.inputs['Scale'].default_value = 0.42
             nb.link(pos, vor.inputs['Vector'])
             vs = nb.n('ShaderNodeSeparateColor'); nb.link(vor.outputs['Color'], vs.inputs[0])
-            lit = nb.math('GREATER_THAN', vs.outputs[0], L.get('win_lit', 0.45))
-            tint = nb.mixc(vs.outputs[1], (1.0, 0.62, 0.32, 1), (1.0, 0.85, 0.65, 1))
             P.inputs['Emission Strength'].default_value = 1.0
-            ew = nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('MAXIMUM', alpha_win, nb.math('GREATER_THAN', blue, 0.5)), lit), 2.2 * night)
-            ec = nb.n('ShaderNodeCombineXYZ'); [nb.link(ew, ec.inputs[k]) for k in range(3)]
-            nb.link(nb.mixc(1.0, tint, ec.outputs[0], 'MULTIPLY'), P.inputs['Emission Color'])
+            if night >= 0.5:
+                # Night (Dec 15): most windows dark, some lit, each room its own brightness and colour temperature
+                # (tungsten, warm white, the odd cool fluorescent or TV blue). Where the game paints its own lit windows
+                # (an emissive map: the downtown towers) those are the lit ones; otherwise a sparse random share.
+                dimk = nb.maprange(vs.outputs[2], 0.0, 1.0, 0.3, 1.25)
+                warm = nb.mixc(vs.outputs[1], (1.0, 0.55, 0.24, 1), (1.0, 0.80, 0.56, 1))
+                tint = nb.mixc(nb.math('GREATER_THAN', vs.outputs[1], 0.86), warm, (0.62, 0.78, 1.0, 1))
+                if em_src0 is not None and info.get('emissiveMap'):
+                    ew = nb.math('MULTIPLY', dimk, L.get('win_em_map', 0.32) * night)
+                    ec = nb.n('ShaderNodeCombineXYZ'); [nb.link(ew, ec.inputs[k]) for k in range(3)]
+                    lsep = nb.n('ShaderNodeRGBToBW'); nb.link(em_src0, lsep.inputs[0])
+                    em_c = nb.mixc(0.8, em_src0, nb.mixc(1.0, tint, lsep.outputs[0], 'MULTIPLY'))      # the map's colour, nudged per room
+                    nb.link(nb.mixc(1.0, em_c, ec.outputs[0], 'MULTIPLY'), P.inputs['Emission Color'])
+                else:
+                    lit = nb.math('GREATER_THAN', vs.outputs[0], L.get('win_lit_night', 0.68))
+                    ew = nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('MAXIMUM', alpha_win, nb.math('GREATER_THAN', blue, 0.5)), lit), dimk), L.get('win_em', 1.1) * night)
+                    ec = nb.n('ShaderNodeCombineXYZ'); [nb.link(ew, ec.inputs[k]) for k in range(3)]
+                    nb.link(nb.mixc(1.0, tint, ec.outputs[0], 'MULTIPLY'), P.inputs['Emission Color'])
+            else:
+                lit = nb.math('GREATER_THAN', vs.outputs[0], L.get('win_lit', 0.45))
+                tint = nb.mixc(vs.outputs[1], (1.0, 0.62, 0.32, 1), (1.0, 0.85, 0.65, 1))
+                ew = nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('MAXIMUM', alpha_win, nb.math('GREATER_THAN', blue, 0.5)), lit), 2.2 * night)
+                ec = nb.n('ShaderNodeCombineXYZ'); [nb.link(ew, ec.inputs[k]) for k in range(3)]
+                nb.link(nb.mixc(1.0, tint, ec.outputs[0], 'MULTIPLY'), P.inputs['Emission Color'])
     # Wet: a water film on everything facing up (puddles in the dips), streaks on walls.
     W = L.get('wet', 0.0)
     coat = 0.0
@@ -436,6 +466,16 @@ def enhance(mat, info, cls, L, ctx):
     if not isinstance(coat, float) or coat > 0:
         nb.val(P.inputs['Coat Weight'], coat)
         P.inputs['Coat Roughness'].default_value = 0.02
+    if cls == 'surface' and mpath_.endswith('world/ground/mesh') and P.inputs['Alpha'].is_linked and info.get('custom'):
+        # The ground cover's sprites (fallen leaves, tufts) are wound face-down with custom normals pointing up; Cycles
+        # flips the shading normal on a back-face hit, so they were lit from below: black blobs on S12's road (Dec 15).
+        # Back-face hits shade with the up normal the game gives them.
+        gbf = nb.n('ShaderNodeNewGeometry')
+        nfx = nb.n('ShaderNodeMix', data_type='VECTOR')
+        nb.link(gbf.outputs['Backfacing'], sock(nfx.inputs, 'Factor', 'VALUE'))
+        nb.link(normal if normal is not None else gbf.outputs['Normal'], sock(nfx.inputs, 'A', 'VECTOR'))
+        sock(nfx.inputs, 'B', 'VECTOR').default_value = (0.0, 0.0, 1.0)
+        normal = sock(nfx.outputs, 'Result', 'VECTOR')
     if normal is not None:
         nb.link(normal, P.inputs['Normal'])
     if cls == 'foliage':
@@ -552,8 +592,18 @@ def tower_material(name, L):
     cell2 = nb.n('ShaderNodeVectorMath', operation='SCALE'); nb.link(cell.outputs[0], cell2.inputs[0]); cell2.inputs['Scale'].default_value = 1.7
     nb.link(cell2.outputs[0], wn2.inputs['Vector'])
     lit = nb.math('GREATER_THAN', wn2.outputs['Value'], 0.6)
-    emi = nb.math('ADD', nb.math('MULTIPLY', nb.math('MULTIPLY', glass, lit), 4.0 * night), nb.math('ADD', nb.math('MULTIPLY', lobby, 0.6 + 8.0 * night), nb.math('MULTIPLY', lamp, 1.0 + 25.0 * night)))
+    win_k = 4.0 * night
+    if night >= 0.5:
+        # Night (Dec 15): every lit office at one white level read as noise. A third of the offices lit, each its own
+        # brightness and warmth; the crown, lamp bands and stink lines stay the brightest things.
+        lit = nb.math('MULTIPLY', nb.math('GREATER_THAN', wn2.outputs['Value'], L.get('tower_lit', 0.7)), nb.maprange(wn.outputs['Value'], 0.0, 1.0, 0.35, 1.2))
+        win_k = L.get('tower_win', 0.8) * night
+        wc = nb.mixc(nb.n('ShaderNodeTexWhiteNoise', noise_dimensions='3D').outputs['Value'], (1.0, 0.50, 0.22, 1), (1.0, 0.78, 0.52, 1))
+        nb.link(cell2.outputs[0], [n_ for n_ in nt.nodes if n_.bl_idname == 'ShaderNodeTexWhiteNoise'][-1].inputs['Vector'])
+    emi = nb.math('ADD', nb.math('MULTIPLY', nb.math('MULTIPLY', glass, lit), win_k), nb.math('ADD', nb.math('MULTIPLY', lobby, 0.6 + 8.0 * night), nb.math('MULTIPLY', lamp, 1.0 + 25.0 * night)))
     P.inputs['Emission Color'].default_value = (1.0, 0.78, 0.5, 1)
+    if night >= 0.5:
+        nb.link(nb.mixc(glass, (1.0, 0.78, 0.5, 1), wc), P.inputs['Emission Color'])
     nb.link(emi, P.inputs['Emission Strength'])
     return m
 
@@ -857,12 +907,18 @@ def setup_world(L, sun_dir_b, cam_fwd=None):
             cloud = nb.maprange(nb.noise(tc.outputs['Generated'], scale=3.0, detail=6.0, rough=0.6), 0.3, 0.75, 0.55, 1.15)
             cc = nb.n('ShaderNodeCombineXYZ'); [nb.link(cloud, cc.inputs[k]) for k in range(3)]
             col = nb.mixc(nb.math('MULTIPLY', band, band), nb.mixc(1.0, col, cc.outputs[0], 'MULTIPLY'), (hz[0] * hz[3], hz[1] * hz[3], hz[2] * hz[3], 1))
+        if L.get('night_horizon'):
+            # Night sky (Dec 15): deep navy overhead, a softer teal-blue glow down at the horizon (town light, the last of
+            # the twilight), so the far hills read as soft shapes against it, not black cut-outs on a flat card.
+            hz = L['night_horizon']
+            hb = nb.maprange(sp.outputs['Z'], -0.02, 0.32, 1.0, 0.0, smooth=True)
+            col = nb.mixc(nb.math('POWER', hb, 1.6), col if not isinstance(col, tuple) else nb.mixc(0.0, col, col), (hz[0], hz[1], hz[2], 1))
         if L.get('stars'):
-            vor = nb.n('ShaderNodeTexVoronoi'); vor.inputs['Scale'].default_value = 260.0
+            vor = nb.n('ShaderNodeTexVoronoi'); vor.inputs['Scale'].default_value = L.get('star_scale', 260.0)
             nb.link(tc.outputs['Generated'], vor.inputs['Vector'])
-            st = nb.maprange(vor.outputs['Distance'], 0.0, 0.035, 1.0, 0.0)
+            st = nb.maprange(vor.outputs['Distance'], 0.0, L.get('star_r', 0.035), 1.0, 0.0)
             tw = nb.n('ShaderNodeSeparateColor'); nb.link(vor.outputs['Color'], tw.inputs[0])
-            st = nb.math('MULTIPLY', nb.math('MULTIPLY', st, nb.math('POWER', tw.outputs[0], 6.0)), nb.maprange(sp.outputs['Z'], 0.02, 0.3, 0.0, 26.0))
+            st = nb.math('MULTIPLY', nb.math('MULTIPLY', st, nb.math('POWER', tw.outputs[0], 6.0)), nb.maprange(sp.outputs['Z'], 0.02, 0.3, 0.0, L.get('star_gain', 26.0)))
             sc3 = nb.n('ShaderNodeCombineXYZ'); [nb.link(st, sc3.inputs[k]) for k in range(3)]
             col = nb.mixc(1.0, col if not isinstance(col, tuple) else nb.mixc(0.0, col, col), sc3.outputs[0], 'ADD')
         b2 = nb.n('ShaderNodeBackground'); b2.inputs['Strength'].default_value = am[3]
@@ -1010,6 +1066,8 @@ def add_lamp_lights(lamp_points, L, cam_pts=None):
         ld.color = (1.0, 0.80, 0.55)
         ob = bpy.data.objects.new('lamp', ld); bpy.context.scene.collection.objects.link(ob)
         ob.location = p
+        if L.get('night', 0.0) >= 0.5:
+            ob.visible_camera = False      # the lit lens is what the camera sees (Dec 15)
         # The lit lens under the head, seen by the camera and in reflections.
         bulb = bpy.data.objects.new('lamp-lens', lens_mesh()); bpy.context.scene.collection.objects.link(bulb)
         bulb.location = (p[0], p[1], p[2] + 0.05)
@@ -1094,6 +1152,11 @@ def color_and_comp(L):
     setin(gl, 'Threshold', [1.0])
     setin(gl, 'Strength', [L.get('bloom', 0.6) * 0.5])
     setin(gl, 'Size', [0.6, 7])
+    if L.get('night', 0.0) >= 0.5:
+        # Night (Dec 15): a headlamp or a burst is thousands of times the scene's level, and an unclamped bloom spread
+        # that over half the frame (S12/S14/S15 white discs). Clamp what feeds the bloom; keep the halo tight.
+        setin(gl, 'Clamp', [True]); setin(gl, 'Maximum', [L.get('bloom_max', 2.5)])
+        setin(gl, 'Threshold', [L.get('bloom_thr', 1.2)]); setin(gl, 'Size', [L.get('bloom_size', 0.45)])
     if L.get('haze', 0) > 0 and L.get('haze_mode', 'comp') == 'comp':
         # Aerial haze from the mist pass (depth), not a volume: the same fade with distance at a fraction of the cost.
         # (Shots that need light shafts or beams keep the real volume: haze_mode 'volume'.)
@@ -1142,7 +1205,7 @@ def color_and_comp(L):
             else:
                 # Day looks that see 12 km (haze_D) for the far hills: the sky keeps the haze it had at 4 km, or it
                 # would go milky white.
-                fac = nb.mixf(zm, fac, 1.0 - math.exp(-4000.0 * L['haze']))
+                fac = nb.mixf(zm, fac, L.get('haze_sky_fac', 1.0 - math.exp(-4000.0 * L['haze'])))
         hl = L.get('haze_lum', 1.0); hc = L['haze_color']
         mxh = nb.n('ShaderNodeMix', data_type='RGBA', blend_type='MIX')
         nb.link(fac, sock(mxh.inputs, 'Factor', 'VALUE')); nb.link(img, sock(mxh.inputs, 'A', 'RGBA'))

@@ -92,6 +92,15 @@ try:
 
 
     def done(scene, *_):
+        if state.get('last') and not state.get('last_done'):
+            # Phase 2: the shot's last frame on its own, persistent data off (see below).
+            state['last_done'] = True
+            fl = state['last']
+            r.use_persistent_data = False
+            sc.frame_start = sc.frame_end = fl
+            r.filepath = OUT + '/f'
+            bpy.app.timers.register(_guard(go, 'last frame'), first_interval=1.0)
+            return
         post_t = time.time() - state['start']
         with open(os.path.join(OUT, f'done-{tag}.txt'), 'w') as f:
             f.write(f'{len(times)} frames in {post_t:.1f} s\n')
@@ -109,7 +118,14 @@ try:
         r.filepath = os.path.join(OUT, f'{tag}_f{f:04d}.png')
     else:
         a, b = (A.get('frames') or f'{sc.frame_start}-{sc.frame_end}').split('-')
+        last_f = sc.frame_end
         sc.frame_start, sc.frame_end = int(a), int(b)
+        # The shot's LAST frame, rendered after others in one session with persistent data and motion blur on, lost
+        # S13's tornado volume (Cycles, Dec 15: frame 100 alone or with persistent data off is right). So the last frame
+        # is rendered in a second pass with persistent data off.
+        if r.engine == 'CYCLES' and r.use_persistent_data and int(a) < last_f <= int(b) and not os.path.exists(os.path.join(OUT, f'f{last_f:04d}.png')):
+            sc.frame_end = last_f - 1
+            state['last'] = last_f
         r.filepath = OUT + '/f'
         r.use_overwrite = False
         r.use_placeholder = True

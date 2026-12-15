@@ -130,22 +130,36 @@ def child(ob, parent, loc, rot=(0, 0, 0)):
     return ob
 
 
-def car_lights(name, parent, d, head=True, power=1.0, frames=1, vis=None):
+def car_lights(name, parent, d, head=True, power=1.0, frames=1, vis=None, night=True):
     L, W = d['L'], d['W']
     out = []
     if head:
-        lens = emit_mat('fx-headlamp', (1.0, 0.93, 0.80), 220.0)
+        # Dec 15: the lamp a camera sees is the lens (a real headlamp's size, about 18 x 9 cm, glowing), never the
+        # light's own tiny source: at 500 W in 6 cm that was thousands of times the scene and bloomed into a white disc
+        # over half the frame (S12/S14/S15/S17). The light still lights the road; its glints come from the lens.
+        lens = emit_mat('fx-headlamp', (1.0, 0.93, 0.80), 38.0) if night else emit_mat('fx-headlamp-day', (1.0, 0.93, 0.80), 220.0)
         for sx in (-1, 1):
-            ld = bpy.data.lights.new(name + '-head', 'SPOT'); ld.energy = 500.0 * power; ld.spot_size = math.radians(72); ld.spot_blend = 0.55
+            ld = bpy.data.lights.new(name + '-head', 'SPOT'); ld.energy = (420.0 if night else 500.0) * power; ld.spot_size = math.radians(60 if night else 72); ld.spot_blend = 0.6 if night else 0.55
             ld.shadow_soft_size = 0.06; ld.color = (1.0, 0.93, 0.82)
-            lo = child(link(bpy.data.objects.new(name + '-head', ld)), parent, (sx * W * 0.33, L * 0.5 + 0.02, 0.66), (math.radians(86), 0, 0))
-            b = child(blob(name + '-lens', lens, 0.085, (1.3, 0.35, 0.8)), parent, (sx * W * 0.33, L * 0.5 - 0.01, 0.66))
+            lo = child(link(bpy.data.objects.new(name + '-head', ld)), parent, (sx * W * 0.33, L * 0.5 + (0.06 if night else 0.02), 0.66), (math.radians(84 if night else 86), 0, 0))
+            try:
+                if night:
+                    lo.visible_camera = False; lo.visible_glossy = False
+            except Exception:
+                pass
+            b = child(blob(name + '-lens', lens, 0.075, (1.2, 0.3, 0.6)) if night else blob(name + '-lens', lens, 0.085, (1.3, 0.35, 0.8)), parent, (sx * W * 0.33, L * 0.5 - 0.01, 0.66))
             out += [lo, b]
         red = emit_mat('fx-taillamp', (1.0, 0.03, 0.02), 30.0)
         for sx in (-1, 1):
             out.append(child(blob(name + '-tail', red, 0.07, (1.6, 0.3, 0.7)), parent, (sx * W * 0.34, -L * 0.5 + 0.01, 0.80)))
         pd = bpy.data.lights.new(name + '-tailglow', 'POINT'); pd.energy = 14.0 * power; pd.color = (1.0, 0.05, 0.03); pd.shadow_soft_size = 0.2
-        out.append(child(link(bpy.data.objects.new(name + '-tailglow', pd)), parent, (0, -L * 0.5 - 0.25, 0.8)))
+        tg_ = child(link(bpy.data.objects.new(name + '-tailglow', pd)), parent, (0, -L * 0.5 - 0.25, 0.8))
+        try:
+            if night:
+                tg_.visible_camera = False; tg_.visible_glossy = False
+        except Exception:
+            pass
+        out.append(tg_)
     if vis is not None:
         for o in out:
             key_vis(o, vis)
@@ -156,10 +170,12 @@ def light_bar(name, parent, d, frames, night, phase=0):
     """Police light bar: red and blue flashing in turn (three frames each), as emissive lenses and real lights."""
     H, W = d['H'], d['W']
     for k, (col, sx) in enumerate((((1.0, 0.02, 0.02), -1), ((0.03, 0.12, 1.0), 1))):
-        m = emit_mat(f'fx-bar{k}', col, 400.0 if night < 0.5 else 160.0)
+        m = emit_mat(f'fx-bar{k}', col, 400.0 if night < 0.5 else 70.0)
         b = child(blob(f'{name}-bar{k}', m, 0.11, (2.2, 1.0, 0.7)), parent, (sx * W * 0.2, -0.15, H + 0.06))
         pd = bpy.data.lights.new(f'{name}-bar{k}', 'POINT'); pd.energy = 900.0 + 700.0 * night; pd.color = col; pd.shadow_soft_size = 0.12
         lo = child(link(bpy.data.objects.new(f'{name}-barl{k}', pd)), parent, (sx * W * 0.2, -0.15, H + 0.22))
+        if night >= 0.5:
+            lo.visible_camera = False      # the lens is what the camera sees (Dec 15: no blown discs)
         vis = [((f + phase) // 3) % 2 == k for f in range(frames)]
         key_vis(b, vis); key_vis(lo, vis)
 
@@ -196,7 +212,7 @@ def vehicle_lights(anim, L, cam_pts, force=False, clear=0.0):
         r = rig(f'veh{vid}', d['fr'], frames)
         vis = [f in d['fr'] for f in range(frames)] if len(d['fr']) < frames else None
         if night >= 0.3 or force:
-            car_lights(f'veh{vid}', r, d, frames=frames, vis=vis)
+            car_lights(f'veh{vid}', r, d, frames=frames, vis=vis, night=night >= 0.5)
         if is_cop:
             light_bar(f'veh{vid}', r, d, frames, night, phase=vid % 5)
         n += 1
@@ -235,7 +251,19 @@ def searchlight(anim, L):
         if n_.type == 'BSDF_PRINCIPLED':
             bt.nodes.remove(n_)
     bout = [n_ for n_ in bt.nodes if n_.type == 'OUTPUT_MATERIAL'][0]
-    bv = bt.nodes.new('ShaderNodeVolumeScatter'); bv.inputs['Density'].default_value = 0.004; bv.inputs['Anisotropy'].default_value = 0.5
+    # Dec 15: the beam was a scattering volume lit only by a 6-degree spot; even at 128 spp the denoiser left it a
+    # blotchy speckle (S15, first frame). An emitting haze shaped like the lit cone is noise-free and reads the same:
+    # brightest at the lamp, fading down the beam, a little drifting dust.
+    tcb = bt.nodes.new('ShaderNodeTexCoord'); spb = bt.nodes.new('ShaderNodeSeparateXYZ'); bt.links.new(tcb.outputs['Object'], spb.inputs[0])
+    fd = bt.nodes.new('ShaderNodeMapRange'); bt.links.new(spb.outputs['Z'], fd.inputs['Value'])
+    fd.inputs['From Min'].default_value = -LEN - 0.6; fd.inputs['From Max'].default_value = -0.6; fd.inputs['To Min'].default_value = 0.3; fd.inputs['To Max'].default_value = 1.0
+    nzb = bt.nodes.new('ShaderNodeTexNoise'); nzb.inputs['Scale'].default_value = 0.08; nzb.inputs['Detail'].default_value = 3.0
+    wcb = bt.nodes.new('ShaderNodeTexCoord'); bt.links.new(wcb.outputs['Object'], nzb.inputs['Vector'])
+    dust = bt.nodes.new('ShaderNodeMapRange'); bt.links.new(nzb.outputs['Fac'], dust.inputs['Value']); dust.inputs['To Min'].default_value = 0.6; dust.inputs['To Max'].default_value = 1.25
+    m1 = bt.nodes.new('ShaderNodeMath'); m1.operation = 'MULTIPLY'; bt.links.new(fd.outputs[0], m1.inputs[0]); bt.links.new(dust.outputs[0], m1.inputs[1])
+    m2 = bt.nodes.new('ShaderNodeMath'); m2.operation = 'MULTIPLY'; bt.links.new(m1.outputs[0], m2.inputs[0]); m2.inputs[1].default_value = 0.022
+    bv = bt.nodes.new('ShaderNodeEmission'); bv.inputs['Color'].default_value = (0.86, 0.92, 1.0, 1.0)
+    bt.links.new(m2.outputs[0], bv.inputs['Strength'])
     bt.links.new(bv.outputs[0], bout.inputs['Volume'])
     me.materials.append(bmat)
     try:
@@ -290,49 +318,77 @@ PALETTE = [(1.0, 0.10, 0.06), (1.0, 0.55, 0.12), (0.18, 1.0, 0.22), (0.22, 0.42,
 G = 5.5       # effective gravity on sparks, m/s^2 (they are light and draggy)
 
 
-def fireworks(anim, shells, smoke=None, strength=90.0):
+def fireworks(anim, shells, smoke=None, strength=9.0):
     """shells: dicts with tb (burst time, game seconds from the shot's start), pos (game x, y, z), col (palette index),
-    kind ('peony' | 'ring' | 'willow' | 'crackle'), n, speed, life, base (game x, y, z of the launcher)."""
+    kind ('peony' | 'chrys' | 'willow' | 'palm'), n, speed, life, base (game x, y, z of the launcher).
+
+    Dec 15 rebuild (the old cut had thin perfect rings that read as UI circles, and every flash light was a white disc):
+    real aerial shells. Each star is a short chain of points drawn as a tapering tube (its trail); stars slow under drag
+    and droop under gravity. Peony: coloured stars, short trails. Chrysanthemum: stars that leave long sparkling gold-white
+    trails behind a coloured tip. Willow: long drooping gold trails that hang. Palm: a few thick comet arms. Every shell
+    leaves falling glitter (twinkling sparks drifting down after the stars burn out) and a puff of smoke that the burst's
+    own flash lights from inside."""
     ts = float(anim.get('timeScale') or 1.0)
-    J = 6
+    frames = anim['frames']
     rnd = random.Random(11)
-    Bs, Vs, T0, LIFE, LAG, KD, COL, WID = [], [], [], [], [], [], [], []
+    Bs, Vs, T0, LIFE, LAG, KD, COL, WID, DLY, TW = [], [], [], [], [], [], [], [], [], []
     edges = []
     lights = []
 
-    def add(B, V, t0, life, kd, col, wid, tail):
+    def add(B, V, t0, life, kd, col, wid, tail, J=6, dly=0.0, tw=0.0):
         i0 = len(Bs)
         for j in range(J):
-            Bs.append(B); Vs.append(V); T0.append(t0); LIFE.append(life); LAG.append(j * tail / (J - 1)); KD.append(kd); COL.append((*col, 1.0)); WID.append(wid)
+            Bs.append(B); Vs.append(V); T0.append(t0); LIFE.append(life); LAG.append(j * tail / (J - 1)); KD.append(kd)
+            COL.append((*col, 1.0)); WID.append(wid); DLY.append(dly); TW.append(tw)
             if j:
                 edges.append((i0 + j - 1, i0 + j))
 
+    GOLD = (1.0, 0.66, 0.26)
     for s in shells:
         b = pt(s['pos']); col = PALETTE[s.get('col', 0) % len(PALETTE)]
-        kind = s.get('kind', 'peony'); n = s.get('n', 200); sp = s.get('speed', 46.0); life = s.get('life', 2.0)
-        # The shell's climb: from the launcher to the burst, arriving with no speed left.
+        kind = s.get('kind', 'peony')
+        if kind == 'ring':
+            kind = 'chrys'
+        n = s.get('n', 200); sp = s.get('speed', 46.0); life = s.get('life', 2.0)
+        # The shell's climb: from the launcher to the burst, arriving with little speed left; a gold spark tail.
         base = pt(s.get('base', (s['pos'][0] * 0.6, 1.0, s['pos'][2])))
         h = max(5.0, b.z - base.z); rise = math.sqrt(2 * h / G)
         v0 = Vector(((b.x - base.x) / rise, (b.y - base.y) / rise, G * rise))
-        add(tuple(base), tuple(v0), s['tb'] - rise, rise, 1e-4, (1.0, 0.72, 0.4), 0.22, 0.25)
-        tilt = Matrix.Rotation(rnd.uniform(0.3, 1.2), 3, 'X') @ Matrix.Rotation(rnd.uniform(0, 6.28), 3, 'Z')
-        for k in range(n):
-            if kind == 'ring':
-                a = k / n * math.tau
-                dvec = tilt @ Vector((math.cos(a), math.sin(a), rnd.uniform(-0.04, 0.04)))
-                v = dvec * sp * 0.85; kd = 1.0; lf = life * rnd.uniform(0.85, 1.0); c = col
-            else:
-                z = rnd.uniform(-1, 1); a = rnd.uniform(0, math.tau); rr = math.sqrt(1 - z * z)
-                dvec = Vector((rr * math.cos(a), rr * math.sin(a), z))
-                shell_k = rnd.choice((1.0, 1.0, 0.62)) if kind != 'willow' else 1.0
-                v = dvec * sp * shell_k * rnd.uniform(0.94, 1.06)
-                kd = 1.0 if kind != 'willow' else 0.7
-                lf = life * rnd.uniform(0.7, 1.0) * (1.7 if kind == 'willow' else 1.0)
-                c = col if (kind != 'peony' or shell_k == 1.0) else PALETTE[(s.get('col', 0) + 5) % len(PALETTE)]
-                if kind == 'willow':
-                    c = (1.0, 0.62, 0.2)
-            add(tuple(b), tuple(v), s['tb'], lf, kd, c, 0.26 if kind != 'willow' else 0.2, 0.34 if kind != 'willow' else 0.7)
-        lights.append((s['tb'], b, col, s.get('flash', 1.0) * (n / 200.0)))
+        add(tuple(base), tuple(v0), s['tb'] - rise, rise, 1e-4, GOLD, 0.16, 0.45, J=8, tw=0.6)
+        if kind == 'palm':
+            n_ = max(8, n // 22)
+        elif kind == 'willow':
+            n_ = int(n * 0.6)
+        else:
+            n_ = n
+        # A burst is a sphere of stars thrown out at nearly one speed (the break), a little ragged.
+        for k in range(n_):
+            z = rnd.uniform(-1, 1); a = rnd.uniform(0, math.tau); rr = math.sqrt(1 - z * z)
+            dvec = Vector((rr * math.cos(a), rr * math.sin(a), z))
+            if kind == 'peony':
+                v = dvec * sp * rnd.uniform(0.9, 1.06)
+                c = col if rnd.random() > 0.25 else PALETTE[(s.get('col', 0) + 3) % len(PALETTE)]
+                add(tuple(b), tuple(v), s['tb'], life * rnd.uniform(0.75, 1.0), 1.0, c, 0.24, 0.22, J=5, tw=0.08)
+            elif kind == 'chrys':
+                v = dvec * sp * rnd.uniform(0.92, 1.05)
+                # Long sparkling trail: gold-white sparks behind a coloured tip (two chains: tip and trail).
+                add(tuple(b), tuple(v), s['tb'], life * rnd.uniform(0.8, 1.0), 1.0, col, 0.2, 0.18, J=4)
+                add(tuple(b), tuple(v), s['tb'] - 0.05, life * rnd.uniform(0.65, 0.85), 1.0, (1.0, 0.80, 0.52), 0.12, 0.75, J=9, tw=0.85)
+            elif kind == 'willow':
+                v = dvec * sp * 0.8 * rnd.uniform(0.85, 1.05)
+                add(tuple(b), tuple(v), s['tb'], life * rnd.uniform(1.5, 1.9), 1.7, GOLD, 0.15, 1.1, J=10, tw=0.5)
+            else:      # palm: a few heavy comets with thick trails
+                v = dvec * sp * 0.9 * rnd.uniform(0.95, 1.05)
+                v.z += sp * 0.25
+                add(tuple(b), tuple(v), s['tb'], life * 1.25, 0.8, GOLD if rnd.random() < 0.5 else col, 0.42, 0.9, J=10, tw=0.3)
+        # Falling glitter: when the stars burn out, sparks drift down twinkling.
+        ng = int(n_ * (0.5 if kind != 'palm' else 4.0))
+        for k in range(ng):
+            z = rnd.uniform(-1, 1); a = rnd.uniform(0, math.tau); rr = math.sqrt(1 - z * z)
+            dvec = Vector((rr * math.cos(a), rr * math.sin(a), z))
+            v = dvec * sp * rnd.uniform(0.5, 0.95)
+            add(tuple(b), tuple(v), s['tb'], life * rnd.uniform(1.5, 2.2), 1.6, (1.0, 0.86, 0.62), 0.09, 0.12, J=2, dly=life * rnd.uniform(0.45, 0.8), tw=1.0)
+        lights.append((s['tb'], b, col, s.get('flash', 1.0) * (n / 200.0), sp))
 
     me = bpy.data.meshes.new('fireworks')
     nv = len(Bs)
@@ -340,7 +396,8 @@ def fireworks(anim, shells, smoke=None, strength=90.0):
     me.vertices.foreach_set('co', np.array(Bs, np.float32).ravel())
     me.edges.foreach_set('vertices', np.array(edges, np.int32).ravel())
     for nm, typ, key, arr in (('B', 'FLOAT_VECTOR', 'vector', Bs), ('V', 'FLOAT_VECTOR', 'vector', Vs), ('t0', 'FLOAT', 'value', T0), ('life', 'FLOAT', 'value', LIFE),
-                              ('lag', 'FLOAT', 'value', LAG), ('kd', 'FLOAT', 'value', KD), ('col', 'FLOAT_COLOR', 'color', COL), ('wid', 'FLOAT', 'value', WID)):
+                              ('lag', 'FLOAT', 'value', LAG), ('kd', 'FLOAT', 'value', KD), ('col', 'FLOAT_COLOR', 'color', COL), ('wid', 'FLOAT', 'value', WID),
+                              ('dly', 'FLOAT', 'value', DLY), ('tw', 'FLOAT', 'value', TW)):
         a = me.attributes.new(nm, typ, 'POINT'); a.data.foreach_set(key, np.array(arr, np.float32).ravel())
     me.update()
     ob = link(bpy.data.objects.new('fireworks', me))
@@ -366,15 +423,28 @@ def fireworks(anim, shells, smoke=None, strength=90.0):
     setp = nb.n('GeometryNodeSetPosition'); nb.link(gi.outputs[0], setp.inputs['Geometry']); nb.link(p2.outputs[0], setp.inputs['Position'])
     life = attr('life')
     fade = nb.math('POWER', nb.math('SUBTRACT', 1.0, nb.math('DIVIDE', agec, life), clamp=True), 1.3)
-    lagk = nb.maprange(attr('lag'), 0.0, 0.5, 1.0, 0.25)
-    glow = nb.math('MULTIPLY', nb.math('MULTIPLY', fade, lagk), nb.math('GREATER_THAN', age, 0.0))
+    lagk = nb.maprange(attr('lag'), 0.0, 1.0, 1.0, 0.12)
+    # Glitter is dark until its delay; twinkle: a share of the sparks blink off each frame (per point, per frame).
+    on = nb.math('GREATER_THAN', age, attr('dly'))
+    rv = nb.n('FunctionNodeRandomValue', data_type='FLOAT')
+    idn = nb.n('GeometryNodeInputIndex'); nb.link(idn.outputs[0], rv.inputs['ID'])
+    try:
+        nb.link(tm.outputs['Frame'], rv.inputs['Seed'])
+    except Exception:
+        pass
+    blink = nb.mixf(attr('tw'), 1.0, nb.math('ADD', 0.08, nb.math('MULTIPLY', nb.math('GREATER_THAN', sock(rv.outputs, 'Value', 'VALUE'), 0.5), 1.4)))
+    glow = nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('MULTIPLY', fade, lagk), nb.math('GREATER_THAN', age, 0.0)), nb.math('MULTIPLY', on, blink))
     st = nb.n('GeometryNodeStoreNamedAttribute', data_type='FLOAT', domain='POINT'); st.inputs['Name'].default_value = 'glow'
     nb.link(setp.outputs[0], st.inputs['Geometry']); nb.link(glow, st.inputs['Value'])
+    # Hot only in the first instant after the break (white), coloured after.
+    hotv = nb.math('POWER', nb.math('SUBTRACT', 1.0, nb.math('DIVIDE', agec, 0.18), clamp=True), 2.0)
+    st2 = nb.n('GeometryNodeStoreNamedAttribute', data_type='FLOAT', domain='POINT'); st2.inputs['Name'].default_value = 'hot'
+    nb.link(st.outputs[0], st2.inputs['Geometry']); nb.link(hotv, st2.inputs['Value'])
     # Sparks not yet born or burnt out are NOT deleted: a vertex count that changes inside the shutter makes motion
     # blur pair the wrong vertices (one frame smeared across the sky). They shrink to nothing instead.
-    alive = nb.math('MULTIPLY', nb.math('GREATER_THAN', age, 0.0), nb.math('LESS_THAN', age, life))
-    m2c = nb.n('GeometryNodeMeshToCurve'); nb.link(st.outputs[0], m2c.inputs['Mesh'])
-    rad = nb.math('MULTIPLY', nb.math('MULTIPLY', attr('wid'), nb.math('ADD', 0.35, nb.math('MULTIPLY', glow, 0.65))), alive)
+    alive = nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('GREATER_THAN', age, 0.0), nb.math('LESS_THAN', age, life)), on)
+    m2c = nb.n('GeometryNodeMeshToCurve'); nb.link(st2.outputs[0], m2c.inputs['Mesh'])
+    rad = nb.math('MULTIPLY', nb.math('MULTIPLY', attr('wid'), nb.math('ADD', 0.3, nb.math('MULTIPLY', nb.math('MINIMUM', glow, 1.0), 0.7))), alive)
     setr = nb.n('GeometryNodeSetCurveRadius'); nb.link(m2c.outputs[0], setr.inputs['Curve']); nb.link(rad, setr.inputs['Radius'])
     circ = nb.n('GeometryNodeCurvePrimitiveCircle'); circ.inputs['Resolution'].default_value = 4; circ.inputs['Radius'].default_value = 1.0
     c2m = nb.n('GeometryNodeCurveToMesh'); nb.link(setr.outputs[0], c2m.inputs['Curve']); nb.link(circ.outputs['Curve'], c2m.inputs['Profile Curve'])
@@ -391,10 +461,10 @@ def fireworks(anim, shells, smoke=None, strength=90.0):
     em = mnb.n('ShaderNodeEmission')
     ca = mnb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='col')
     ga = mnb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='glow')
-    # Hot cores go white.
-    hot = mnb.mixc(mnb.math('POWER', ga.outputs['Fac'], 3.0), ca.outputs['Color'], (1, 1, 1, 1))
+    ha = mnb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='hot')
+    hot = mnb.mixc(mnb.math('MULTIPLY', ha.outputs['Fac'], 0.85), ca.outputs['Color'], (1, 0.95, 0.85, 1))
     mnb.link(hot, em.inputs['Color'])
-    mnb.link(mnb.math('MULTIPLY', ga.outputs['Fac'], strength), em.inputs['Strength'])
+    mnb.link(mnb.math('MULTIPLY', ga.outputs['Fac'], mnb.math('ADD', strength, mnb.math('MULTIPLY', ha.outputs['Fac'], strength * 0.8))), em.inputs['Strength'])
     mnb.link(em.outputs[0], out.inputs['Surface'])
     setm = nb.n('GeometryNodeSetMaterial'); nb.link(c2m.outputs[0], setm.inputs['Geometry']); setm.inputs['Material'].default_value = mat
     nb.link(setm.outputs[0], go.inputs[0])
@@ -404,19 +474,48 @@ def fireworks(anim, shells, smoke=None, strength=90.0):
         ob.visible_shadow = False
     except Exception:
         pass
-    # A flash of coloured light per burst: lights the water, the smoke, the crowd's faces.
-    frames = anim['frames']
-    for k, (tb, b, col, pw) in enumerate(lights):
+    # A flash of coloured light per burst: lights the water, the smoke from inside, the crowd's faces. The camera
+    # never sees the light itself (the old cut: a 14 m white disc per burst, and its reflection a white column).
+    smk = None
+    if smoke is None or smoke.get('puffs', True):
+        smk = volume_material('fw-smoke-puff', (0.62, 0.62, 0.66), 1.0, noise_scale=0.05, speed=0.08, lo=0.38, hi=0.8, aniso=0.35)
+        # Each puff's density is keyed per shell through the object's colour alpha (Object Info > Alpha).
+        snt = smk.node_tree
+        vol = [n_ for n_ in snt.nodes if n_.type == 'PRINCIPLED_VOLUME'][0]
+        src = vol.inputs['Density'].links[0].from_socket
+        oi = snt.nodes.new('ShaderNodeObjectInfo')
+        mul = snt.nodes.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'
+        snt.links.new(src, mul.inputs[0]); snt.links.new(oi.outputs['Alpha'], mul.inputs[1]); snt.links.new(mul.outputs[0], vol.inputs['Density'])
+    for k, (tb, b, col, pw, sp) in enumerate(lights):
         f0 = tb / ts * 24.0 + 1.0
-        if f0 > frames + 2 or f0 < -60 / max(ts, 0.05) * 0.2 - 80:
+        if f0 > frames + 2:
             continue
-        ld = bpy.data.lights.new(f'fw-flash{k}', 'POINT'); ld.color = tuple(0.35 + 0.65 * c for c in col); ld.shadow_soft_size = 14.0
+        ld = bpy.data.lights.new(f'fw-flash{k}', 'POINT'); ld.color = tuple(0.35 + 0.65 * c for c in col); ld.shadow_soft_size = 6.0
         lo = link(bpy.data.objects.new(f'fw-flash{k}', ld)); lo.location = b
+        try:
+            lo.visible_camera = False; lo.visible_glossy = False
+        except Exception:
+            pass
         E0 = 1.6e5 * pw * min(1.0, 2.5 / math.sqrt(len(lights)))
         for f in range(1, frames + 1):
             a = (f - f0) / 24.0 * ts
-            e_ = 0.0 if a < -0.02 else E0 * math.exp(-a * 2.2) * (1.0 if a > 0.04 else 0.5)
+            e_ = 0.0 if a < -0.02 else E0 * (0.25 + 0.75 * math.exp(-a * 4.0)) * math.exp(-a * 0.9) * (1.0 if a > 0.04 else 0.5)
             ld.energy = e_; ld.keyframe_insert('energy', frame=f)
+        if smk is not None:
+            # The smoke a shell leaves: a ragged puff the size of the burst, growing and drifting downwind.
+            R = sp * 1.2
+            pu = make_box(f'fw-puff{k}', b); pu.data.materials.append(smk)
+            for f in range(1, frames + 1):
+                a = (f - f0) / 24.0 * ts
+                g = 0.0 if a < 0.0 else min(1.0, a / 0.5)
+                pu.scale = (R * (1.2 + 0.5 * g),) * 3
+                pu.location = (b.x + 2.5 * max(a, 0.0), b.y + 0.8 * max(a, 0.0), b.z - 1.5 * max(a, 0.0))
+                pu.color = (1, 1, 1, 0.006 * g * math.exp(-max(a, 0.0) * 0.12) * (smoke or {}).get('puff_k', 1.0))
+                pu.keyframe_insert('scale', frame=f); pu.keyframe_insert('location', frame=f); pu.keyframe_insert('color', frame=f)
+            try:
+                pu.visible_shadow = False
+            except Exception:
+                pass
     if smoke and smoke.get('density', 0) > 0:
         c = pt(smoke['pos'])
         sm = make_box('fw-smoke', c); sm.scale = tuple(smoke.get('size', (420, 160, 150)))
@@ -429,17 +528,17 @@ def show(beats, mode, ts=1.0):
     rnd = random.Random(5)
     S = []
     b = [x * ts for x in beats]      # game seconds
-    kinds = ['peony', 'ring', 'peony', 'willow']
+    kinds = ['peony', 'chrys', 'peony', 'willow', 'chrys', 'palm']
     if mode == 'first':
         # The first shells climb from the barge: a burst on each beat after the cut, tails rising between them.
         for k, tb in enumerate(b[1:] + [b[-1] + 0.5, b[-1] + 1.0]):
-            S.append(dict(tb=tb, pos=(-40 + (k * 53) % 90, 62 + (k % 3) * 14, 800 + (k % 2) * 25), col=[5, 0, 3, 2, 4, 1][k % 6], kind=kinds[k % 3], n=220, speed=42, life=2.2))
+            S.append(dict(tb=tb, pos=(-40 + (k * 53) % 90, 62 + (k % 3) * 14, 800 + (k % 2) * 25), col=[5, 0, 3, 2, 4, 1][k % 6], kind=['chrys', 'peony', 'willow', 'peony', 'chrys', 'palm'][k % 6], n=220, speed=42, life=2.2))
         return S, dict(pos=(0, 70, 810), size=(420, 160, 150), density=0.0)
     if mode == 'drop':
         # Quarter speed: bursts already blooming behind the car as the shot opens, one more on each beat.
         c = (608, 0, 426)
         for k, tb in enumerate([-0.22, -0.1, -0.05] + b[1:]):
-            S.append(dict(tb=tb, pos=(c[0] - 55 + k * 26 + rnd.uniform(-6, 6), 72 + (k % 3) * 20, c[2] - 18 + ((k * 37) % 5 - 2) * 16), col=[1, 4, 6, 0, 2, 3, 5][k % 7], kind=['peony', 'peony', 'ring'][k % 3], n=260, speed=44, life=2.4,
+            S.append(dict(tb=tb, pos=(c[0] - 55 + k * 26 + rnd.uniform(-6, 6), 72 + (k % 3) * 20, c[2] - 18 + ((k * 37) % 5 - 2) * 16), col=[1, 4, 6, 0, 2, 3, 5][k % 7], kind=['peony', 'chrys', 'willow', 'peony', 'chrys'][k % 5], n=260, speed=44, life=2.4,
                           base=(c[0] - 40 + k * 20, 0, c[2] + 120), flash=0.1))
         return S, dict(pos=(608, 80, 426), size=(320, 240, 140), density=0.0)
     # finale: a volley on every beat, bigger each time, and a wall of willows to end on.
@@ -447,10 +546,10 @@ def show(beats, mode, ts=1.0):
         vol = 3 + k
         for j in range(vol):
             S.append(dict(tb=tb + rnd.uniform(-0.03, 0.05) + (j % 2) * 0.12, pos=(-150 + (j + 0.5) * 300 / vol + rnd.uniform(-14, 14), 64 + ((j * 7 + k * 3) % 5) * 15, 790 + rnd.uniform(-30, 40)),
-                          col=(k * 2 + j) % 8, kind=kinds[(k + j) % 4], n=230, speed=40 + ((j + k) % 3) * 6, life=2.3))
+                          col=(k * 2 + j) % 8, kind=kinds[(k + j) % len(kinds)], n=230, speed=40 + ((j + k) % 3) * 6, life=2.3))
     # Shells already in the air as the shot opens.
     for j in range(4):
-        S.append(dict(tb=-0.25 - j * 0.12, pos=(-120 + j * 80, 70 + (j % 2) * 30, 800), col=(j * 3 + 1) % 8, kind=kinds[j % 4], n=230, speed=44, life=2.4))
+        S.append(dict(tb=-0.25 - j * 0.12, pos=(-120 + j * 80, 70 + (j % 2) * 30, 800), col=(j * 3 + 1) % 8, kind=kinds[j % len(kinds)], n=230, speed=44, life=2.4))
     return S, dict(pos=(0, 80, 810), size=(560, 190, 190), density=0.0012)
 
 
@@ -576,6 +675,8 @@ def tornado(anim, L, cam_pts, height=260.0):
     mod = do.modifiers.new('debris', 'NODES'); mod.node_group = gn
     # Lightning on the beats: a flash that lights the whole scene, and a jagged bolt for three frames.
     beats = [b for b in (anim.get('beats') or []) if b > 0.2][1::2][:4] or [1.0, 2.6]
+    # No strike in the last few frames (Dec 15: S13 ended on a white frame with the funnel washed out by the flash).
+    beats = [b for b in beats if int(round(b * 24)) + 1 <= frames - 10]
     fl = bpy.data.lights.new('lightning', 'SUN'); fl.energy = 0.0; fl.color = (0.82, 0.88, 1.0); fl.angle = math.radians(20)
     flo = link(bpy.data.objects.new('lightning', fl)); flo.rotation_euler = (math.radians(50), 0, math.radians(200))
     fl.keyframe_insert('energy', frame=1)
@@ -588,14 +689,14 @@ def tornado(anim, L, cam_pts, height=260.0):
             ce.inputs['Strength'].default_value = L.get('ceiling', 1.6) * (1.0 + e_ * 0.9); ce.inputs['Strength'].keyframe_insert('default_value', frame=f + df)
         # The bolt: from the ceiling to the ground, off to one side of the funnel.
         bx = float(locs[min(f, frames - 1)][0]) + rb.choice((-1, 1)) * rb.uniform(90, 190); by = float(locs[min(f, frames - 1)][1]) + rb.uniform(-60, 120)
-        cu = bpy.data.curves.new(f'bolt{k}', 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = 1.1; cu.bevel_resolution = 1
+        cu = bpy.data.curves.new(f'bolt{k}', 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = 0.7; cu.bevel_resolution = 1
         spn = cu.splines.new('POLY'); NP = 18; spn.points.add(NP - 1)
         x, y_ = bx + rb.uniform(-40, 40), by
         for i in range(NP):
             q = i / (NP - 1)
             spn.points[i].co = (x, y_, gz + height - 8 - q * (height - 8), 1.0)
             x += rb.uniform(-13, 13) + (bx - x) * 0.2; y_ += rb.uniform(-9, 9)
-        cu.materials.append(emit_mat('fx-bolt', (0.85, 0.9, 1.0), 900.0))
+        cu.materials.append(emit_mat('fx-bolt', (0.85, 0.9, 1.0), 220.0))      # (Dec 15: 900 washed half the frame white)
         bob = link(bpy.data.objects.new(f'bolt{k}', cu))
         key_vis(bob, [f - 1 <= fr < f + 2 for fr in range(1, frames + 1)])
     return True
@@ -615,7 +716,7 @@ def apply(shot, anim, L, cam_pts, log):
         log('searchlight')
     if fxs.get('fireworks'):
         shells, smoke = show(anim.get('beats') or [0, 0.5, 1.0, 1.5, 2.0], fxs['fireworks'], ts)
-        nv = fireworks(anim, shells, smoke, strength=float(fxs.get('fwStrength', 30.0)))
+        nv = fireworks(anim, shells, smoke, strength=float(fxs.get('fwStrength', 9.0)))
         log('fireworks', shells=len(shells), verts=nv)
     if fxs.get('tornado') and tornado(anim, L, cam_pts):
         log('tornado')
@@ -646,7 +747,7 @@ def apply(shot, anim, L, cam_pts, log):
             x = r0[0] + a[0] + (b[0] - a[0]) * u; z = r0[2] + a[2] + (b[2] - a[2]) * u
             fr[f] = (x, r0[1] + a[1], z, math.atan2(b[0] - a[0], b[2] - a[2]))
         rg = rig('fxcar', fr, frames)
-        car_lights('fxcar', rg, dict(L=4.5, W=1.8, H=1.45), power=car.get('power', 1.0), frames=frames)
+        car_lights('fxcar', rg, dict(L=4.5, W=1.8, H=1.45), power=car.get('power', 1.0), frames=frames, night=L.get('night', 0.0) >= 0.5)
         log('fx car')
 
 
