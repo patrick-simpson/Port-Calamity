@@ -5,6 +5,9 @@
 //
 //   node tools/trailer/cut.mjs [--frames C:/Users/User/trailer/frames] [--out C:/Users/User/trailer/final/trailer_master.mp4]
 //                              [--rough]  (missing shots become dark slates; without it a missing frame is an error)
+// Every complete shot goes through framecheck.mjs first: a shot with a flagged frame (empty, wrong size, flat, a
+// one-frame flash/box/line) is NOT cut (with --rough it becomes a slate). Fix: framecheck --fix and re-run the batch,
+// or, for a frame a person has looked at and passed, list its number in <shot>/framecheck-ok.txt.
 //
 // Frames: <frames>/<shot id>/f0001.png ... (Blender frame numbers, 24 fps, 1280x720). Shot lengths come from the same
 // beat arithmetic as export.mjs (k0 and beats on tools/promo/storyboard.json's music.grid): 1440 frames in all.
@@ -12,6 +15,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { checkFrames } from './framecheck.mjs';
 
 const argv = process.argv.slice(2);
 const opt = {};
@@ -36,23 +40,36 @@ export function timeline() {
 const TL = timeline();
 if (opt.list) { for (const t of TL) console.log(`${t.id}  frames ${t.f0}-${t.f0 + t.n - 1} (${t.n})  ${t.start.toFixed(2)} s`); console.log('total', TL.reduce((n, t) => n + t.n, 0)); process.exit(0); }
 
+// Frame check (framecheck.mjs) of every shot that has all its frames: a flagged shot is refused like a missing one.
+const flagged = new Map();
+for (const t of TL) {
+  const dir = path.join(FR, t.id);
+  if (!fs.existsSync(dir)) continue;
+  const r = await checkFrames(dir);
+  if (r.bad.length) {
+    flagged.set(t.id, r.bad);
+    console.log(`${t.id}: framecheck flags ${r.bad.join(' ')}`);
+    for (const n of r.bad) console.log(`  f${String(n).padStart(4, '0')}: ${r.why[n].join('; ')}`);
+  }
+}
+
 const args = ['-y', '-hide_banner', '-loglevel', 'error'];
 const fc = [];
 let input = 0, bad = 0;
 TL.forEach((t, k) => {
   const dir = path.join(FR, t.id);
   const have = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^f\d{4}\.png$/.test(f) && fs.statSync(path.join(dir, f)).size > 0).length : 0;
-  if (have >= t.n) {
+  if (have >= t.n && !flagged.has(t.id)) {
     args.push('-framerate', String(FPS), '-start_number', '1', '-i', path.join(dir, 'f%04d.png'));
     fc.push(`[${input++}:v]trim=end_frame=${t.n},setpts=PTS-STARTPTS,scale=${W}:${H}:flags=lanczos,setsar=1,format=yuv444p[v${k}]`);
   } else {
-    console.log(`${t.id}: ${have} of ${t.n} frames` + (opt.rough ? ' (slate)' : ''));
+    console.log(`${t.id}: ` + (flagged.has(t.id) ? 'frames flagged by framecheck' : `${have} of ${t.n} frames`) + (opt.rough ? ' (slate)' : ''));
     bad++;
     args.push('-f', 'lavfi', '-i', `color=c=0x10141c:s=${W}x${H}:r=${FPS}:d=${t.n / FPS}`);
     fc.push(`[${input++}:v]trim=end_frame=${t.n},setpts=PTS-STARTPTS,format=yuv444p[v${k}]`);
   }
 });
-if (bad && !opt.rough) { console.log('frames missing: not cut (use --rough for slates)'); process.exit(1); }
+if (bad && !opt.rough) { console.log('frames missing or flagged by framecheck: not cut (use --rough for slates)'); process.exit(1); }
 // The grade: a touch of contrast and saturation, fine grain to hold the gradients through the encode, a short fade up.
 const bar = Math.round((H - W / 2.39) / 2);
 const last = TL[TL.length - 1].start;
