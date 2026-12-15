@@ -22,9 +22,11 @@
 //
 // Actors: nothing is declared. Every candidate's world matrix is compared with its frame-0 matrix on every frame, and
 // whatever moved (cars, the train, the helicopter, people as rigid parts, the tornado's root) gets per-frame matrices.
+// Skinned meshes (the moose) are skinned on the CPU every frame into skin.bin (world space; anim.skins says where each
+// mesh's vertices are), and the crowd's people into people.bin. Empty instanced sets the game hides until used (a car's
+// near set, within 13 m of the lens) are tracked from frame 0 too, so a car coming that near stays in the export.
 // NOT captured (noted in PLAN.md): vertex-shader motion (stink lines, flags, water waves: Blender rebuilds those),
-// skinned deformation (people's limbs), objects created after frame 0 (fireworks shells), instance buffers rewritten
-// per frame beyond the --instcap budget.
+// objects created after frame 0 (fireworks shells), instance buffers rewritten per frame beyond the --instcap budget.
 
 import { boot } from '../pw.mjs';
 import fs from 'node:fs';
@@ -153,6 +155,9 @@ const census = await t.page.evaluate(() => {
       return;
     }
     const v = vis && (o.visible || lodLevel);
+    // An empty instanced set the game hides until something is drawn from it (a car's near set, within 13 m of the
+    // lens): tracked too, or a car that comes that near during the shot vanishes from the export.
+    if (vis && !v && o.isInstancedMesh && o.count === 0 && o.geometry && o.geometry.attributes.position) { list.push({ o, kind: 'inst', path: pathNames.concat(o.name || o.type).slice(-4).join('/'), empty0: true }); return; }
     if (!v) return;
     const kind = o.isInstancedMesh ? 'inst' : o.isSkinnedMesh ? 'skin' : o.isMesh ? 'mesh' : o.isPoints ? 'points' : (o.isLine || o.isLineSegments) ? 'line' : o.isSprite ? 'sprite' : null;
     if (kind && kind !== 'sprite' && o.geometry && o.geometry.attributes.position) {
@@ -185,6 +190,15 @@ const census = await t.page.evaluate(() => {
   });
   // Instanced meshes rewritten every frame (cars, wheels, boats): tracked per frame, up to CAP instances each.
   X.CAP = 96; X.idyn = new Map(); X.icnt = new Map();
+  X.snapInst = (e) => {
+    e.im0 = e.o.instanceMatrix.array.slice(0, e.o.count * 16); e.ic0 = e.o.instanceColor ? e.o.instanceColor.array.slice(0, e.o.count * 3) : null;
+    e.ia0 = {};
+    for (const [name, a] of Object.entries(e.o.geometry.attributes)) if (a.isInstancedBufferAttribute) {
+      const n = Math.min(a.count, e.o.count), s = a.itemSize, arr = new Float32Array(n * s);
+      for (let k = 0; k < n; k++) for (let j = 0; j < s; j++) arr[k * s + j] = a.getComponent(k, j);
+      e.ia0[name] = { s, arr };
+    }
+  };
   list.forEach((e) => { e.dynOk = e.kind === 'inst' && e.o.count <= X.CAP && e.o.name !== 'people' && !/flora|tree|ground|christmas/i.test(e.path); });
   // People: skinned in the vertex shader from a float texture; skinned here on the CPU, per frame (people.bin).
   X.ppl = [];
@@ -230,13 +244,23 @@ const census = await t.page.evaluate(() => {
     }
     return out;
   };
+  // Skinned meshes (the moose): skinned here on the CPU every frame (skin.bin), so legs walk and heads turn.
+  X.skins = []; X.skinFrames = []; let skinOff = 0;
+  { const cp = game.view && game.view.pos ? game.view.pos : game.camera.position;
+    list.forEach((e, i) => { if (e.kind !== 'skin') return; const d = Math.hypot(e.sphere[0] - cp.x, e.sphere[1] - cp.y, e.sphere[2] - cp.z) - e.sphere[3]; if (d > 400) return; const nv = e.o.geometry.attributes.position.count; X.skins.push({ i, nv, off: skinOff }); e.skin = X.skins[X.skins.length - 1]; skinOff += nv; }); }
+  X.skinAll = () => {
+    const tot = X.skins.reduce((a, s) => a + s.nv, 0), out = new Float32Array(tot * 3), V = game.camera.position.constructor, v = new V();
+    for (const s of X.skins) { const o = list[s.i].o, PA = o.geometry.attributes.position; o.updateMatrixWorld(true); if (o.skeleton) o.skeleton.update();
+      for (let k = 0; k < s.nv; k++) { v.fromBufferAttribute(PA, k); o.applyBoneTransform(k, v); v.applyMatrix4(o.matrixWorld); out[(s.off + k) * 3] = v.x; out[(s.off + k) * 3 + 1] = v.y; out[(s.off + k) * 3 + 2] = v.z; } }
+    return out;
+  };
   X.veh = []; X.rec = [];
   X.dyn = new Map();      // i -> Float32Array(frames * 16)
   X.vis = new Map();      // i -> Uint8Array(frames)
   X.cam = [];
   const tally = {};
   for (const e of list) tally[e.kind] = (tally[e.kind] || 0) + 1;
-  return { n: list.length, tally, lods: forced.size, people: X.ppl.length };
+  return { n: list.length, tally, lods: forced.size, people: X.ppl.length, skins: X.skins.length };
 });
 // People kept: the nearest, within --pplr metres of the camera, at most --pplmax.
 const PPLR = +(opt.pplr ?? shot.pplR ?? 160), PPLMAX = +(opt.pplmax ?? shot.pplMax ?? 60);
@@ -272,7 +296,7 @@ for (let f = 0; f < frames; f++) {
       for (let p = o; p; p = p.parent) if (!p.visible && !(p.parent && p.parent.isLOD)) { seen = false; break; }
       if (moved && !X.dyn.has(i)) { const a = new Float32Array(frames * 16); for (let q = 0; q < f; q++) a.set(X.m0.subarray(i * 16, i * 16 + 16), q * 16); X.dyn.set(i, a); }
       if (X.dyn.has(i)) X.dyn.get(i).set(me, f * 16);
-      if (!seen && !X.vis.has(i)) { const a = new Uint8Array(frames).fill(1); X.vis.set(i, a); }
+      if (!seen && !X.vis.has(i) && !L[i].empty0) { const a = new Uint8Array(frames).fill(1); X.vis.set(i, a); }
       if (X.vis.has(i)) X.vis.get(i)[f] = seen ? 1 : 0;
     }
     for (let i = 0; i < L.length; i++) {
@@ -287,6 +311,8 @@ for (let f = 0; f < frames; f++) {
         X.idyn.set(i, buf); X.icnt.set(i, cnt);
       }
       X.idyn.get(i).set(a.subarray(0, n * 16), f * X.CAP * 16); X.icnt.get(i)[f] = n;
+      // A set that started empty: its colours and per-instance numbers from the first frame it draws anything.
+      if (e.empty0 && !e.filled && n > 0) { e.filled = true; X.snapInst(e); }
     }
     {
       const r5 = (x) => +(+x || 0).toFixed(3);
@@ -295,6 +321,7 @@ for (let f = 0; f < frames; f++) {
       const st = game.systems.find((s) => s.tag === 'police'), H = st && st.heli;
       X.rec.push({ ...(rec || {}), heli: H && H.present ? [r5(H.x), r5(H.y), r5(H.z), r5(H.h)] : null, pl: [r5(game.player.x), r5(game.player.y), r5(game.player.z)] });
     }
+    if (X.skins.length) X.skinFrames.push(X.skinAll());
     if (X.ppl.length) { const fa = X.skinPeople(X.ppl); if (f === 0) X.pplFirst = fa; X.pplFrame = new Uint8Array(fa.buffer); }
     if (!wantRef) return '';
     const url = game.canvas.toDataURL('image/jpeg', 0.92);
@@ -415,14 +442,16 @@ const res = await t.page.evaluate(async ([R, probe]) => {
   const actors = {};
   for (const i of keep) {
     const e = X.list[i], src = e.o;
-    const geo = cleanGeo(src.geometry);
+    let geo = cleanGeo(src.geometry);
+    if (e.skin && X.skinFrames.length) { geo = geo.clone(); geo.setAttribute('position', new T.BufferAttribute(X.skinFrames[0].slice(e.skin.off * 3, (e.skin.off + e.skin.nv) * 3), 3)); geo.computeVertexNormals(); }
     const mats = Array.isArray(src.material) ? src.material.map(convMat) : convMat(src.material);
     const node = e.kind === 'points' ? new T.Points(geo, mats) : e.kind === 'line' ? new T.LineSegments(geo, mats) : new T.Mesh(geo, mats);
     node.name = `${i}|${(src.name || '').slice(0, 40)}`;
     node.matrixAutoUpdate = false;
-    node.matrix.fromArray(X.m0, i * 16);
+    if (e.skin && X.skinFrames.length) node.matrix.identity(); else node.matrix.fromArray(X.m0, i * 16);
     node.matrix.decompose(node.position, node.quaternion, node.scale);
     const ex = { i, path: e.path, kind: e.kind, dyn: X.dyn.has(i), cast: !!src.castShadow };
+    if (e.skin && X.skinFrames.length) ex.skin = { off: e.skin.off, nv: e.skin.nv };
     ex.mat = [].concat(src.material).map((m) => convMat(m).userData.pc);
     if (e.kind === 'inst') {
       // The count and buffers as they were at frame 0 (a pool may have grown or shrunk since).
@@ -441,7 +470,7 @@ const res = await t.page.evaluate(async ([R, probe]) => {
         instBufs.push(buf); inst[i].dyn = { offset: instOff, max: mx, counts: Array.from(cnt) }; instOff += buf.byteLength;
       }
     }
-    if (X.dyn.has(i)) actors[i] = { m: Array.from(X.dyn.get(i), (x) => +x.toFixed(5)) };
+    if (X.dyn.has(i) && !(e.skin && X.skinFrames.length)) actors[i] = { m: Array.from(X.dyn.get(i), (x) => +x.toFixed(5)) };
     if (X.vis.has(i)) (actors[i] = actors[i] || {}).vis = Array.from(X.vis.get(i));
     node.userData = { pc: ex };
     scene.add(node);
@@ -511,7 +540,17 @@ if (!opt.probe) {
   fs.closeSync(fd);
   const ib = await t.page.evaluate(() => { const u = window.__ex.inst; let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); });
   fs.writeFileSync(path.join(dir, 'inst.bin'), Buffer.from(ib, 'base64'));
+  const nsk = await t.page.evaluate(() => { const X = window.__ex; if (!X.skins.length || !X.skinFrames.length) return 0; const tot = X.skinFrames[0].length; X.skinBuf = new Uint8Array(X.skinFrames.length * tot * 4); X.skinFrames.forEach((f, k) => X.skinBuf.set(new Uint8Array(f.buffer), k * tot * 4)); return X.skinBuf.length; });
+  if (nsk) {
+    const sfd = fs.openSync(path.join(dir, 'skin.bin'), 'w');
+    for (let a = 0; a < nsk; a += 6 << 20) {
+      const b64 = await t.page.evaluate(([a, m]) => { const u = window.__ex.skinBuf.subarray(a, a + m); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }, [a, 6 << 20]);
+      fs.writeSync(sfd, Buffer.from(b64, 'base64'));
+    }
+    fs.closeSync(sfd);
+  }
   const anim = await t.page.evaluate(() => window.__ex.anim);
+  anim.skins = await t.page.evaluate(() => window.__ex.skins.map((s) => ({ i: s.i, nv: s.nv, off: s.off })));
   anim.fps = FPS; anim.dur = dur; anim.beats = beatsRel; anim.timeScale = shot.timeScale ?? 1; anim.shot = { id: shot.id, look: shot.look ?? null, move: shot.move };
   fs.writeFileSync(path.join(dir, 'anim.json'), JSON.stringify(anim));
   console.log(`wrote ${dir}: scene.glb ${(res.bytes / 1e6).toFixed(1)} MB, inst.bin ${(res.inst / 1e6).toFixed(1)} MB, ${Object.keys(anim.actors).length} actors`);

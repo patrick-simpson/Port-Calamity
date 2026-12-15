@@ -163,7 +163,8 @@
     ]
    },
    "shake": 0.2,
-   "shutter": 0.2
+   "shutter": 0.2,
+   "engine": "CYCLES"
   },
   {
    "id": "S02_train",
@@ -190,7 +191,8 @@
    "shake": 0.4,
    "k0": 8,
    "beats": 8,
-   "shutter": 0.3
+   "shutter": 0.3,
+   "engine": "CYCLES"
   },
   {
    "id": "S03_moose",
@@ -200,7 +202,7 @@
    "query": "season=winter",
    "radius": 420,
    "move": "a bull moose stands in a misty snow lane, breath steaming; headlights come round the bend behind it; long lens, locked off",
-   "setup": "g.game.sky.ask(7.7, 'clear', true); const M = g.game.moose; let si = M.sites.findIndex((s) => /Anchor/.test(s.name) && Math.abs(s.z + 170) < 30); if (si < 0) si = M.sites.findIndex((s) => /Anchor/.test(s.name)); const s = M.sites[si]; M.forced = { si, t0: g.game.sky.hour * 60 - 36, bull: true, calf: false, stand: 120, side: 1 }; g.teleport(s.x, s.z, 0); g.step(1); P.site = { x: s.x, y: g.info().y, z: s.z }; g.teleport(s.x, s.z - 40, 0); P.rec = () => ({ site: [P.site.x, P.site.y, P.site.z, s.dx, s.dz] }); console.log('promo: moose site ' + s.name + ' ' + Math.round(s.x) + ',' + Math.round(s.z) + ' dir ' + s.dx.toFixed(2) + ',' + s.dz.toFixed(2));",
+   "setup": "g.game.sky.ask(7.7, 'clear', true); const M = g.game.moose; let si = M.sites.findIndex((s) => /Anchor/.test(s.name) && Math.abs(s.z + 170) < 30); if (si < 0) si = M.sites.findIndex((s) => /Anchor/.test(s.name)); const s = M.sites[si]; M.forced = { si, t0: g.game.sky.hour * 60 - 30, bull: true, calf: false, stand: 120, side: 1 }; g.teleport(s.x, s.z, 0); g.step(1); P.site = { x: s.x, y: g.info().y, z: s.z }; g.teleport(s.x, s.z - 40, 0); P.rec = () => ({ site: [P.site.x, P.site.y, P.site.z, s.dx, s.dz] }); console.log('promo: moose site ' + s.name + ' ' + Math.round(s.x) + ',' + Math.round(s.z) + ' dir ' + s.dx.toFixed(2) + ',' + s.dz.toFixed(2));",
    "wait": 9000,
    "warm": 1,
    "cam": {
@@ -242,7 +244,8 @@
    "fx": {
     "headlights": true
    },
-   "clear": 5.5
+   "clear": 5.5,
+   "engine": "CYCLES"
   },
   {
    "id": "S04_falls",
@@ -308,7 +311,8 @@
       "speed": 0.8
      }
     ]
-   }
+   },
+   "engine": "CYCLES"
   },
   {
    "id": "S05_tower",
@@ -359,7 +363,8 @@
     "look": "Punchy"
    },
    "shake": 0.25,
-   "shutter": 0.2
+   "shutter": 0.2,
+   "engine": "EEVEE"
   },
   {
    "id": "S06_boat",
@@ -368,8 +373,8 @@
    "look": "afternoon",
    "query": "season=summer",
    "radius": 700,
-   "move": "speedboat flat out at the giant duck, low tracking",
-   "setup": "g.game.sky.ask(15.6, 'clear', true); const b = g.game.player.boats.list.find((x) => x.id === 9001); b.x = 14; b.z = 940; b.h = Math.PI; g.game.player.enter(b, true); g.game.cam.snap(); P.boat = b; P.rec = () => ({ boat: [b.x, b.y, b.z, b.h] });",
+   "move": "speedboat flat out at the giant duck (it fills more of the frame as we close), spray drifting over the lens, low tracking",
+   "setup": "g.game.sky.ask(15.6, 'clear', true); const b = g.game.player.boats.list.find((x) => x.id === 9001); b.x = 7; b.z = 780; b.h = Math.PI; g.game.player.enter(b, true); g.game.cam.snap(); P.boat = b; P.rec = () => ({ boat: [b.x, b.y, b.z, b.h] });",
    "keys": [
     "KeyW"
    ],
@@ -378,16 +383,16 @@
    "cam": {
     "follow": "boat",
     "offset": [
-     3.4,
-     1.5,
-     9
+     2.6,
+     0.8,
+     5
     ],
     "look": [
-     -1,
-     2.6,
-     40
+     -1.5,
+     2.5,
+     45
     ],
-    "fov": 53
+    "fov": 50
    },
    "shake": 0.9,
    "waterY": 0,
@@ -406,15 +411,70 @@
        2.2,
        9
       ],
-      "density": 0.35,
+      "density": 0.8,
       "noise": 0.9,
       "speed": 2.5
+     },
+     {
+      "name": "bow spray",
+      "follow": "boat",
+      "offset": [
+       1.4,
+       0.45,
+       1.2
+      ],
+      "size": [
+       2.2,
+       1.2,
+       4.5
+      ],
+      "density": 2.0,
+      "noise": 1.6,
+      "speed": 4.0,
+      "lo": 0.3,
+      "hi": 0.6
+     },
+     {
+      "name": "hull sheet",
+      "follow": "boat",
+      "offset": [
+       1.3,
+       0.35,
+       -1.5
+      ],
+      "size": [
+       1.4,
+       0.9,
+       6
+      ],
+      "density": 1.5,
+      "noise": 1.8,
+      "speed": 4.0,
+      "lo": 0.35,
+      "hi": 0.65
+     },
+     {
+      "name": "spray over the lens",
+      "follow": "boat",
+      "offset": [
+       2.4,
+       0.8,
+       -4.2
+      ],
+      "size": [
+       1.8,
+       1.2,
+       1.2
+      ],
+      "density": 0.5,
+      "noise": 2.5,
+      "speed": 6.0,
+      "lo": 0.4,
+      "hi": 0.7
      }
     ]
    },
-   "drop": [
-    "284|"
-   ]
+   "engine": "CYCLES"
   },
   {
    "id": "S07_ramp",
@@ -424,18 +484,20 @@
    "look": "afternoon",
    "query": "season=summer",
    "radius": 500,
-   "move": "sports car off the long ramp at the stunt park, flying past a low camera",
-   "setup": "g.game.sky.ask(15.2, 'clear', true); const id = g.spawnVehicle('sports', 580, 425, Math.PI / 2); g.drive(id); P.car = g.game.player.vehicle; g.step(30); P.y0 = P.car.y; const V = g.game.camera.position.constructor; const c = P.car; P.fix = [619, P.y0 + 0.6, 447]; P.place = (cam, s) => { g.game.view = { pos: new V(P.fix[0] + s * 0.6, P.fix[1], P.fix[2]), target: new V(c.x, c.y + 0.3, c.z) }; g.game.camera.fov = 30; g.game.camera.updateProjectionMatrix(); }; P.rec = () => ({ car: [c.x, c.y, c.z, c.h] });",
+   "move": "sports car runs up the long ramp at the stunt park and takes off past the camera (approach, lip, flight)",
+   "setup": "g.game.sky.ask(15.2, 'clear', true); const id = g.spawnVehicle('sports', 580, 425, Math.PI / 2); g.drive(id); P.car = g.game.player.vehicle; g.step(30); P.y0 = P.car.y; const V = g.game.camera.position.constructor; const c = P.car; P.fix = [614, P.y0 + 2.6, 447]; P.place = (cam, s) => { g.game.view = { pos: new V(P.fix[0] + s * 0.6, P.fix[1], P.fix[2]), target: new V(c.x, c.y + 0.3, c.z) }; g.game.camera.fov = 36; g.game.camera.updateProjectionMatrix(); }; P.rec = () => ({ car: [c.x, c.y, c.z, c.h] });",
    "keys": [
     "KeyW"
    ],
    "wait": 5000,
    "warm": 0.05,
-   "preroll": "P.car.vx = 27; P.car.vz = 0; let n = 0; while (P.car.x < 601 && n < 240) { g.step(1); n++; }",
+   "preroll": "P.car.vx = 27; P.car.vz = 0; let n = 0; while (P.car.x < 591 && n < 240) { g.step(1); n++; }",
    "cam": {
-    "custom": "fixed low camera beside the gap, set by the setup"
+    "custom": "fixed camera beside the ramp, 16 m off its side and 2.6 m up so the car reads on the ramp, set by the setup"
    },
-   "shake": 0.5
+   "shake": 0.5,
+   "engine": "EEVEE",
+   "nearWarm": true
   },
   {
    "id": "S08_cannon",
@@ -466,7 +528,8 @@
     "fov": 30
    },
    "shake": 0.6,
-   "pplR": 400
+   "pplR": 400,
+   "engine": "EEVEE"
   },
   {
    "id": "S09_derby",
@@ -545,7 +608,8 @@
       "hi": 0.7
      }
     ]
-   }
+   },
+   "engine": "EEVEE"
   },
   {
    "id": "S10_chase",
@@ -578,7 +642,8 @@
     "fov": 53
    },
    "shake": 1,
-   "clear": 5.5
+   "clear": 5.5,
+   "engine": "EEVEE"
   },
   {
    "id": "S11_aerial",
@@ -610,7 +675,8 @@
     ],
     "fov": 24
    },
-   "shake": 0.7
+   "shake": 0.7,
+   "engine": "EEVEE"
   },
   {
    "id": "S12_mainst",
@@ -657,7 +723,8 @@
     ]
    },
    "shake": 0.3,
-   "focus": 22
+   "focus": 22,
+   "engine": "CYCLES"
   },
   {
    "id": "S13_tornado",
@@ -677,7 +744,8 @@
    "fx": {
     "tornado": true
    },
-   "volstep": 1
+   "volstep": 1,
+   "engine": "CYCLES"
   },
   {
    "id": "S14_line",
@@ -728,7 +796,8 @@
      }
     ]
    },
-   "shake": 0.5
+   "shake": 0.5,
+   "engine": "CYCLES"
   },
   {
    "id": "S15_search",
@@ -764,7 +833,8 @@
    "fx": {
     "searchlight": true
    },
-   "clear": 5.5
+   "clear": 5.5,
+   "engine": "CYCLES"
   },
   {
    "id": "S16_shells",
@@ -814,7 +884,8 @@
    "pplR": 60,
    "fx": {
     "fireworks": "first"
-   }
+   },
+   "engine": "CYCLES"
   },
   {
    "id": "S17_drop",
@@ -825,21 +896,22 @@
    "query": "season=summer",
    "radius": 500,
    "move": "THE DROP, quarter speed: a car off the stunt ramp over the camera, fireworks behind",
-   "setup": "g.game.fireworks.mode = 'off'; g.game.sky.ask(21.4, 'clear', true); const id = g.spawnVehicle('sports', 580, 425, Math.PI / 2); g.drive(id); P.car = g.game.player.vehicle; g.step(30); P.y0 = P.car.y; const V = g.game.camera.position.constructor; const c = P.car; P.fix = [621, P.y0 + 0.45, 428.5]; P.place = (cam, s) => { g.game.view = { pos: new V(P.fix[0] + s * 0.6, P.fix[1], P.fix[2]), target: new V(c.x, c.y + 0.2, c.z) }; g.game.camera.fov = 52; g.game.camera.updateProjectionMatrix(); }; P.rec = () => ({ car: [c.x, c.y, c.z, c.h] });",
+   "setup": "g.game.fireworks.mode = 'off'; g.game.sky.ask(21.4, 'clear', true); const id = g.spawnVehicle('sports', 580, 425, Math.PI / 2); g.drive(id); P.car = g.game.player.vehicle; g.step(30); P.y0 = P.car.y; const V = g.game.camera.position.constructor; const c = P.car; P.fix = [636, P.y0 + 3.4, 426.5]; P.place = (cam, s) => { g.game.view = { pos: new V(P.fix[0] + s * 0.3, P.fix[1], P.fix[2]), target: new V(c.x, c.y + 0.6, c.z) }; g.game.camera.fov = 60; g.game.camera.updateProjectionMatrix(); }; P.rec = () => ({ car: [c.x, c.y, c.z, c.h] });",
    "keys": [
     "KeyW"
    ],
    "wait": 5000,
    "warm": 0.05,
-   "preroll": "P.car.vx = 34; P.car.vz = 0; let n = 0; while (P.car.x < 606 && n < 240) { g.step(1); n++; } console.log(\"promo: drop preroll \" + n + \" x \" + P.car.x.toFixed(1) + \" y \" + P.car.y.toFixed(2));",
+   "preroll": "P.car.vx = 34; P.car.vz = 0; let n = 0; while (P.car.x < 609 && n < 240) { g.step(1); n++; } console.log(\"promo: drop preroll \" + n + \" x \" + P.car.x.toFixed(1) + \" y \" + P.car.y.toFixed(2));",
    "cam": {
-    "custom": "fixed camera in the gap under the flight path, set by the setup"
+    "custom": "low on the landing deck, looking back across the gap at the lip: the car leaves the ramp and comes at the lens, fireworks behind"
    },
    "shake": 0.4,
    "fx": {
     "fireworks": "drop"
    },
-   "nearWarm": true
+   "nearWarm": true,
+   "engine": "CYCLES"
   },
   {
    "id": "S18_finale",
@@ -887,7 +959,8 @@
    "shake": 0.5,
    "fx": {
     "fireworks": "finale"
-   }
+   },
+   "engine": "CYCLES"
   },
   {
    "id": "S19_end",
@@ -934,7 +1007,8 @@
     ]
    },
    "shake": 0.15,
-   "shutter": 0.2
+   "shutter": 0.2,
+   "engine": "CYCLES"
   },
   {
    "id": "O1_aerial",

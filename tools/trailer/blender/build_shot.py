@@ -162,6 +162,7 @@ try:
     nb.link(iop.outputs[0], go.inputs[0])
     inst_objs = 0
     inst_total = 0
+    CAR_SLOTS = []      # (world matrix per frame, live) of every moving car-sized instance: drivers ride with these
     inst_col_mats = set()
     for key, info in anim.get('inst', {}).items():
         i = int(key)
@@ -232,6 +233,8 @@ try:
                         a = me.attributes.new(nm, 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', arr)
                     else:
                         a = me.attributes.new(nm, 'FLOAT_COLOR', 'POINT'); a.data.foreach_set('color', arr[:4])
+                if max(ob.dimensions) >= 3.0:
+                    CAR_SLOTS.append((W.copy(), live.copy()))
                 po = bpy.data.objects.new(f'{ob.name}-dyn{k}', me)
                 for col in ob.users_collection:
                     col.objects.link(po)
@@ -320,6 +323,11 @@ try:
                 # Part of something that passes through the lens (a driver in a car that was left out): left out too.
                 ob.hide_render = True; LOG['cleared'] = LOG.get('cleared', 0) + 1
                 continue
+            if max(ob.dimensions) >= 3.0:
+                # A car drawn from single meshes (the near set, within 13 m of the lens): drivers ride with it too.
+                lv = np.array(a['vis'], bool)[:frames] if 'vis' in a else np.ones(len(B), bool)
+                if len(lv) == len(B):
+                    CAR_SLOTS.append((B.copy(), lv))
             sc3 = np.linalg.norm(RS, axis=1); sc3[sc3 == 0] = 1e-6
             q = []
             prev = None
@@ -415,6 +423,27 @@ try:
             # Into the mesh's own space (the importer put the y-up -> z-up turn in the vertices or in the object).
             inv = np.array(ob.matrix_world.inverted(), np.float32)
             w = np.stack([d[..., 0], -d[..., 2], d[..., 1]], axis=-1)
+            # A driver: the game seats an upright body by the car's road pitch only, so when the stunt park turns the car in
+            # the air the legs hang out under the floor. Carry the body rigidly with its car instead, from the first frame.
+            if CAR_SLOTS:
+                cw2 = w[:, worn].mean(axis=1) if worn.any() else w.mean(axis=1)
+                # The car may change hands between instancers mid-shot (far set -> near set as it nears the lens): per frame,
+                # the nearest live car-sized slot.
+                Ws = np.stack([w_ for w_, _ in CAR_SLOTS]); Ls = np.stack([l_ for _, l_ in CAR_SLOTS])      # (slots, frames, ...)
+                dd = np.linalg.norm(Ws[:, :, :3, 3] - cw2[None], axis=2); dd[~Ls[:, :len(cw2)]] = 1e9
+                pick = dd.argmin(axis=0); dmin = dd.min(axis=0)
+                Wc = Ws[pick, np.arange(len(pick))]
+                if dmin.min() < 3.0:
+                    LOG.setdefault('driver_check', []).append([ob.name[:20], round(float(dmin.min()), 2), round(float(dmin.max()), 2), round(float(np.ptp(Wc[:, :3, 3], axis=0).max()), 1), [int(f) for f in np.nonzero(dmin > 3.0)[0][:12]], [round(float(x), 1) for x in cw2[::8, 0]], len(CAR_SLOTS)])
+                if dmin.max() < 3.0 and np.ptp(Wc[:, :3, 3], axis=0).max() > 2.0:
+                    fr = 0          # the shots start with the car on the ground, where the game seats the driver right
+                    # The seated feet poke through the floor (unseen on the road, seen from below in the air): lift them
+                    # to the cabin floor, 0.3 m over the car's road point, in the car's own frame.
+                    Wi = np.linalg.inv(Wc[fr]); lo = w[fr].astype(np.float64) @ Wi[:3, :3].T + Wi[:3, 3]
+                    lo[:, 2] = np.maximum(lo[:, 2], 0.3)
+                    T = Wc[:, :3, :3]          # (frames, 3, 3): car frame -> world
+                    w = (np.einsum('fij,vj->fvi', T, lo) + Wc[:, None, :3, 3]).astype(np.float32)
+                    LOG['drivers_rigid'] = LOG.get('drivers_rigid', 0) + 1
             loc = w @ inv[:3, :3].T + inv[:3, 3]
             fn = os.path.join(cdir, ob.name.split('|')[0] + '.pc2')
             with open(fn, 'wb') as fh:
@@ -433,6 +462,40 @@ try:
                 LOG['people_cut'] = LOG.get('people_cut', 0) + 1
             nppl += 1
         step('people', meshes=nppl, frames=int(nfr))
+
+    # Skinned meshes (the moose): the exporter skinned them on the CPU every frame (skin.bin, world space): a PC2 cache each.
+    skin_bin = os.path.join(SHOT, 'skin.bin')
+    if os.path.exists(skin_bin) and anim.get('skins'):
+        import struct
+        tot = sum(s_['nv'] for s_ in anim['skins'])
+        nfr = os.path.getsize(skin_bin) // (tot * 12)
+        data = np.memmap(skin_bin, np.float32, 'r', shape=(nfr, tot, 3))
+        cdir = os.path.join(os.path.dirname(BLEND), SID + '_cache'); os.makedirs(cdir, exist_ok=True)
+        nsk = 0
+        for ob in list(bpy.data.objects):
+            pc = json.loads(ob.get('pcj', '{}'))
+            sk = pc.get('skin')
+            if not sk or ob.type != 'MESH':
+                continue
+            nv = sk['nv']
+            if len(ob.data.vertices) != nv:
+                LOG.setdefault('mat_errors', []).append(f'{ob.name}: skin verts {len(ob.data.vertices)} != {nv}')
+                continue
+            d = np.array(data[:, sk['off']:sk['off'] + nv, :])
+            inv = np.array(ob.matrix_world.inverted(), np.float32)
+            w = np.stack([d[..., 0], -d[..., 2], d[..., 1]], axis=-1)
+            loc = w @ inv[:3, :3].T + inv[:3, 3]
+            fn = os.path.join(cdir, 'skin_' + ob.name.split('|')[0] + '.pc2')
+            with open(fn, 'wb') as fh:
+                fh.write(struct.pack('<12siiffi', b'POINTCACHE2\0', 1, nv, 1.0, 1.0, nfr))
+                fh.write(loc.astype('<f4').tobytes())
+            md = ob.modifiers.new('cache', 'MESH_CACHE'); md.cache_format = 'PC2'; md.filepath = fn
+            md.frame_start = 1.0; md.forward_axis = 'POS_Y'; md.up_axis = 'POS_Z'; md.interpolation = 'LINEAR'
+            if 'custom_normal' in ob.data.attributes:
+                ob.data.attributes.remove(ob.data.attributes['custom_normal'])
+            ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons))
+            nsk += 1
+        step('skins', meshes=nsk, frames=int(nfr))
 
     # Camera.
     cam_d = bpy.data.cameras.new('trailer-cam')
@@ -572,7 +635,7 @@ try:
         import aerial      # overhead stills: real sea, shoreline, patchy ground (aerial.py)
         aerial.apply(L, shot_def, step)
     look.color_and_comp(L)
-    engine = str(A.get('engine', 'CYCLES')).upper()
+    engine = str(A.get('engine', shot_def.get('engine', 'CYCLES'))).upper()
     look.render_settings('CYCLES' if engine == 'CYCLES' else 'EEVEE', samples=int(A['samples']) if 'samples' in A else None, shutter=float(shot_def.get('shutter', 0.3)))
     if 'volstep' in shot_def and hasattr(sc.cycles, 'volume_step_rate'):
         sc.cycles.volume_step_rate = float(shot_def['volstep'])

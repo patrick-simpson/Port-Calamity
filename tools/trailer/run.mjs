@@ -57,6 +57,7 @@ for (const id of String(ids).split(',')) {
   await gate();
   const blend = `${ROOT}/blend/${id}.blend`;
   if (cmd === 'build') {
+    fs.mkdirSync(`${ROOT}/blend`, { recursive: true });
     const t0 = Date.now();
     await blender(['--factory-startup', '--python', path.join(here, 'blender/build_shot.py'), '--', '--shot', `${ROOT}/export/${id}`, '--quit', ...pass(['look', 'engine', 'samples'])], `${ROOT}/blend/${id}.build.log`);
     const log = JSON.parse(fs.readFileSync(blend + '.log.json', 'utf8'));
