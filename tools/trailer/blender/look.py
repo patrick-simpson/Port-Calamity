@@ -42,7 +42,7 @@ LOOKS = {
     'dawn_fog': dict(haze_sky=0.6, haze_lum=0.2, sun_elev=1.5, sun_az=None, sun_strength=1.6, sun_angle=1.5, aerosol=4.0, air=1.2, ozone=1.5,
                      sky_strength=0.6, haze=0.0009, haze_color=(0.62, 0.74, 0.92), haze_aniso=0.6,
                      wet=0.1, night=0.35, lamps=True, exposure=0.6, look='Medium High Contrast', bloom=0.9,
-                     mist=dict(top=22.0, density=0.012), grass=False, fstop=8.0, fill=0.3),
+                     mist=dict(top=22.0, density=0.012), grass=False, fstop=8.0, fill=0.3, far_lenses=False),
     # Winter morning in a snowy lane: cold, soft, misty, low sun behind haze.
     'winter_mist': dict(haze_sky=0.9, haze_lum=1.0, sun_elev=7.0, sun_az=None, sun_strength=2.2, sun_angle=2.0, aerosol=3.0, air=1.1, ozone=1.2,
                         sky_strength=0.5, haze=0.004, haze_color=(0.90, 0.94, 1.0), haze_aniso=0.7,
@@ -262,6 +262,7 @@ def enhance(mat, info, cls, L, ctx):
     if not P.inputs['Emission Color'].is_linked and (info.get('emissive') or '#000000') == '#000000':
         P.inputs['Emission Strength'].default_value = 0.0
     nb = NB(nt)
+    grass_g = None
     base_in = P.inputs['Base Color']
     base = linked_from(base_in) or tuple(base_in.default_value)
     # Instance colour (three's instanceColor multiplies the material colour). Missing attribute -> alpha 0 -> white.
@@ -308,6 +309,20 @@ def enhance(mat, info, cls, L, ctx):
             big = nb.maprange(nb.noise(pos, scale=0.025, detail=4.0, rough=0.55), 0.3, 0.7, 0.74, 1.10)
             mid = nb.maprange(nb.noise(pos, scale=0.16, detail=5.0, rough=0.6), 0.25, 0.75, 0.86, 1.06)
             weather = nb.math('MULTIPLY', big, mid)
+            if L.get('grass_tex') and not isinstance(base, tuple) and ('terrain' in mpath or not P.inputs['Alpha'].is_linked):
+                # Lawns and verges (S10/S11, Dec 15): the game's flat lime read as paint. Where the ground is green: a fine
+                # blade mottle, clumps, sun-dried straw patches and a less acid green; a blade-scale bump below.
+                gs = nb.n('ShaderNodeSeparateColor'); nb.link(base, gs.inputs[0])
+                gmax = nb.math('MAXIMUM', gs.outputs[0], gs.outputs[2])
+                # Green relative to its own brightness (the terrain's base texture is an olive the vertex colours lift).
+                grass_g = nb.maprange(nb.math('DIVIDE', nb.math('SUBTRACT', gs.outputs[1], gmax), nb.math('ADD', gs.outputs[1], 0.02)), 0.02, 0.09, 0.0, 1.0, smooth=True)
+                fine = nb.math('MULTIPLY', nb.maprange(nb.noise(pos, scale=34.0, detail=3.0, rough=0.7), 0.3, 0.7, 0.6, 1.25),
+                               nb.maprange(nb.noise(pos, scale=9.0, detail=3.0, rough=0.6), 0.3, 0.7, 0.75, 1.15))
+                clump = nb.maprange(nb.noise(pos, scale=2.6, detail=4.0, rough=0.6), 0.3, 0.7, 0.8, 1.1)
+                weather = nb.math('MULTIPLY', weather, nb.mixf(grass_g, 1.0, nb.math('MULTIPLY', fine, clump)))
+                dry = nb.maprange(nb.noise(pos, scale=0.06, detail=5.0, rough=0.6), 0.5, 0.68, 0.0, 1.0, smooth=True)
+                base = nb.mixc(nb.math('MULTIPLY', grass_g, L.get('grass_desat', 0.75)), base, nb.mixc(1.0, base, (0.78, 0.8, 0.62, 1), 'MULTIPLY'))
+                base = nb.mixc(nb.math('MULTIPLY', grass_g, nb.math('MULTIPLY', dry, 0.75)), base, nb.mixc(1.0, base, (1.45, 1.05, 0.5, 1), 'MULTIPLY'))
         k = nb.math('MULTIPLY', aok, weather)
         kc = nb.n('ShaderNodeCombineXYZ'); nb.link(k, kc.inputs[0]); nb.link(k, kc.inputs[1]); nb.link(k, kc.inputs[2])
         base = nb.mixc(1.0, base, kc.outputs[0], 'MULTIPLY')
@@ -387,9 +402,12 @@ def enhance(mat, info, cls, L, ctx):
                     ec = nb.n('ShaderNodeCombineXYZ'); [nb.link(ew, ec.inputs[k]) for k in range(3)]
                     nb.link(nb.mixc(1.0, tint, ec.outputs[0], 'MULTIPLY'), P.inputs['Emission Color'])
             else:
-                lit = nb.math('GREATER_THAN', vs.outputs[0], L.get('win_lit', 0.45))
+                # Dawn and dusk (S01): half the windows lit at one level read as white speckle over every tower (Dec 15).
+                # A few rooms still lit, each its own brightness; the rest dark glass reflecting the sky.
+                lit = nb.math('GREATER_THAN', vs.outputs[0], L.get('win_lit', 0.84))
                 tint = nb.mixc(vs.outputs[1], (1.0, 0.62, 0.32, 1), (1.0, 0.85, 0.65, 1))
-                ew = nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('MAXIMUM', alpha_win, nb.math('GREATER_THAN', blue, 0.5)), lit), 2.2 * night)
+                dimk = nb.maprange(vs.outputs[2], 0.0, 1.0, 0.25, 1.0)
+                ew = nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('MULTIPLY', nb.math('MAXIMUM', alpha_win, nb.math('GREATER_THAN', blue, 0.5)), lit), dimk), L.get('win_em_dawn', 1.4) * night)
                 ec = nb.n('ShaderNodeCombineXYZ'); [nb.link(ew, ec.inputs[k]) for k in range(3)]
                 nb.link(nb.mixc(1.0, tint, ec.outputs[0], 'MULTIPLY'), P.inputs['Emission Color'])
     # Wet: a water film on everything facing up (puddles in the dips), streaks on walls.
@@ -476,6 +494,14 @@ def enhance(mat, info, cls, L, ctx):
         nb.link(normal if normal is not None else gbf.outputs['Normal'], sock(nfx.inputs, 'A', 'VECTOR'))
         sock(nfx.inputs, 'B', 'VECTOR').default_value = (0.0, 0.0, 1.0)
         normal = sock(nfx.outputs, 'Result', 'VECTOR')
+    gg = grass_g; gp = pos
+    if gg is not None and L.get('grass_bump', True):
+        gb = nb.n('ShaderNodeBump'); gb.inputs['Distance'].default_value = 0.03
+        nb.link(nb.math('MULTIPLY', gg, 0.6), gb.inputs['Strength'])
+        nb.link(nb.noise(gp, scale=60.0, detail=3.0, rough=0.65), gb.inputs['Height'])
+        if normal is not None:
+            nb.link(normal, gb.inputs['Normal'])
+        normal = gb.outputs['Normal']
     if normal is not None:
         nb.link(normal, P.inputs['Normal'])
     if cls == 'foliage':
@@ -593,6 +619,10 @@ def tower_material(name, L):
     nb.link(cell2.outputs[0], wn2.inputs['Vector'])
     lit = nb.math('GREATER_THAN', wn2.outputs['Value'], 0.6)
     win_k = 4.0 * night
+    if 0 < night < 0.5:
+        # Dawn (S01): two offices in five at one level was a white speckle up the whole tower. One in eight, dimmer, varied.
+        lit = nb.math('MULTIPLY', nb.math('GREATER_THAN', wn2.outputs['Value'], L.get('tower_lit_dawn', 0.88)), nb.maprange(wn.outputs['Value'], 0.0, 1.0, 0.3, 1.0))
+        win_k = L.get('tower_win_dawn', 1.6) * night
     if night >= 0.5:
         # Night (Dec 15): every lit office at one white level read as noise. A third of the offices lit, each its own
         # brightness and warmth; the crown, lamp bands and stink lines stay the brightest things.
@@ -720,6 +750,69 @@ def stink_lines(L, hq=(27.0, 32.0), t0=5.0):
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Grass: blades scattered by geometry nodes on green ground near the camera.
+
+def smooth_hills(ob, sub=8, seed=11, cam=None, reach=5300.0):
+    """The far hills (ground.ts hills(): three ridges of 121 bottom/top vertex pairs, ~175 m apart) read as angular
+    polylines against the sky (S04, S07, S08, Dec 15). Rebuild each ridge's top edge as a Catmull-Rom curve `sub` times
+    finer, with a little tree-line roughness on it."""
+    import numpy as np
+    me = ob.data
+    nv = len(me.vertices)
+    if nv != 3 * 121 * 2:
+        return False
+    co = np.empty(nv * 3, np.float64); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+    # Which local axis is up: the bottom row sits at the game's y = -60.
+    pairs = co.reshape(3, 121, 2, 3)
+    up = int(np.argmax(np.abs(pairs[:, :, 1, :] - pairs[:, :, 0, :]).mean(axis=(0, 1))))
+    rnd = np.random.default_rng(seed)
+    verts, faces = [], []
+    for r in range(3):
+        bot, top = pairs[r, :, 0, :], pairs[r, :, 1, :]
+        n = len(top)
+        P = np.concatenate([top[:1], top, top[-1:]])
+        B = np.concatenate([bot[:1], bot, bot[-1:]])
+        outs_t, outs_b = [], []
+        for i in range(n - 1):
+            p0, p1, p2, p3 = P[i], P[i + 1], P[i + 2], P[i + 3]
+            for k in range(sub):
+                u = k / sub
+                outs_t.append(0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u ** 3))
+                outs_b.append(B[i + 1] * (1 - u) + B[i + 2] * u)
+        outs_t.append(top[-1]); outs_b.append(bot[-1])
+        T = np.array(outs_t); Bt = np.array(outs_b)
+        h = T[:, up] - Bt[:, up]
+        # Tree-line roughness: a few metres of smoothed noise, scaled by how tall the ridge is there.
+        nz = rnd.normal(0, 1, len(T))
+        for w in (3, 2):
+            nz = np.convolve(nz, np.ones(w) / w, mode='same')
+        T[:, up] += nz * np.clip(h, 0, None) * 0.012
+        base = len(verts)
+        for a, b in zip(Bt, T):
+            verts.append(tuple(a)); verts.append(tuple(b))
+        for i in range(len(T) - 1):
+            q = base + i * 2
+            faces.append((q, q + 2, q + 3, q + 1))
+    if cam is not None:
+        # The game draws the hills along their true line of sight at a distance the camera can hold (its vertex shader);
+        # here the back ridge (5.6 km from the coast centre) ran past the camera's 6 km clip and was cut off in vertical
+        # cliffs (S04). Pull anything past `reach` in along the line of sight, scaled about the camera: same angles.
+        mw = np.array(ob.matrix_world); iw = np.linalg.inv(mw)
+        c = np.asarray(cam, np.float64)
+        V = np.array(verts, np.float64)
+        W = V @ mw[:3, :3].T + mw[:3, 3]
+        d = np.linalg.norm(W[:, :2] - c[:2], axis=1)
+        k = np.where(d > reach, reach / np.maximum(d, 1e-6), 1.0)
+        W = c + (W - c) * k[:, None]
+        V = (W - mw[:3, 3]) @ np.linalg.inv(mw[:3, :3]).T
+        verts = [tuple(v) for v in V]
+    mats = list(me.materials)
+    new = bpy.data.meshes.new(me.name + '-smooth')
+    new.from_pydata(verts, [], faces)
+    for m in mats:
+        new.materials.append(m)
+    ob.data = new
+    return True
+
 
 def grass_blade_object():
     if 'grass-clump' in bpy.data.objects:
@@ -1057,6 +1150,8 @@ def add_lamp_lights(lamp_points, L, cam_pts=None):
         near = set(int(i) for i in order[: int(L.get('lamp_max', 90))] if d[i] < float(L.get('lamp_dist', 220.0)))
     for li, p in enumerate(lamp_points):
         if near is not None and li not in near:
+            if L.get('far_lenses', True) is False:
+                continue      # dawn fog (S01): the far shore's lenses made a dotted band of white points through the fog
             bulb = bpy.data.objects.new('lamp-lens', lens_mesh()); bpy.context.scene.collection.objects.link(bulb)
             bulb.location = (p[0], p[1], p[2] + 0.05)
             continue

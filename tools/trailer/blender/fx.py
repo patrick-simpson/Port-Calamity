@@ -736,6 +736,10 @@ def apply(shot, anim, L, cam_pts, log):
         log('puff', name=p.get('name', k))
     if fxs.get('heroBoat'):
         hero_boat(shot, anim, L, log)
+    if fxs.get('fur'):
+        log('fur', mats=fur(fxs['fur']))
+    if fxs.get('oil'):
+        log('oil floor', mats=oil_floor(fxs['oil']))
     # A synthetic car (the moose shot's headlights round the bend): a straight track given in the shot.
     car = fxs.get('car')
     if car and rec and rec[0].get(car.get('ref', 'site')):
@@ -1200,3 +1204,91 @@ def hero_boat(shot, anim, L, log):
     bw = link(bpy.data.objects.new('boat-bowwave', me)); bw.parent = boat; bw.matrix_parent_inverse = Matrix.Identity(4)
     log('hero boat', parts=len(obs), spray=len(P0), speed=round(speed, 1), sea=round(seaz, 2))
     return True
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Fur (S03's moose read as a flat dark cut-out, Dec 15) and the derby's oil (soft black blotches on the dirt).
+
+def fur(cfg):
+    """cfg: {"match": "bull"}: meshes whose name holds it get a hide: the game's colours lifted a little and warmed, a
+    soft sheen that catches the light along the silhouette, a fine hair mottle and bump on the mesh's own UVs (the mesh
+    is re-skinned every frame, so world-space noise would crawl over it)."""
+    names = [cfg['match']] if isinstance(cfg.get('match'), str) else cfg.get('match', [])
+    done = []
+    for ob in bpy.data.objects:
+        if ob.type != 'MESH' or not any(n in ob.name.lower() for n in names):
+            continue
+        for ms in ob.material_slots:
+            m = ms.material
+            if not m or m.name in done or not m.use_nodes:
+                continue
+            nt = m.node_tree; P = look.principled(nt)
+            if P is None:
+                continue
+            nb = NB(nt, x=-2200)
+            src = look.linked_from(P.inputs['Base Color'])
+            base = src if src is not None else tuple(P.inputs['Base Color'].default_value)
+            has_uv = len(ob.data.uv_layers) > 0
+            us = float(cfg.get('uv_scale', 160.0))
+            if has_uv:
+                tc = nb.n('ShaderNodeTexCoord').outputs['UV']
+                hair = nb.maprange(nb.noise(tc, scale=us, detail=2.0, rough=0.6), 0.3, 0.7, 0.8, 1.15)
+                patch = nb.maprange(nb.noise(tc, scale=6.0, detail=3.0), 0.3, 0.7, 0.85, 1.1)
+                k = nb.math('MULTIPLY', nb.math('MULTIPLY', hair, patch), float(cfg.get('lift', 1.5)))
+            else:
+                k = float(cfg.get('lift', 1.5))
+            kc = nb.n('ShaderNodeCombineXYZ')
+            for i in range(3):
+                nb.val(kc.inputs[i], k)
+            warm = nb.mixc(1.0, base, tuple(cfg.get('tint', (1.08, 1.0, 0.86, 1))), 'MULTIPLY')
+            nb.link(nb.mixc(1.0, warm, kc.outputs[0], 'MULTIPLY'), P.inputs['Base Color'])
+            for l in list(P.inputs['Roughness'].links):
+                nt.links.remove(l)
+            P.inputs['Roughness'].default_value = 0.82
+            P.inputs['Specular IOR Level'].default_value = 0.3
+            P.inputs['Sheen Weight'].default_value = float(cfg.get('sheen', 1.0))
+            P.inputs['Sheen Roughness'].default_value = 0.45
+            P.inputs['Sheen Tint'].default_value = tuple(cfg.get('sheen_tint', (0.85, 0.7, 0.52, 1)))
+            if has_uv:
+                bp = nb.n('ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.35; bp.inputs['Distance'].default_value = 0.01
+                nb.link(nb.noise(tc, scale=us * 2.5, detail=2.0), bp.inputs['Height'])
+                nsrc = look.linked_from(P.inputs['Normal'])
+                if nsrc is not None:
+                    nb.link(nsrc, bp.inputs['Normal'])
+                nb.link(bp.outputs['Normal'], P.inputs['Normal'])
+            done.append(m.name)
+    return done
+
+
+def oil_floor(cfg):
+    """cfg: {"match": "685|", "keep": 0.45}: the derby floor's oil patches are vertex colours lerped 85% to near-black
+    over a few metres (derby.ts dirtFloor); rendered they were soft black holes. Keep part of the stain, rag its edges
+    with noise, and give the oil its look: smooth and glossy where it is darkest."""
+    done = []
+    for ob in bpy.data.objects:
+        if ob.type != 'MESH' or not ob.name.startswith(cfg['match']):
+            continue
+        for ms in ob.material_slots:
+            m = ms.material
+            if not m or m.name in done or not m.use_nodes:
+                continue
+            nt = m.node_tree; P = look.principled(nt)
+            src = look.linked_from(P.inputs['Base Color'])
+            if P is None or src is None:
+                continue
+            nb = NB(nt, x=-2200)
+            lum = nb.n('ShaderNodeRGBToBW'); nb.link(src, lum.inputs[0])
+            oil = nb.maprange(lum.outputs[0], float(cfg.get('lo', 0.03)), float(cfg.get('hi', 0.09)), 1.0, 0.0, smooth=True)
+            pos = world_pos(nb)
+            ragged = nb.maprange(nb.noise(pos, scale=0.9, detail=6.0, rough=0.65), 0.35, 0.65, 0.5, 1.3)
+            oilr = nb.math('MULTIPLY', oil, ragged, clamp=True)
+            keep = float(cfg.get('keep', 0.45))
+            dirt = tuple(cfg.get('dirt', (0.12, 0.065, 0.032, 1)))
+            lifted = nb.mixc(nb.math('MULTIPLY', oil, 1.0 - keep), src, dirt)
+            stained = nb.mixc(nb.math('MULTIPLY', oilr, keep), lifted, tuple(cfg.get('oil', (0.022, 0.016, 0.011, 1))))
+            nb.link(stained, P.inputs['Base Color'])
+            rsrc = look.linked_from(P.inputs['Roughness'])
+            r0 = rsrc if rsrc is not None else P.inputs['Roughness'].default_value
+            nb.val(P.inputs['Roughness'], nb.mixf(nb.math('MULTIPLY', oilr, 0.9, clamp=True), r0, float(cfg.get('gloss', 0.45))))
+            done.append(m.name)
+    return done

@@ -164,7 +164,10 @@
    },
    "shake": 0.2,
    "shutter": 0.2,
-   "engine": "CYCLES"
+   "engine": "CYCLES",
+   "drop": [
+    "461|ramp"
+   ]
   },
   {
    "id": "S02_train",
@@ -242,7 +245,17 @@
    "shutter": 0.2,
    "focusRef": "site",
    "fx": {
-    "headlights": true
+    "headlights": true,
+    "fur": {
+     "match": "bull",
+     "lift": 1.45,
+     "tint": [
+      1.3,
+      0.95,
+      0.68,
+      1
+     ]
+    }
    },
    "clear": 5.5,
    "engine": "CYCLES"
@@ -383,13 +396,13 @@
    "cam": {
     "follow": "boat",
     "offset": [
-     2.6,
-     0.8,
-     5
+     5.2,
+     2.4,
+     10.5
     ],
     "look": [
-     -1.5,
-     2.5,
+     -1.2,
+     1.2,
      45
     ],
     "fov": 50
@@ -432,7 +445,10 @@
    },
    "shake": 0.5,
    "engine": "EEVEE",
-   "nearWarm": true
+   "nearWarm": true,
+   "lookOverrides": {
+    "exposure": -0.9
+   }
   },
   {
    "id": "S08_cannon",
@@ -542,9 +558,18 @@
       "lo": 0.3,
       "hi": 0.7
      }
-    ]
+    ],
+    "oil": {
+     "match": "685|",
+     "keep": 0.6,
+     "lo": 0.022,
+     "hi": 0.05
+    }
    },
-   "engine": "EEVEE"
+   "engine": "EEVEE",
+   "drop": [
+    "516|"
+   ]
   },
   {
    "id": "S10_chase",
@@ -578,7 +603,12 @@
    },
    "shake": 1,
    "clear": 5.5,
-   "engine": "EEVEE"
+   "engine": "EEVEE",
+   "lookOverrides": {
+    "grass": false,
+    "grass_tex": true,
+    "grass_bump": false
+   }
   },
   {
    "id": "S11_aerial",
@@ -611,7 +641,10 @@
     "fov": 24
    },
    "shake": 0.7,
-   "engine": "EEVEE"
+   "engine": "EEVEE",
+   "lookOverrides": {
+    "grass_tex": true
+   }
   },
   {
    "id": "S12_mainst",

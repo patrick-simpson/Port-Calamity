@@ -607,6 +607,9 @@ try:
             LOG.setdefault('mat_errors', []).append(m.name + ': ' + traceback.format_exc().splitlines()[-1])
         done.add(m.name)
     step('materials', enhanced=n_enh, pbr=len(pbr_mats), instcol=len(inst_col_mats))
+    hs = [o.name for o in bpy.data.objects if o.get('cls') == 'hills' and o.type == 'MESH' and look.smooth_hills(o, cam=CAMP.mean(axis=0))]
+    if hs:
+        step('hills smoothed', objects=hs)
 
     # Sky, sun, haze.
     sky = anim.get('sky', {})
