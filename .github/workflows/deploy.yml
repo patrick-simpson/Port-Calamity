@@ -33,8 +33,10 @@ jobs:
       # toktx (KTX-Software) makes the compressed KTX2 pictures (tools/assets/README.md). If it cannot be installed the
       # build still works: the pictures just stay webp (the models are compressed either way). The fallback is no
       # longer silent: it raises a warning annotation on the run, so a missing toktx shows on the run summary.
+      # The download is installed as root, so it is checked against a pinned SHA-256 first: a swapped or tampered
+      # file fails the check and the build falls back to webp like any other failed install. A new KTX version needs a new hash.
       - run: |
-          curl -fsSL -o /tmp/ktx.deb https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb && sudo dpkg -i /tmp/ktx.deb && toktx --version || echo "::warning title=KTX-Software not installed::The build ships the pictures as webp (larger downloads). Check the toktx install step."
+          curl -fsSL -o /tmp/ktx.deb https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb && echo "ca635ed489d8bf54fac8d7687056c651193de0740830a7738cc034adc63e3027  /tmp/ktx.deb" | sha256sum -c - && sudo dpkg -i /tmp/ktx.deb && toktx --version || echo "::warning title=KTX-Software not installed::The build ships the pictures as webp (larger downloads). Check the toktx install step."
 
       # Type-checks, then bundles into dist/. If this fails nothing is deployed
       # and the site keeps serving the last good build.

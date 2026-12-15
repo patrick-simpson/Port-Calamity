@@ -16,3 +16,11 @@ scratch/
 
 # agent worktrees
 /.claude/
+
+# Secrets never belong here: keys, env files, Wrangler's local vars
+.env
+.env.*
+.dev.vars
+*.pem
+*.key
+*.p8

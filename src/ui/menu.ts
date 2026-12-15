@@ -946,7 +946,7 @@ export class Menu {
   </div>`;
     const on = cloud.on;
     const live = cloud.code && cloud.code.exp > Date.now() ? cloud.code : null;
-    const shown = live ? `${live.c.slice(0, 4)}-${live.c.slice(4)}` : '';
+    const shown = live ? esc(`${live.c.slice(0, 4)}-${live.c.slice(4)}`) : '';
     let until = '';
     if (live) { try { until = new Date(live.exp).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); } catch { until = 'ten minutes from now'; } }
     const box = `style="font:inherit;font-family:var(--f-mono);font-size:0.9em;text-transform:uppercase;letter-spacing:0.12em;width:9.5em;padding:0.15em 0.4em;border:var(--rule) solid var(--ink);background:#fff8e6;color:var(--ink)"`;

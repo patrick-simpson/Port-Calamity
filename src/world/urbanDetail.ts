@@ -139,7 +139,7 @@ export interface UrbOpts {
 
 const f = (v: number): string => v.toFixed(4);
 // Scratch probe: `?urbx=room,streak,patch,crack,fine,walk,macro` compiles those parts out (cost by part).
-const URBX = (new URLSearchParams(location.search).get('urbx') ?? '').split(',').filter(Boolean).map((k) => `#define URBX_${k.toUpperCase()}
+const URBX = (new URLSearchParams(location.search).get('urbx') ?? '').split(',').filter(Boolean).filter((k) => /^[a-z0-9_]{1,16}$/i.test(k)).map((k) => `#define URBX_${k.toUpperCase()}
 `).join('');
 
 /** Edits a MeshStandardMaterial program in place. Call last in the material's own onBeforeCompile. */
@@ -494,7 +494,7 @@ export function windowUV(g: THREE.BufferGeometry, isGlass: (r: number, g: number
 }
 
 // Scratch probe (cost by part): `?urbmx=room,streak,grain,macro` compiles those parts out of the models' programs.
-const URBMX = (typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('urbmx') ?? '').split(',').filter(Boolean).map((k) => `#define URBMX_${k.toUpperCase()}\n`).join('');
+const URBMX = (typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('urbmx') ?? '').split(',').filter(Boolean).filter((k) => /^[a-z0-9_]{1,16}$/i.test(k)).map((k) => `#define URBMX_${k.toUpperCase()}\n`).join('');
 
 export interface UrbModelOpts {
   /** Phones: the cheap room and the grime band only (no fetches). */

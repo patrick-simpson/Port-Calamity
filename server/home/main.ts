@@ -173,7 +173,9 @@ function cloudSave(req: IncomingMessage, res: ServerResponse): void {
   });
   req.on('end', () => {
     if (res.headersSent) return;
-    saves ??= newState(new FileBackend(STATE), saveLimits());
+    // This home keeps every save in memory and its heap is capped (units/port-calamity.service), and the game only
+    // saves to the Worker: 500 is plenty for tests and stops a stranger's junk saves from filling the heap and crashing the town.
+    saves ??= newState(new FileBackend(STATE), { maxSaves: 500, ...saveLimits() });
     handleSave(Buffer.concat(parts).toString('utf8'), saves, Date.now()).then((r) => send(r.status, r.body), () => send(500, { ok: 0, err: 'error' }));
   });
   req.on('error', () => {});

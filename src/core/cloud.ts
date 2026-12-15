@@ -443,7 +443,8 @@ class CloudSave {
     if (this.st.rev === 0) { const r = await this.sync(true); if (r === 'later') { this.msg = 'Could not reach the service. Try again in a moment.'; this.emit(); return; } }
     const r = await this.queue(() => this.call('link'));
     if (!r) this.msg = 'Could not reach the service. Try again in a moment.';
-    else if (r.s === 200 && typeof r.j.code === 'string') this.code = { c: r.j.code, exp: Date.now() + (typeof r.j.ttl === 'number' ? r.j.ttl : 600) * 1000 };
+    // The code is written into the page later, so it goes through the same check as a typed one; anything else is treated as a failure.
+    else if (r.s === 200 && typeof r.j.code === 'string' && cleanCode(r.j.code)) this.code = { c: cleanCode(r.j.code) as string, exp: Date.now() + (typeof r.j.ttl === 'number' ? r.j.ttl : 600) * 1000 };
     else if (r.s === 429) this.msg = 'Too many codes just now. Wait a few minutes.';
     else if (r.s === 409) this.msg = 'The most devices are already linked.';
     else this.msg = 'Could not make a code.';

@@ -10,7 +10,7 @@
 // Files: public/promo/promo_1080.* (the desktop slot) and promo_720.* (the phone slot). Edition 2 is the trailer rendered
 // in Blender (tools/trailer/, see tools/trailer/PLAN.md): 1280x720 at 24 fps, so both slots hold 720p, the desktop one at
 // a higher bitrate; nothing is upscaled. (Edition 1 was the game capture made by tools/promo/.)
-// `?promo=URL` plays another file (testing a cut), `?promo=0` never plays it, `?promo=1` plays it even if seen.
+// `?promo=FILE` plays another file on this site (testing a cut; any URL in a dev build only, see promoParam),`?promo=0` never plays it, `?promo=1` plays it even if seen.
 
 import type { Game } from '../core/game';
 import { MUSIC_CREDIT } from '../core/credits';
@@ -47,6 +47,17 @@ const CSS = `
 
 type Core = { master: GainNode };
 
+/**
+ * The `?promo=` value to honour. In a production build a link is a file on this site, not an outsider's video: anything
+ * else reads as if the parameter were absent. Dev keeps any URL, for testing a cut.
+ */
+function promoParam(): string | null {
+  const p = new URLSearchParams(location.search).get('promo');
+  if (!p || p === '0' || p === '1' || import.meta.env.DEV) return p || null;
+  const plain = /^[\w./-]+\.(mp4|webm)$/.test(p) && !p.includes('..') && !p.includes('//') && !p.includes(':') && !p.startsWith('/');
+  return plain ? p : null;
+}
+
 export class Promo {
   /** For the tests: plays started, skipped, finished, and why the last chance was passed up. */
   readonly stats = { played: 0, skipped: 0, finished: 0, passed: '' };
@@ -57,7 +68,7 @@ export class Promo {
   private open = false;
   private wasFrozen = false;
   private gain = 1;
-  private readonly param = new URLSearchParams(location.search).get('promo');
+  private readonly param = promoParam();
 
   /** The game exists: preload if it will be wanted, and play it when the title card starts the game. */
   attach(game: Game): void {
