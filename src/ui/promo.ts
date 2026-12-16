@@ -7,16 +7,16 @@
 // has not loaded enough by the time the game starts, or fails, or the browser refuses to play it, the game simply
 // starts (and it is offered again next visit). Phones and small screens get the lighter file.
 //
-// Files: public/promo/promo_1080.* (the desktop slot) and promo_720.* (the phone slot). Edition 2 is the trailer rendered
-// in Blender (tools/trailer/, see tools/trailer/PLAN.md): 1280x720 at 24 fps, so both slots hold 720p, the desktop one at
-// a higher bitrate; nothing is upscaled. (Edition 1 was the game capture made by tools/promo/.)
+// Files: public/promo/promo_1080.* (the desktop slot, 1920x1080) and promo_720.* (the phone slot, 1280x720). Edition 3
+// (Dec 16 2026) is the trailer re-rendered in Blender at 1080p from the game as it is now (tools/trailer/, brief
+// tools/briefs/trailer-dec15.md). Edition 2 was the first Blender trailer at 720p; edition 1 the game capture (tools/promo/).
 // `?promo=FILE` plays another file on this site (testing a cut; any URL in a dev build only, see promoParam),`?promo=0` never plays it, `?promo=1` plays it even if seen.
 
 import type { Game } from '../core/game';
 import { MUSIC_CREDIT } from '../core/credits';
 
 /** Bump when a new promo is cut: everyone sees it once more. */
-export const PROMO_EDITION = 'promo-2';
+export const PROMO_EDITION = 'promo-3';
 /** When the music's final hit lands (seconds): the logo card comes up on it (storyboard.json music.hit). */
 const HIT = 54.75;
 const KEY = 'pc-promo-seen';

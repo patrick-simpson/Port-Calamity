@@ -82,6 +82,34 @@ T2 is split in two:
 Each T2 unit: full-res (1920x1080, `--w 1920 --h 1080`; look.py defaults to 1280x720) stills at final settings of first,
 middle and last frame of its shots, a sheet, and the timed seconds per frame for each shot with its engine.
 
+## T2a result (done 16:20)
+
+Day shots S01-S11 fixed and proven at 1080p final settings (redo/stills_T2a/, sheet.png). The S01 box was the haze grade
+(mist-pass noise + a hard sky threshold), now a depth-based sky mask. render.py exits 1 on any error. Hero speedboat in
+fx.py. `paint=0` in the query makes the game paint its compressed ground/facade textures so they export (S12-S19 need it too).
+Cycles had a double sun (the sky's sun disc): now camera-only. A day grade (night < 0.5) matches EEVEE to Cycles.
+Day render estimate 7.3-7.5 h (S01 2.8 h, S02 2.4 h from the ground mist).
+
+Day leftovers for T2c (after T2b): S06 spray/white water barely reads from the shot camera (move the follow camera out and
+up, re-export); S01 a flat red block on the water in the last frame, lit-window speckle on the tower, dotted lamp band on
+the far shore; S04 angular far-hill edges; S09 dark blotch decals on the dirt and a car panel floating mid-air; S07 dim, last
+frame mostly ramp wall; S10/S11 grass flat colour (no blades on the golden look); S03 moose a dark flat silhouette.
+
+## T2b result (done 17:20)
+
+Night shots S12-S19 fixed and proven (redo/stills_T2b/, sheet.png): headlamp-sized lenses, peony/chrysanthemum/willow/palm
+shells, mostly-dark warm windows, deep-blue night sky, S17 deck (blue paint no longer read as window), S12 leaf winding and
+puddle decals, S13 lightning kept out of the last 10 frames. Cycles bug: a shot's LAST frame rendered after others in one
+session loses volumes (persistent data + motion blur); render.py renders the last frame in a second pass. Night estimate
+about 5.5 h (S12 72 s/frame from the lamp-lit haze volume, kept for the look; S18 65-90 s).
+Night leftovers: S12 near teal car greyish; S16 a burst's first instant a white ball; firework smoke faint/grainy; S19 two
+unidentified small glowing squares far left.
+
+## T2c (day leftovers, short) then T3
+
+T2c fixes the "Day leftovers" list above plus the S12/S19 night leftovers if cheap, re-proves only the shots it touches
+(1080p final-settings stills into redo/stills_T2c/<id>/ and a sheet), and keeps render times within ~10% of the estimates.
+
 Game-side bug found by T1 (lead's job, not the trailer's): ent/occupants.ts seats the driver using only v.pitch, so when
 stuntRide's carHooks.pose rolls the car in the air, the driver's legs hang out under the floor in the game too.
 

@@ -936,6 +936,7 @@
    "beats": 3,
    "last": true,
    "look": "night",
+   "lookOverrides": { "tower_lit": 0.86, "tower_win": 0.4 },
    "query": "season=summer&paint=0",
    "radius": 1050,
    "move": "HIT: the clean hero plate. Slow drift over the night harbour to the lit tower, stink lines glowing; the live logo card overlays it",
