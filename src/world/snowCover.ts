@@ -25,10 +25,22 @@ const SNOW_FRAG = /* glsl */ `
 if ( uSnow.x > 0.003 ) {
   vec3 sN = inverseTransformDirection( normal, viewMatrix );
   vec3 sW = ( - vViewPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );
+  float c = uSnow.x;
+  #ifdef SNOW_SCALE
+    // A material's own say per pixel (vehicle.ts: none on a burnt-out car).
+    c *= SNOW_SCALE;
+  #endif
+  // Too steep to hold any, whatever the noise says (most of a town is walls): the noise is not worked out there.
+  // (Not as urbanDetail.ts's one-pass loop: written so, the road lost its broken edges and the lawns their hollows.)
+  #ifdef SNOW_ROAD
+    float sOn = 1.0;
+  #else
+    float sOn = step( 1.02 - 0.72 * c - 0.25 * ( 1.2 - c ), sN.y ) * step( 0.001, c );
+  #endif
   // The noise only where the preset affords it (uSnow.y): without it the cover is even, and the eight hashes are skipped
   // (they used to run and then be mixed away).
   float sn = 0.5; vec2 sG = vec2( 0.0 );
-  if ( uSnow.y > 0.5 ) {
+  if ( uSnow.y > 0.5 && sOn > 0.5 ) {
     vec2 sp = sW.xz * 0.37;
     vec2 si = floor( sp ), sf = fract( sp );
     sf = sf * sf * ( 3.0 - 2.0 * sf );
@@ -42,11 +54,6 @@ if ( uSnow.x > 0.003 ) {
     sG = vec2( mix( h10 - h00, h11 - h01, sqf.y ), mix( h01 - h00, h11 - h10, sqf.x ) ) * sqd;
     sn = sn * 0.7 + 0.3 * sn2;
   }
-  float c = uSnow.x;
-  #ifdef SNOW_SCALE
-    // A material's own say per pixel (vehicle.ts: none on a burnt-out car).
-    c *= SNOW_SCALE;
-  #endif
   // Steeper faces hold snow only once it is deep; patchy at first, from the noise.
   float up = sN.y + ( sn - 0.5 ) * 0.5 * ( 1.2 - c );
   float above = step( -0.6, sW.y );
@@ -64,8 +71,9 @@ if ( uSnow.x > 0.003 ) {
     #endif
     // Town streets, junctions and lots have no lanes to go by: thin old snow in broad soft patches on wet asphalt.
     if ( uSnowLane.x <= 0.0 ) { side = 0.12; rough = 0.45; }
-    float grain = 0.0, sFar = length( vViewPosition );
-    if ( uSnow.y > 0.5 && sFar < 60.0 ) {
+    float keep = c * 1.35 - 0.62 + 0.62 * side - 0.85 * rut + ( sn - 0.5 ) * 0.9, grain = 0.0, sFar = length( vViewPosition );
+    // (0.31 is the most the grain can add: in a bare wheel track, or under whole snow, it cannot show.)
+    if ( uSnow.y > 0.5 && sFar < 60.0 && keep > -0.31 && keep < 0.93 ) {
       // Broken edges, for as far as they are wider than a pixel.
       vec2 g = sW.xz * 6.3, gi = floor( g ), gf = fract( g ); gf = gf * gf * ( 3.0 - 2.0 * gf );
       grain = 0.62 * ( mix( mix( snowHash( gi ), snowHash( gi + vec2( 1.0, 0.0 ) ), gf.x ), mix( snowHash( gi + vec2( 0.0, 1.0 ) ), snowHash( gi + vec2( 1.0, 1.0 ) ), gf.x ), gf.y ) - 0.5 ) * ( 1.0 - smoothstep( 15.0, 60.0, sFar ) );
@@ -74,7 +82,7 @@ if ( uSnow.x > 0.003 ) {
         grain += 0.6 * ( mix( mix( snowHash( gi ), snowHash( gi + vec2( 1.0, 0.0 ) ), gf.x ), mix( snowHash( gi + vec2( 0.0, 1.0 ) ), snowHash( gi + vec2( 1.0, 1.0 ) ), gf.x ), gf.y ) - 0.5 ) * ( 1.0 - smoothstep( 8.0, 24.0, sFar ) );
       }
     }
-    float keep = c * 1.35 - 0.62 + 0.62 * side - 0.85 * rut + ( sn - 0.5 ) * 0.9 + grain * 0.5 * rough;
+    keep += grain * 0.5 * rough;
     float s = smoothstep( 0.0, 0.18, keep ) * smoothstep( 0.55, 0.8, sN.y ) * smoothstep( 0.0, 0.18, c ) * above;
     vec3 sCol = mix( vec3( 0.36, 0.36, 0.37 ), vec3( 0.80, 0.83, 0.88 ), smoothstep( 0.12, 0.62, keep ) );
     // What shows between is wet.

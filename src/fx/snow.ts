@@ -128,8 +128,8 @@ async function loadBanks(): Promise<Map<string, THREE.BufferGeometry> | null> {
 }
 
 /** The ridges' snow: packed and grey where the baked light says it is shaded or the grit lies, grained so it is never a smooth lump. */
-function bankMaterial(low: boolean): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.8, 0.83, 0.89), roughness: 0.8, metalness: 0, vertexColors: true });
+function bankMaterial(low: boolean): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0.8, 0.83, 0.89), vertexColors: true });   // (snow has no shine worth paying for)
   mat.userData.noSnow = true;
   mat.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
@@ -187,7 +187,7 @@ export class Snowfall {
   banksOn = true;
   /** Item 34: in mud season the kerb ridges are the thawed road shoulders: brown mud (grey old snow while some is left). */
   private bankTone = 0;
-  private readonly bankMat: THREE.MeshStandardMaterial;
+  private readonly bankMat: THREE.MeshLambertMaterial;
 
   constructor(private game: Game, private low: boolean) {
     const q = game.quality;
@@ -281,9 +281,9 @@ export class Snowfall {
     const tone = !mud ? 0 : cover > 0.12 || season.mudSnow > 0.4 ? 1 : 2;
     if (tone !== this.bankTone) {
       this.bankTone = tone; this.dirty = true;
-      if (tone === 0) { this.bankMat.color.setRGB(0.8, 0.83, 0.89); this.bankMat.roughness = 0.8; }
-      else if (tone === 1) { this.bankMat.color.setRGB(0.5, 0.48, 0.45); this.bankMat.roughness = 0.9; }
-      else { this.bankMat.color.setRGB(0.3, 0.2, 0.11); this.bankMat.roughness = 0.97; }
+      if (tone === 0) { this.bankMat.color.setRGB(0.8, 0.83, 0.89); }
+      else if (tone === 1) { this.bankMat.color.setRGB(0.5, 0.48, 0.45); }
+      else { this.bankMat.color.setRGB(0.3, 0.2, 0.11); }
     }
     const show = this.banksOn && (cover > 0.12 || mud);
     if (!show) {

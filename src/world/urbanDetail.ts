@@ -561,6 +561,10 @@ export function urbanModelHook(sh: THREE.WebGLProgramParametersWithUniforms, o: 
     #endif
     float urbGl = step( 150.0, urbMv.x );
     vec2 urbMUv = mix( urbMv, vec2( 0.06, 0.0 ), urbGl );
+    #ifdef FLIPPED_MAP
+      // The compressed picture is turned over by its transform (mainStreetAssets.ts wallMaps); a pane's own coordinate is not a picture's.
+      urbMv.y = 1.0 - urbMv.y;
+    #endif
     // Camera-relative world position (small numbers, so the derivatives below stay exact) and the face's world normal.
     vec3 urbR = ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz;
     float urbDist = length( vViewPosition );

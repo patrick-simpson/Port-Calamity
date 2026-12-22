@@ -6,6 +6,7 @@
 // really moves hardly changes a pixel and what is left is the crawl.
 //   --glide 0.004   a slower glide: at 2 cm a frame a twig or a grain of asphalt close by does cross whole pixels
 //   --ss 2          draw at twice the size and scale down: the flicker a perfect picture would have, the floor to judge by
+//   --dist <folder> the built game in that folder's dist/ in place of the source here (1: this one's), for a before and an after
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -38,7 +39,7 @@ async function open(l) {
   if (t && land === l) return;
   if (t) { errs.push(...t.errors); await t.close(); }
   land = l;
-  t = await boot({ width: +(opt.w ?? 1920) * SS, height: +(opt.h ?? 1080) * SS, query: (opt.query ?? 'q=high') + (l ? '&bridge=8&stage=4' : '') + '&save=0&net=0' });   // net=0: the town would bring its own weather back
+  t = await boot({ width: +(opt.w ?? 1920) * SS, height: +(opt.h ?? 1080) * SS, dist: !!opt.dist, root: opt.dist && opt.dist !== '1' ? opt.dist : undefined, mobile: !!opt.mobile, query: (opt.query ?? 'q=high') + (l ? '&bridge=8&stage=4' : '') + '&save=0&net=0' });   // net=0: the town would bring its own weather back
   // The town's storms and floods go by the real date: always the same one here, a dry one.
   await t.game(() => { const now = Date.now, off = Date.UTC(2026, 11, 22, 1, 30) - now(); Date.now = () => now() + off; });
   // Pictures of the town, so no panels, notices or map over it (--hud keeps them).
