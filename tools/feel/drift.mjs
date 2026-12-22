@@ -6,6 +6,9 @@
 //   seq    twelve frames of the same slide, 1/12 s apart, on one sheet (seq_00.png .. seq_11.png)
 //   top    the same slide from above (tyre marks and the shape of the smoke)
 //   soft   the same on sand and on grass; wet: on a wet road
+//   lean   the body: squat on the power, dive on the brakes, roll in a bend, from outside
+//   wall   no pictures: a minute of rough driving down streets and into walls; is the lens ever in one, or cut off by one
+//   gpu    no pictures: milliseconds of GPU and script per frame, in a slide full of smoke and on a clean straight
 //   cam    no pictures: how evenly the camera moves (jerk) at 60, 30, 144 and uneven frame rates
 // Browsers are muted (pw.mjs).
 import fs from 'node:fs';
@@ -60,10 +63,59 @@ if (SET.includes('top')) {
   await t.game((G) => G.view());
 }
 if (SET.includes('soft')) {
-  for (const [n, x, z, h] of [['sand', +arg('sx', 200), +arg('sz', 432), 1.57], ['grass', +arg('gx', -396), +arg('gz', 278), 1.57]]) {
+  for (const [n, x, z, h] of [['sand', +arg('sx', 200), +arg('sz', 432), 1.57], ['grass', +arg('gx', 130), +arg('gz', -160), 1.57]]) {
     await begin({ x, z, h }, 14);
     await t.game(() => window.__run(1.5)); await snap(`soft_${n}.png`);
     console.log(n, await t.game(() => JSON.stringify({ soft: window.__v.soft, slip: window.__v.slip, x: window.__v.x, z: window.__v.z })));
+  }
+}
+if (SET.includes('lean')) {
+  const shot = async (n, side) => { await t.game((G, side) => { const v = window.__v, s = Math.sin(v.h), c = Math.cos(v.h); const [a, b] = side ? [0, 6.2] : [-7.5, 0]; G.view(v.x + s * a + c * b, 1.1, v.z + c * a - s * b, v.x, 0.75, v.z); G.step(0); }, side); await snap(n); console.log(n, await t.game(() => { const v = window.__v; return [v.pitchV, v.rollV].map((x) => (x * 57.3).toFixed(2)).join(' '); })); await t.game((G) => G.view()); };
+  const go = (keys, n) => t.game((G, a) => { for (let i = 0; i < a[1]; i++) { window.__keys(a[0]); G.game.tick(1 / 60); } }, [keys, n]);
+  await begin(SPOT, 0); await go([], 60); await shot('lean_0_still.png', true); await go(['forward'], 22); await shot('lean_1_squat.png', true);
+  await go(['forward'], 60); await go(['back'], 16); await shot('lean_2_dive.png', true);
+  await begin(SPOT, 15); await go(['forward', 'left'], 32); await shot('lean_3_roll.png', false);
+}
+if (SET.includes('wall')) {
+  console.log('wall', await t.game((G) => {
+    const g = G.game, SG = g.plan.streets, nodes = [];
+    for (const e of g.plan.edges ?? SG.edges) nodes.push(e);
+    let s = 77; const r = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    let n = 0, inside = 0, cut = 0, cutRun = 0, run = 0, jump = 0, jumps = 0;
+    const blocks = g.plan.blocks.filter((b) => b.district === 'oldtown' || b.district === 'downtown' || b.district === 'industrial');
+    for (let k = 0; k < 14; k++) {
+      const b = blocks[(k * 5) % blocks.length].rect, h = [0, 1.57, 3.14, 4.71][k % 4];
+      const v = window.__car(k % 2 ? b.x0 - 3 : (b.x0 + b.x1) / 2, k % 2 ? (b.z0 + b.z1) / 2 : b.z0 - 3, h + 0.5); G.step(20); window.__launch(12);
+      let keys = ['forward'], cam = g.camera.position, px = cam.x, py = cam.y, pz = cam.z, vx = v.x, vz = v.z; run = 0;
+      for (let i = 0; i < 480; i++) {
+        if (i % 40 === 0) { const q = r(); keys = [q < 0.75 ? 'forward' : 'back']; const w = r(); if (w < 0.4) keys.push('left'); else if (w < 0.8) keys.push('right'); if (r() < 0.25) keys.push('handbrake'); }
+        window.__keys(keys); g.tick(1 / 60); n++;
+        if (g.player.vehicle !== v) break;
+        if (g.col.pointBlocked(cam.x, cam.z, cam.y)) inside++;
+        const dx = cam.x - v.x, dy = cam.y - (v.y + 1.1), dz = cam.z - v.z, L = Math.hypot(dx, dy, dz);
+        if (g.col.raycast(v.x, v.y + 1.1, v.z, dx / L, dy / L, dz / L, L) < L - 0.05) { cut++; run++; cutRun = Math.max(cutRun, run); } else run = 0;
+        const j = Math.hypot(cam.x - px - (v.x - vx), cam.y - py, cam.z - pz - (v.z - vz)); jump = Math.max(jump, j); if (j > 0.35) jumps++;
+        px = cam.x; py = cam.y; pz = cam.z; vx = v.x; vz = v.z;
+      }
+    }
+    return JSON.stringify({ frames: n, insideWall: inside, carHidden: cut, longestHidden: cutRun, biggestStep_m: +jump.toFixed(2), stepsOver35cm: jumps });
+  }));
+}
+if (SET.includes('gpu')) {
+  for (const [name, sp] of [['slide', 17], ['straight', 0]]) for (let k = 0; k < 3; k++) {
+    await begin(SPOT, sp); await t.game((G, a) => { if (a) window.__run(1.6); else window.__keys([]); }, sp);
+    console.log('gpu', name, JSON.stringify(await t.page.evaluate(async (slide) => {
+      const G = window.__game, g = G.game, gl = g.renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), gpu = [], cpu = []; let calls = 0;
+      for (let i = 0; i < 100; i++) {
+        const a = performance.now(); if (slide) window.__run(1 / 60); else g.tick(1 / 60);
+        const q = ext && gl.createQuery(); if (q) gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+        g.render(); if (q) gl.endQuery(ext.TIME_ELAPSED_EXT); const b = performance.now(); calls = Math.max(calls, g.renderer.info.render.calls);
+        if (q) { await new Promise((res) => { const p = () => (gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) ? res() : setTimeout(p, 1)); p(); }); if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) gpu.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(q); }
+        if (i > 4) cpu.push(b - a);
+      }
+      const st = (l) => { l.sort((x, y) => x - y); return [l[l.length >> 1], l[Math.floor(l.length * 0.99)]].map((x) => x === undefined ? null : +x.toFixed(2)); };
+      return { gpu: st(gpu), cpu: st(cpu), calls, live: g.fx.live };
+    }, sp > 0)));
   }
 }
 if (SET.includes('cam')) {
