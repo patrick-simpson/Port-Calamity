@@ -20,7 +20,7 @@ import type { Game } from '../core/game';
 import type { CameraApi, SkyApi, SkyWeather, Weather } from '../core/api';
 import { installSnowCover, SNOW_U } from './snowCover';
 import { season, type Season, type Phase } from './season';
-import { treeSeason } from './floraAssets';
+import { floraWind, treeSeason } from './floraAssets';
 import { Snowfall } from '../fx/snow';
 
 // Before any material is made: every lit material gets the snow-cover term (world/snowCover.ts).
@@ -57,6 +57,20 @@ if (!THREE.ShaderChunk.fog_fragment.includes('FOG_CAP')) {
   THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment
     .replace('float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );', 'float fogFactor = min(1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth ), ' + FOG_CAP + '); // FOG_CAP')
     .replace('float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );', 'float fogFactor = min(smoothstep( fogNear, fogFar, vFogDepth ), ' + FOG_CAP + '); // FOG_CAP');
+}
+
+// One shadow map covers 130 m, so its edges are soft by the same 20 cm everywhere. A real one is firm where it is near and
+// softens as it goes: the filtered value is steepened close to the eye (no extra reads). And where the map ends the
+// shadows fade out over its last few metres rather than stop along a line.
+if (!THREE.ShaderChunk.shadowmap_pars_fragment.includes('SHADOW_FIRM')) {
+  const chunk = THREE.ShaderChunk.shadowmap_pars_fragment, at = chunk.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )', chunk.indexOf('SHADOWMAP_TYPE_PCF_SOFT'));
+  if (at > 0) THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, at) + `{ // SHADOW_FIRM
+			float firm = 1.0 - smoothstep( 5.0, 70.0, 1.0 / gl_FragCoord.w );
+			shadow = mix( shadow, smoothstep( 0.24, 0.76, shadow ), firm );
+			vec2 rim = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
+			shadow = mix( 1.0, shadow, smoothstep( 0.0, 0.05, min( rim.x, rim.y ) ) );
+		}
+		` + chunk.slice(at);
 }
 
 const NIGHT: Omit<KeyDef, 'h'> = {
@@ -964,6 +978,8 @@ export class Sky implements SkyApi {
     SNOW_U.value.x = this._snow;
     // (Mud season: the maples are still bare, a month from budding.)
     treeSeason.u.value.set(this._season === 'autumn' ? 1 : 0, this._season === 'winter' || this._phase === 'mud' ? 1 : 0);
+    // The wind in the leaves: a breath on a fair day, harder in rain and storm.
+    floraWind.value.set((floraWind.value.x + dt * (0.8 + 0.8 * storm)) % 6283.2, 0.45 + 0.35 * rain + 0.8 * storm);
     if (this.snowfall) {
       this.c1.copy(u.uFog.value as THREE.Color).lerp(WHITE, 0.5).multiplyScalar(lerp(1.15, 2.2, dark));
       this.snowfall.tick(dt, snowing, storm, this._season === 'autumn' ? 1 : 0, this.c1);

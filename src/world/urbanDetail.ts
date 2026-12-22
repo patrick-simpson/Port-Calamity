@@ -133,6 +133,8 @@ export interface UrbOpts {
   /** Wall: the room cell's size in metres [bay, floor] ([0, 0]: no rooms, for atlases and plain walls) and the glass's
    *  metalness (curtain walls mirror more; negative: leave the glass as painted). */
   cell?: [number, number]; glassMetal?: number;
+  /** Roads: how wide the road is in metres, u running across it (0: not a road with kerbs): dirt lies along its edges. */
+  width?: number;
   /** High: relief from the sheet's normal. */
   hi?: boolean;
 }
@@ -141,6 +143,19 @@ const f = (v: number): string => v.toFixed(4);
 // Scratch probe: `?urbx=room,streak,patch,crack,fine,walk,macro` compiles those parts out (cost by part).
 const URBX = (new URLSearchParams(location.search).get('urbx') ?? '').split(',').filter(Boolean).filter((k) => /^[a-z0-9_]{1,16}$/i.test(k)).map((k) => `#define URBX_${k.toUpperCase()}
 `).join('');
+
+/** Road paint in chips: the marks' own program, its bright texels eaten away where the blotch sheet says. Medium and high. */
+export function paintWear(sh: THREE.WebGLProgramParametersWithUniforms): void {
+  sh.uniforms.uUrbTex = URB.tex;
+  sh.fragmentShader = 'uniform sampler2D uUrbTex;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    {
+      vec2 pw = ( ( - vViewPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix ) ).xz;
+      float worn = texture2D( uUrbTex, pw * 0.19 ).a * 0.5 + texture2D( uUrbTex, pw * 0.93 ).a * 0.5 + ( texture2D( uUrbTex, pw * 0.61 ).b - 0.5 ) * 0.5;
+      float paint = smoothstep( 0.25, 0.5, dot( diffuseColor.rgb, vec3( 0.333 ) ) );
+      diffuseColor.a *= 1.0 - 0.8 * paint * smoothstep( 0.5, 0.64, worn );
+      diffuseColor.rgb *= 1.0 - 0.18 * paint;
+    }`);
+}
 
 /** Edits a MeshStandardMaterial program in place. Call last in the material's own onBeforeCompile. */
 export function urbanHook(sh: THREE.WebGLProgramParametersWithUniforms, kind: UrbKind, o: UrbOpts = {}): void {
@@ -152,12 +167,13 @@ export function urbanHook(sh: THREE.WebGLProgramParametersWithUniforms, kind: Ur
   const cell = o.cell ?? [3.4, 3.4];
   sh.uniforms.uUrbK = { value: new THREE.Vector4(o.fine ?? 0.5, o.macro ?? 0.25, o.relief ?? 0.6, o.slab ?? 0) };
   sh.uniforms.uUrbCell = { value: new THREE.Vector3(cell[0], cell[1], o.glassMetal ?? 0.1) };
+  if (kind === 'road') sh.uniforms.uUrbWide = { value: o.width ?? 0 };
   if (URBX.includes('EMPTY')) return;
   const wall = kind === 'wall';
   // Walls: x = along the wall (T = up x N), y = height, z = how upright the face is (1 wall, 0 roof).
   // No varyings (U3): the world position comes back from vViewPosition and the world normal from vNormal. Extra
   // interpolants were the whole of unit 8's cost on the Iris Xe (the city is millions of small triangles).
-  const defs = `#define URB_${kind.toUpperCase()}\n${o.hi ? '#define URB_HI\n' : ''}` + URBX;
+  const defs = `#define URB_${kind.toUpperCase()}\n${kind === 'road' ? 'uniform float uUrbWide;\n' : ''}${o.hi ? '#define URB_HI\n' : ''}` + URBX;
   let fs = defs + 'uniform sampler2D uUrbTex;\nuniform vec4 uUrbDbg;\nuniform float uUrbRoom;\nuniform vec4 uUrbK;\nuniform vec3 uUrbCell;\n'
     + URB_FUNCS + sh.fragmentShader;
 
@@ -183,6 +199,13 @@ export function urbanHook(sh: THREE.WebGLProgramParametersWithUniforms, kind: Ur
       float urbFine = ( urbF.b - 0.5 ) * urbNear;
       diffuseColor.rgb *= ( 1.0 + uUrbK.x * urbFine ) * ( 1.0 + uUrbK.y * urbMacro );
       #ifdef URB_ROAD
+      #ifdef USE_MAP
+      if ( uUrbWide * uUrbDbg.x > 0.0 ) {
+        // Grit and leaf-dirt the traffic throws aside lies in the gutter, thick in places and swept clean in others.
+        float urbGut = uUrbWide * ( 0.5 - abs( vMapUv.x - 0.5 ) ) + 0.6 * urbMacro;
+        diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.62, 0.58, 0.52 ), ( 1.0 - smoothstep( 0.1, 1.0, urbGut ) ) * ( 0.75 + 0.5 * urbF.a * urbNear ) );
+      }
+      #endif
       if ( uUrbK.w * uUrbDbg.x > 0.0 ) {
         // Repairs: one block of road in so many is a newer patch, darker and closer-grained, edged with a tar seam.
         // World-aligned (the island's grid is), offset per row so the patches do not line up. One hash per block, and
@@ -208,9 +231,15 @@ export function urbanHook(sh: THREE.WebGLProgramParametersWithUniforms, kind: Ur
         float urbCm = smoothstep( 0.16, 0.3, urbMacro + 0.12 ) * ( 1.0 - urbPatch ) * ( 1.0 - smoothstep( 40.0, 90.0, urbDist ) );
         #ifndef URBX_CRACK
         if ( urbCm > 0.0 ) {
-          vec2 urbCu = urbWp.xz * ${f(1 / 11)} + vec2( 0.61, 0.27 );
-          float urbCk = textureGrad( uUrbTex, urbCu, dFdx( urbCu ), dFdy( urbCu ) ).a;
-          float urbCrack = ( 1.0 - smoothstep( 0.0, 0.006 + fwidth( urbCk ), abs( urbCk - 0.5 ) ) ) * urbCm;
+          // (Of a smooth field, bent a little by the grit's own: the painted blotches' contours curled like hair.)
+          vec2 urbCu = urbWp.xz * ${f(1 / 3.7)} + 0.05 * sin( urbWp.zx * 2.7 ) + 0.02 * sin( urbWp.zx * 9.1 );
+          vec2 urbCi = floor( urbCu ), urbCf = urbCu - urbCi, urbCe = urbCf * urbCf * ( 3.0 - 2.0 * urbCf );
+          vec4 urbCh = vec4( urbHash( urbCi ), urbHash( urbCi + vec2( 1.0, 0.0 ) ), urbHash( urbCi + vec2( 0.0, 1.0 ) ), urbHash( urbCi + 1.0 ) );
+          float urbCk = mix( mix( urbCh.x, urbCh.y, urbCe.x ), mix( urbCh.z, urbCh.w, urbCe.x ), urbCe.y );
+          // Width in metres (the field's own slope), a hand of tar where it was sealed and a pencil line where it was not.
+          float urbCs = max( length( vec2( dFdx( urbCk ), dFdy( urbCk ) ) ), 1e-5 ), urbCw = length( vec2( dFdx( urbWp.x ) + dFdy( urbWp.x ), dFdx( urbWp.z ) + dFdy( urbWp.z ) ) );
+          float urbCd = abs( urbCk - 0.5 ) / urbCs * urbCw;
+          float urbCrack = ( 1.0 - smoothstep( 0.018, 0.03 + urbCw, urbCd ) ) * min( 1.0, 0.04 / max( urbCw, 0.02 ) + 0.25 ) * urbCm;
           diffuseColor.rgb *= 1.0 - 0.5 * urbCrack;
         }
         #endif

@@ -348,11 +348,11 @@ void main() {
     float ao = dot(w, vec4(a00.x, a10.x, a01.x, a11.x)) / dot(w, vec4(1.0));
     // Fog already stands between the eye and the crease, and anything shining
     // (a lamp's glow sprite, a lit window, a sunlit wall) is not ambient light:
-    // both take less. Glow sprites and water write no depth, so this is also
+    // both take less. Never black either: light bounces into the deepest corner. Glow sprites and water write no depth, so this is also
     // what keeps the occlusion of whatever is behind them off them.
     float fog = exp(-uFogDensity * uFogDensity * z * z);
     float lum = dot(col, LUMA) * uExposure;
-    shown = mix(1.0, ao * ao, uAO * fog * (1.0 - 0.6 * smoothstep(0.6, 2.0, lum)));
+    shown = mix(1.0, 0.46 + 0.54 * ao * ao, uAO * fog * (1.0 - 0.6 * smoothstep(0.6, 2.0, lum)));
     col *= shown;
   }
   vec3 glow = texture2D(tBloom, vUv).rgb * uBloom;

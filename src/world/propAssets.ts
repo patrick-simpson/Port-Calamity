@@ -59,6 +59,13 @@ export async function loadProps(): Promise<Map<string, THREE.BufferGeometry> | n
       g.setIndex(src.index);
       out.set(o.name, g);
     });
+    // The avenues' mast is the streets' with its arm drawn out: everything past the brace slides, the plain tube between stretches.
+    const sig = out.get('signal');
+    if (sig) {
+      const long = sig.clone(), p = long.getAttribute('position');
+      for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) - 2.25 * Math.min(1, Math.max(0, (-p.getX(i) - 0.9) / 3.0)));
+      out.set('signal-long', long);
+    }
     return out.size ? out : null;
   } catch (e) {
     console.warn('models/props.glb did not load; keeping the simple street furniture', e);

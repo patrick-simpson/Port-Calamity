@@ -957,6 +957,8 @@ class Ground implements WorldPart {
   private planted: Planting = { kind: [], m: [], c: [] };
   private field: TreeField | null = null;
   private furn: Inst[];
+  /** The signal masts, street's and avenue's. */
+  private masts: Inst[] = [];
   private slotKind: number[] = [];
   private slotIdx: number[] = [];
   private slotProp: Prop[] = [];
@@ -1083,6 +1085,7 @@ class Ground implements WorldPart {
         if (!geo) return;
         const kinds: { geo: THREE.BufferGeometry; src: readonly THREE.InstancedMesh[] }[] = [];
         const want: [string, Inst][] = [['lamp', this.lamps], ...(['hydrant', 'bin', 'mailbox', 'bench', 'post', 'news'] as const).map((n, i): [string, Inst] => [n, this.furn[i]])];
+        this.masts.forEach((inst, i) => want.push([i ? 'signal-long' : 'signal', inst]));
         for (const [name, inst] of want) { const g = geo.get(name); if (g) kinds.push({ geo: g, src: inst.meshes }); }
         this.props = new PropField(this.root, this.propNear, kinds);
       }), 'props');
@@ -1436,7 +1439,8 @@ class Ground implements WorldPart {
   private signals(): void {
     const plan = this.plan;
     const ARM = [5.0, 7.25];   // street: head over the one lane; avenue: over the line between the two
-    const masts = ARM.map((a) => new Inst(signalGeo(a), this.propMat, REGION));
+    const masts = ARM.map((a) => new Inst(signalGeo(a), this.propFar, REGION));
+    this.masts = masts;
     const bulbM: number[] = [];
 
     let seenMain = false;
@@ -2638,7 +2642,9 @@ class Ground implements WorldPart {
         {
           float ta = texture2D( uTone, vTone / 113.0 ).r, tb = texture2D( uTone, vTone / 29.0 ).g, tc = texture2D( uTone, vTone / 6.0 ).r;
           float tk = clamp( 0.5 + ( ta - 0.5 ) * 2.4 + ( tb - 0.5 ) * 1.3, 0.0, 1.0 );
-          diffuseColor.rgb *= mix( vec3( 1.14, 1.05, 0.76 ), vec3( 0.76, 0.9, 0.8 ), tk ) * ( 0.9 + 0.2 * tc );
+          diffuseColor.rgb *= mix( vec3( 1.1, 0.93, 0.72 ), vec3( 0.68, 0.77, 0.72 ), tk ) * ( 0.76 + 0.48 * tc );
+          // Real turf is a good deal greyer than paint, and greyest where it is dry.
+          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ) * vec3( 1.12, 1.0, 0.62 ), 0.3 - 0.14 * tk );
         }`);
     };
   }

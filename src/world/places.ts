@@ -15,7 +15,7 @@ import { CONTAINER_UV, FENCE_UV, TILE_M } from './textures';
 import { Batch } from './batch';
 import type { Colliders } from './collide';
 import { CURB, SIDEWALK, WATER_Y, ZS, groundAt, islandSD } from './plan';
-import { plantExtra } from './floraAssets';
+import { CELL, Cover, plantExtra } from './floraAssets';
 import { RNG, TAU, lerp } from '../core/util';
 import { flip, sendRange } from '../core/flip';
 import { ellipseRing, obbSlices, strips } from './obbSlices';
@@ -130,6 +130,8 @@ class Kit {
   /** Lamp faces: bone by day, self-lit at night. */
   lamp = new Batch();
   glow = new Batch();
+  /** Planted flowers as modelled sprays. Null on phones, which keep the coloured blocks. */
+  readonly cover: Cover | null;
   readonly col: Colliders;
   readonly signs: SignAtlas;
   readonly density: number;
@@ -138,6 +140,7 @@ class Kit {
     this.col = game.col;
     this.signs = mats.tex.signs;
     this.density = game.quality.density;
+    this.cover = game.quality.name === 'low' ? null : new Cover(96);
   }
 
   place(name: string): void {
@@ -229,6 +232,7 @@ class Kit {
     add(this.pst, m.posters, false);
     add(this.lamp, lampMat, false);
     add(this.glow, m.glow, false, 2);
+    this.cover?.build(parent);
   }
 }
 
@@ -359,12 +363,14 @@ function buildPark(K: Kit): void {
       const z = PROM_Z + s * (PROM_HW + 1.5);
       if (!busy(x + 4.5)) {
         f.box(x + 4.5, Y, z, 9, 0.16, 1.5, 0x5b4130, 0, 5);
-        f.box(x + 4.5, Y + 0.16, z, 8.7, 0.2, 1.2, SAGE, 0, 5, 0.9);
+        f.box(x + 4.5, Y + 0.16, z, 8.7, K.cover ? 0.06 : 0.2, 1.2, K.cover ? 0x3b2c20 : SAGE, 0, 5, 0.9);
         const ca = flowers[(n + (s > 0 ? 1 : 0)) % 4], cb = flowers[(n + 2 + (s > 0 ? 1 : 0)) % 4];
         const step = K.density < 0.7 ? 0.9 : 0.55;
         for (let u = 0.35; u < 8.7; u += step) for (const v of [-0.3, 0.3]) {
           const band = Math.floor(u / 2.2) % 2 === 0;
-          f.box(x + u + 0.15 + rng.range(-0.08, 0.08), Y + 0.34, z + v + rng.range(-0.08, 0.08), 0.3, 0.14 + rng.range(0, 0.1), 0.3, band ? ca : cb, rng.range(0, 1.5), 5);
+          const fx = x + u + 0.15 + rng.range(-0.08, 0.08), fz = z + v + rng.range(-0.08, 0.08), fh = rng.range(0, 0.1), fa = rng.range(0, 1.5);
+          if (K.cover) K.cover.tuft(fx, Y + 0.18, fz, band === (n % 2 === 0) ? CELL.bedwarm : CELL.bedcool, 0.74, 0.36 + fh * 1.4, fa * 2, 1, 3);
+          else f.box(fx, Y + 0.34, fz, 0.3, 0.14 + fh, 0.3, band ? ca : cb, fa, 5);
         }
       }
       // A bench in the gap after each bed, facing the path.

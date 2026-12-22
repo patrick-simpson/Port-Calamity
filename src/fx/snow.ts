@@ -6,13 +6,15 @@
 //    them and blows them sideways.
 //  * Falling leaves in autumn: the same trick with fewer, bigger, tumbling cards in maple colours, shown where the
 //    tree field has deciduous trees close to the camera.
-//  * Snowbanks: ploughed ridges along the kerbs of every open street, one instanced mesh filled from a grid with the
-//    banks near the camera (refilled only when the camera has moved or a bank has gone, registered with game.flip).
+//  * Snowbanks: ploughed ridges along the kerbs of every open street, sculpted in Blender (models/snowbank.glb: two for
+//    close up, a plain one beyond), three instanced meshes filled from a grid with the banks near the camera (refilled only when the camera has moved or a bank has gone, registered with game.flip).
 //    They grow with the snow cover. A car that drives into one bursts it into powder (Fx.powder) and loses a little
 //    speed; the test is a lookup in a 24 m grid for the cars near the camera, so far away it costs nothing.
 
 import * as THREE from 'three';
 import type { Game } from '../core/game';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { assets } from '../core/assets';
 import { flip, sendRange } from '../core/flip';
 import { groundAt } from '../world/plan';
 import { treeSeason } from '../world/floraAssets';
@@ -106,29 +108,50 @@ function fallMesh(n: number, box: THREE.Vector3, seedBase: number, leaf: boolean
   return m;
 }
 
-/** A ploughed ridge: a lumpy half-ellipse, 1 m long, 1 m wide, 1 m high before its instance scale. */
-function bankGeometry(): THREE.BufferGeometry {
-  const L = 10, R = 8, pos: number[] = [], idx: number[] = [];
-  for (let i = 0; i <= L; i++) {
-    const u = i / L, end = Math.sin(Math.PI / 2 * Math.min(1, Math.min(u, 1 - u) * 3 + 0.15));
-    for (let j = 0; j <= R; j++) {
-      const a = Math.PI * j / R, lump = 1 + 0.07 * Math.sin(i * 1.9 + j * 1.3) + 0.04 * Math.sin(i * 3.7 - j * 2.1);
-      pos.push(u - 0.5, Math.sin(a) * end * lump, Math.cos(a) * 0.5 * (0.7 + 0.3 * end) * lump);
-    }
+/**
+ * tools/blender/snowbank.py: two sculpted ridges for close up and a plain one for beyond, each from -0.5 to 0.5 along x, 1 high and
+ * 1 wide. Vertex colour: red the light that reaches it, green the road grit in it. Null if the file is missing; never throws.
+ */
+const BANK_FILE = 'models/snowbank.glb';
+async function loadBanks(): Promise<Map<string, THREE.BufferGeometry> | null> {
+  try {
+    const buf = await assets.bytes(BANK_FILE);
+    // "glTF". The dev server answers a missing file with the index page.
+    if (!buf || buf.byteLength < 20 || new DataView(buf).getUint32(0, true) !== 0x46546c67) return null;
+    const out = new Map<string, THREE.BufferGeometry>();
+    (await new GLTFLoader().parseAsync(buf, '')).scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) out.set(o.name, (o as THREE.Mesh).geometry); });
+    return out.has('bank0') && out.has('bank1') && out.has('bankfar') ? out : null;
+  } catch (e) {
+    console.warn('models/snowbank.glb did not load; no snowbanks', e);
+    return null;
   }
-  for (let i = 0; i < L; i++) for (let j = 0; j < R; j++) {
-    const a = i * (R + 1) + j, b = a + R + 1;
-    idx.push(a, a + 1, b, b, a + 1, b + 1);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
+}
+
+/** The ridges' snow: packed and grey where the baked light says it is shaded or the grit lies, grained so it is never a smooth lump. */
+function bankMaterial(low: boolean): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.8, 0.83, 0.89), roughness: 0.8, metalness: 0, vertexColors: true });
+  mat.userData.noSnow = true;
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        ${low ? '' : `float bkHash( vec2 p ) { vec3 p3 = fract( vec3( p.xyx ) * 0.1031 ); p3 += dot( p3, p3.yzx + 33.33 ); return fract( ( p3.x + p3.y ) * p3.z ); }
+        float bkNoise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+          return mix( mix( bkHash( i ), bkHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( bkHash( i + vec2( 0.0, 1.0 ) ), bkHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }`}`)
+      .replace('#include <color_fragment>', `
+        float bkGrit = vColor.g;
+        ${low ? '' : `vec3 bkP = ( - vViewPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );
+        float bkK = 1.0 - smoothstep( 12.0, 45.0, length( vViewPosition ) ), bkN = mix( 0.5, bkNoise( bkP.xz * 9.0 + bkP.y * 7.0 ), bkK );
+        bkGrit = clamp( bkGrit * ( 0.55 + 0.9 * bkN ), 0.0, 1.0 );`}
+        diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.42, 0.40, 0.38 ), bkGrit * 0.8 ) * mix( vec3( 0.42, 0.47, 0.56 ), vec3( 1.0 ), vColor.r );`);
+  };
+  mat.customProgramCacheKey = () => (low ? 'snowbank-low' : 'snowbank');
+  return mat;
 }
 
 const CELL = 24;
 const BANK_W = 1.1;
+/** Inside this a ridge is one of the two sculpted ones. */
+const BANK_NEAR = 34;
 
 export class Snowfall {
   readonly flakes: THREE.Mesh;
@@ -143,7 +166,11 @@ export class Snowfall {
   private banks: Float32Array | null = null;
   private alive: Uint8Array | null = null;
   private grid = new Map<number, number[]>();
+  /** The plain ridge beyond BANK_NEAR (and everywhere on low); the two sculpted ones are in bankNear. Empty until the file is in. */
   private readonly bankMesh: THREE.InstancedMesh;
+  private readonly bankNear: THREE.InstancedMesh[] = [];
+  private banksAsked = false;
+  private banksIn = false;
   private readonly cap: number;
   private readonly reach: number;
   private lastX = 1e9; lastZ = 1e9; private lastCover = -1;
@@ -178,19 +205,31 @@ export class Snowfall {
 
     this.cap = low ? 260 : 900;
     this.reach = low ? 70 : 100;
-    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.8, 0.83, 0.89), roughness: 0.8, metalness: 0 });
-    mat.userData.noSnow = true;
-    this.bankMat = mat;
-    this.bankMesh = new THREE.InstancedMesh(bankGeometry(), mat, this.cap);
-    this.bankMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    flip.mesh(this.bankMesh);
-    this.bankMesh.count = 0;
-    this.bankMesh.visible = false;
-    this.bankMesh.frustumCulled = false;
-    this.bankMesh.receiveShadow = true;
-    this.bankMesh.castShadow = false;
-    this.bankMesh.name = 'snowbanks';
-    game.scene.add(this.bankMesh);
+    const mat = (this.bankMat = bankMaterial(low));
+    const make = (cap: number, name: string): THREE.InstancedMesh => {
+      const m = new THREE.InstancedMesh(new THREE.BufferGeometry(), mat, cap);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      flip.mesh(m);
+      m.count = 0; m.visible = false; m.frustumCulled = false;
+      m.receiveShadow = true; m.castShadow = false;
+      m.name = name;
+      game.scene.add(m);
+      return m;
+    };
+    this.bankMesh = make(this.cap, 'snowbanks');
+    if (!low) this.bankNear.push(make(64, 'snowbanks-near0'), make(64, 'snowbanks-near1'));
+  }
+
+  /** Asked for the first time there are banks to show, so a summer's day never fetches it. */
+  private askBanks(): void {
+    if (this.banksAsked) return;
+    this.banksAsked = true;
+    void loadBanks().then((g) => {
+      if (!g) return;
+      this.bankMesh.geometry = g.get('bankfar')!;
+      this.bankNear.forEach((m, i) => { m.geometry = g.get('bank' + i)!; });
+      this.banksIn = true; this.dirty = true;
+    });
   }
 
   /**
@@ -248,11 +287,12 @@ export class Snowfall {
     }
     const show = this.banksOn && (cover > 0.12 || mud);
     if (!show) {
-      if (this.bankMesh.visible) { this.bankMesh.visible = false; this.bankMesh.count = 0; }
+      for (const m of [this.bankMesh, ...this.bankNear]) if (m.visible) { m.visible = false; m.count = 0; this.dirty = true; }
       // Thawed: the ploughs will make new ones next time.
       if (cover < 0.03 && this.alive && this.bursts) { this.alive.fill(1); this.bursts = 0; }
       return;
     }
+    this.askBanks();
     if (!this.banks) this.build();
     const cam = g.camera.position;
     const cars = g.vehicles.list;
@@ -367,12 +407,12 @@ export class Snowfall {
 
   private fill(x: number, z: number, cover: number): void {
     this.lastX = x; this.lastZ = z; this.lastCover = cover; this.dirty = false;
-    const b = this.banks!, al = this.alive!, R = this.reach, R2 = R * R, m = this.bankMesh;
-    const arr = m.instanceMatrix.array as Float32Array;
+    const b = this.banks!, al = this.alive!, R = this.reach, R2 = R * R, N2 = this.bankNear.length ? BANK_NEAR * BANK_NEAR : 0;
+    if (!this.banksIn) return;
+    const all = [this.bankMesh, ...this.bankNear], count = [0, 0, 0];
     const h = cover > 0.12 ? 0.18 + 0.55 * Math.min(1, (cover - 0.12) / 0.6) : this.bankTone === 1 ? 0.3 : 0.2;
-    let n = 0;
     const c0x = Math.floor((x - R) / CELL), c1x = Math.floor((x + R) / CELL), c0z = Math.floor((z - R) / CELL), c1z = Math.floor((z + R) / CELL);
-    for (let gx = c0x; gx <= c1x && n < this.cap; gx++) for (let gz = c0z; gz <= c1z && n < this.cap; gz++) {
+    for (let gx = c0x; gx <= c1x; gx++) for (let gz = c0z; gz <= c1z; gz++) {
       const l = this.grid.get(this.key(gx, gz));
       if (!l) continue;
       for (const i of l) {
@@ -380,14 +420,19 @@ export class Snowfall {
         const o = i * 6, dx = b[o] - x, dz = b[o + 1] - z;
         if (dx * dx + dz * dz > R2) continue;
         const jit = 0.8 + 0.4 * ((i * 0.618) % 1);
-        this.q.setFromAxisAngle(this.up, b[o + 5]);
-        this.m4.compose(this.v.set(b[o], b[o + 4] - 0.05, b[o + 1]), this.q, this.sc.set(b[o + 3], h * jit, BANK_W));
-        this.m4.toArray(arr, n * 16);
-        if (++n >= this.cap) break;
+        let k = dx * dx + dz * dz < N2 ? 1 + (i % 2) : 0;
+        if (k && count[k] >= 64) k = 0;
+        if (count[k] >= all[k].instanceMatrix.count) continue;
+        // Turned end for end every other time, and long enough to run into the next one: a windrow, not a row of loaves.
+        this.q.setFromAxisAngle(this.up, b[o + 5] + (i % 3 ? 0 : Math.PI));
+        this.m4.compose(this.v.set(b[o], b[o + 4] - 0.05, b[o + 1]), this.q, this.sc.set(b[o + 3] + 0.95, h * jit, BANK_W));
+        this.m4.toArray(all[k].instanceMatrix.array as Float32Array, count[k]++ * 16);
       }
     }
-    m.count = n;
-    m.visible = n > 0;
-    if (n) sendRange(m.instanceMatrix, n * 16);
+    all.forEach((m, k) => {
+      m.count = count[k];
+      m.visible = count[k] > 0;
+      if (count[k]) sendRange(m.instanceMatrix, count[k] * 16);
+    });
   }
 }

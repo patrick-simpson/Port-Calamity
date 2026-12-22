@@ -52,7 +52,7 @@ export async function boot(o = {}) {
       // the optimizer means parallel servers never fight over a shared cache.
       optimizeDeps: { noDiscovery: true, include: [] },
       cacheDir: path.join(os.tmpdir(), 'pc-vite-' + process.pid),
-      server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null },
+      server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null, fs: { strict: false } },
     });
     await server.listen();
   }

@@ -347,7 +347,83 @@ def lamp():
     return m
 
 
-PROPS = [('hydrant', hydrant, 0.5), ('bin', bin_, 0.5), ('mailbox', mailbox, 0.5), ('bench', bench, 0.5), ('post', post, 0.3), ('news', news, 0.5), ('lamp', lamp, 0.35)]
+def visor(r, L, a0, a1, seg=9, t=0.004, cut=0.45):
+    """The hood over a signal lens: a tunnel along +z, open underneath, its mouth cut back toward the bottom. Two walls, so it is solid from inside too."""
+    V = []; F = []
+    for rr in (r, r - t):
+        for i in range(seg + 1):
+            a = a0 + (a1 - a0) * i / seg; top = max(0.0, sin(a))
+            for z in (0.0, L * (1 - cut * (1 - top))): V.append((rr * cos(a), rr * sin(a), z))
+    n = 2 * (seg + 1)
+    for i in range(seg):
+        a, b, c, d = 2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2
+        F.append((a, d, c, b)); F.append((n + a, n + b, n + c, n + d)); F.append((b, c, n + c, n + b))
+    for i in (0, seg):
+        q = (2 * i, 2 * i + 1, n + 2 * i + 1, n + 2 * i); F.append(q if i == 0 else q[::-1])
+    return V, F
+
+
+def box(w, h, d):
+    """A plain box, for what is too small to need its edges rounded."""
+    V = [(x * w / 2, y * h / 2, z * d / 2) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+    return V, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+
+
+def signal_head(m, x, y0, z):
+    """Three sections bolted into a stack 1.25 m tall, lenses on the plane z + 0.15 where ground.ts puts its lamps."""
+    body = fin(0xd9930f, 0.45, 0.15); door = fin(0xe0a01c, 0.42, 0.15); dark = fin(0x15181d, 0.7, 0.1); back = fin(0x111317, 0.62, 0.15)
+    # The black plate behind, that keeps the sky from washing the lamps out.
+    m.add(plate(0.8, 1.56, 0.012, 0.07), back, x=x, y=y0 + 0.625, z=z + 0.03)
+    for k in range(3):
+        cy = y0 + 1.0 - k * 0.375
+        m.add(rbox(0.44, 0.366, 0.25, 0.035, 1), body, x=x, y=cy, z=z - 0.005)
+        m.add(box(0.41, 0.34, 0.03), door, x=x, y=cy, z=z + 0.128)
+        # The gasket round the lens, the hood, and the door's two latches and hinge.
+        m.add(lathe([(0.15, 0.0), (0.176, 0.0), (0.176, 0.012), (0.15, 0.012)], 12), dark, x=x, y=cy, z=z + 0.142, rx=pi / 2)
+        m.add(visor(0.174, 0.25, -0.62, pi + 0.62), dark, x=x, y=cy, z=z + 0.148)
+        for sy in (-0.11, 0.11):
+            m.add(box(0.022, 0.05, 0.03), BOLT, x=x - 0.212, y=cy + sy, z=z + 0.128)
+            m.add(box(0.03, 0.022, 0.03), BOLT, x=x + 0.214, y=cy + sy, z=z + 0.122)
+        # A rib across the back of each section, and its cable gland.
+        m.add(box(0.3, 0.022, 0.02), body, x=x, y=cy + 0.07, z=z - 0.135)
+        m.add(box(0.3, 0.022, 0.02), body, x=x, y=cy - 0.07, z=z - 0.135)
+    for y in (y0 - 0.012, y0 + 1.262): m.add(cyl(0.055, 0.03, 10, 0.006), dark, x=x, y=y - 0.015, z=z)
+
+
+def signal(arm):
+    """A mast arm reaching `arm` m toward -x at 5.95 m, a head hung from its tip and one on the pole; the same outside as ground.ts's signalGeo."""
+    m = Model(); galv = fin(STEEL, 0.5, 0.72); pale = fin(0xa9afb3, 0.45, 0.8); dark = fin(0x1a1d22, 0.6, 0.3)
+    m.add(rbox(0.5, 0.035, 0.5, 0.01, 1), galv, y=0.03)
+    ring_of(m, cyl(0.024, 0.07, 6, 0.006), BOLT, 4, 0.27, 0.04, pi / 4)
+    m.add(lathe([(0.17, 0.047), (0.165, 0.07), (0.142, 0.1), (0.092, 6.2), (0.098, 6.21), (0.098, 6.24), (0.05, 6.28), (0, 6.29)], 12), galv)
+    # The hand-hole and its cover, the push-button box, the band clamps.
+    m.add(rbox(0.12, 0.26, 0.03, 0.01, 1), galv, y=0.55, z=-0.13)
+    m.add(rbox(0.13, 0.32, 0.08, 0.012, 1), fin(0xe0a01c, 0.42, 0.15), y=1.12, z=0.15)
+    m.add(cyl(0.034, 0.018, 12, 0.005), pale, y=1.06, z=0.19, rx=pi / 2)
+    m.add(plate(0.1, 0.12, 0.004, 0.01), fin(BONE, 0.5, 0), y=1.2, z=0.192)
+    # The arm: a flange plate on the pole, bolts, a tapered tube that rises a little and an end cap.
+    m.add(rbox(0.05, 0.3, 0.26, 0.008, 1), galv, x=-0.13, y=5.9)
+    for sy in (-0.11, 0.11):
+        for sz in (-0.09, 0.09): m.add(cyl(0.017, 0.03, 6, 0.004), BOLT, x=-0.155, y=5.9 + sy, z=sz, rz=pi / 2)
+    m.add(tube([(-0.12, 5.9, 0), (-arm * 0.35, 5.95, 0), (-arm * 0.7, 5.965, 0), (-arm - 0.12, 5.95, 0)], 0.085, 12, 4, 0.05), galv)
+    m.add(tube([(-0.1, 5.2, 0), (-0.42, 5.62, 0), (-0.78, 5.87, 0)], 0.026, 8, 4), galv)
+    # The hanging head: a clamp round the arm, a short drop pipe and the cable that feeds it.
+    m.add(rbox(0.12, 0.14, 0.15, 0.02, 1), pale, x=-arm, y=5.95)
+    m.add(tube([(-arm, 5.9, -0.09), (-arm, 5.5, -0.17), (-arm, 5.05, -0.17)], 0.018, 8, 4), pale)
+    for y in (5.02, 5.85): m.add(box(0.07, 0.05, 0.12), pale, x=-arm, y=y, z=-0.14)
+    m.add(tube([(-arm + 0.55, 5.9, 0), (-arm + 0.3, 5.72, -0.07), (-arm + 0.06, 5.8, -0.14), (-arm + 0.03, 5.6, -0.15)], 0.011, 6, 4), dark)
+    signal_head(m, -arm, 4.8, 0.0)
+    # The one on the pole, held off it by an arm above and below.
+    for y in (2.76, 3.89):
+        m.add(box(0.06, 0.05, 0.2), pale, y=y, z=0.14)
+        m.add(lathe([(0.12, -0.03), (0.138, -0.026), (0.138, 0.026), (0.12, 0.03)], 12), pale, y=y)
+    signal_head(m, 0.0, 2.7, 0.24)
+    return m
+
+
+PROPS = [('hydrant', hydrant, 0.5), ('bin', bin_, 0.5), ('mailbox', mailbox, 0.5), ('bench', bench, 0.5), ('post', post, 0.3), ('news', news, 0.5), ('lamp', lamp, 0.35),
+         # One arm length: propAssets.ts draws the avenues' longer arm out of the same model.
+         ('signal', lambda: signal(5.0), 0.3)]
 
 
 # ── Normals, occlusion, wear ──────────────────────────────────────────────────
