@@ -38,7 +38,9 @@ async function open(l) {
   if (t && land === l) return;
   if (t) { errs.push(...t.errors); await t.close(); }
   land = l;
-  t = await boot({ width: +(opt.w ?? 1920) * SS, height: +(opt.h ?? 1080) * SS, query: (opt.query ?? 'q=high') + (l ? '&bridge=8&stage=4' : '') + '&save=0' });
+  t = await boot({ width: +(opt.w ?? 1920) * SS, height: +(opt.h ?? 1080) * SS, query: (opt.query ?? 'q=high') + (l ? '&bridge=8&stage=4' : '') + '&save=0&net=0' });   // net=0: the town would bring its own weather back
+  // The town's storms and floods go by the real date: always the same one here, a dry one.
+  await t.game(() => { const now = Date.now, off = Date.UTC(2026, 11, 22, 1, 30) - now(); Date.now = () => now() + off; });
   // Pictures of the town, so no panels, notices or map over it (--hud keeps them).
   if (!opt.hud) await t.page.addStyleTag({ content: '#hud, #touch, #title, body > div { display: none !important; }' });
 }
