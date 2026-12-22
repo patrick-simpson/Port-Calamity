@@ -125,10 +125,10 @@ const NO_FADE = new THREE.Vector4(-2, -1, 1e8, 2e8);
  * impostor's: the card is built in the vertex shader from the instance's cell and size. `twig`: the bare
  * sprays of winter (with `far`, a whole bare tree), blended.
  */
-function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = false, twig = false, small = false): FloraMat {
-  // Grass, flowers, shrubs and hedges are matt, so they are lit the cheap way: no shine, no reflections. So are twigs, which lie over
-  // one another by the dozen; dark as they are, they do without snow and shadow too.
-  const matt = twig || cover || small;
+function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = false, twig = false): FloraMat {
+  // Leaves, bark and grass are matt, so they are lit the cheap way: no shine, no reflections. Twigs lie over one another by the dozen;
+  // dark as they are, they do without snow and shadow too. (The far cards keep the full model of light: FAR_GAIN is measured with it.)
+  const matt = twig || !far;
   const m: FloraMat = matt ? new THREE.MeshLambertMaterial({ map: far ? TEX.far : TEX.map, vertexColors: !far, side: THREE.DoubleSide, alphaTest: twig ? 0 : 0.36, fog: true }) : new THREE.MeshStandardMaterial({
     map: far ? TEX.far : TEX.map, vertexColors: !far, side: THREE.DoubleSide, alphaTest: far ? 0.4 : 0.36, roughness: 0.75, metalness: 0,
     envMapIntensity: 0.2, fog: true,
@@ -259,9 +259,7 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
         }`}
         ${twig && !far ? 'if ( isLeaf > 0.5 ) { diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.165, 0.14 ), 0.5 ); isLeaf = 0.0; }' : ''}`)
       .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-        ${cover ? 'if ( uSeason.y > 0.5 ) diffuseColor.rgb = vec3( 0.62, 0.47, 0.27 ) * ( 0.25 + 1.5 * dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );' : ''}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix( 0.94, 0.7, isLeaf );
+        ${cover ? 'if ( uSeason.y > 0.5 ) diffuseColor.rgb = vec3( 0.62, 0.47, 0.27 ) * ( 0.25 + 1.5 * dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );' : ''}
         if ( vDec > 0.5 && isLeaf > 0.5 ) {
           // Autumn: each tree its own red, orange or yellow, kept at the leaf texture's light and shade.
           if ( uSeason.x > 0.0 ) {
@@ -273,6 +271,8 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
             diffuseColor.rgb = mix( diffuseColor.rgb, fall * clamp( lum * 3.0, 0.25, 1.2 ), uSeason.x );
           }
         }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix( 0.94, 0.7, isLeaf );`)
       // Leaves are matte from across a park: with the sun low behind it a whole crown's top went pale with its glint.
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         { float glint = ${far || cover || twig ? '0.12' : 'mix( 1.0, 0.45, isLeaf )'}; material.specularColor *= glint; material.specularF90 *= glint; }`)
@@ -301,7 +301,7 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
         diffuseColor.rgb *= uFarGain;`);
     }
   };
-  m.customProgramCacheKey = () => (far ? 'flora-far' : cover ? 'flora-cover' : dec ? 'flora-dec' : 'flora') + (twig ? '-bare' : small ? '-small' : '');
+  m.customProgramCacheKey = () => (far ? 'flora-far' : cover ? 'flora-cover' : dec ? 'flora-dec' : 'flora') + (twig ? '-bare' : '');
   made.push({ m, far, twig, matt });
   return m;
 }
@@ -314,8 +314,8 @@ function twigShadow(): THREE.MeshDepthMaterial {
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
       vec2 floraUv = vMapUv.y > ${BARK_V.toFixed(4)} ? ( ${TWIG} + fract( vMapUv * vec2( 8.0, 6.0 ) ) ) / vec2( 8.0, 6.0 ) : vMapUv;
-      diffuseColor *= textureGrad( map, floraUv, dFdx( vMapUv ), dFdy( vMapUv ) );
-      if ( diffuseColor.a < 0.25 ) discard;`);   // (here, as three copies the drawn material's own alphaTest over this one's: 0)
+      // One plain read, at the size of the shadow map's own texels: sharper cannot show, and the twigs' shadows cost more than the twigs.
+      if ( textureLod( map, floraUv, 3.0 ).a < 0.22 ) discard;`);   // (here, as three copies the drawn material's own alphaTest over this one's: 0)
   };
   m.customProgramCacheKey = () => 'flora-bare-shadow';
   return (bareShadow = m);
@@ -476,7 +476,7 @@ function comps(t: Raw): Uint8Array {
 }
 
 /** One kind at one level of detail, whole: its wood, and its template set at every tip. flora.py's expand() is the same sum. */
-function assemble(file: FloraFile, kind: string, lod: 0 | 1, dec: boolean): { full: THREE.BufferGeometry; wood: number; twigs: THREE.BufferGeometry | null; /** The first so many of twigs' indices: one card a spray, enough for the shadow. */ thrown: number } | null {
+function assemble(file: FloraFile, kind: string, lod: 0 | 1, dec: boolean): { full: THREE.BufferGeometry; wood: number; twigs: THREE.BufferGeometry | null; /** The first so many of twigs' indices: one card of every other spray, enough for the shadow. */ thrown: number } | null {
   const wood = file.wood.get(`${kind}_w${lod}`), tips = file.tips.get(kind), info = file.kinds[kind];
   if (!wood || !info) return null;
   const step = lod ? info.ms : 1, scale = lod ? info.mk : 1, nt = tips ? tips.length / 10 : 0;
@@ -544,7 +544,7 @@ function assemble(file: FloraFile, kind: string, lod: 0 | 1, dec: boolean): { fu
       if (dec && i < (info.wt ?? nt)) {
         // Bare: the twig and two crossing cards. With all of a leafy spray's cards a crown is a thicket (flora.py, winter()).
         const part = comps(t), other = (lod ? 1 : 2) + ((i / step) % 2);
-        for (let k = 0; k < t.idx.length; k++) if (part[k] <= 1 - lod) bare.push(t.idx[k] + v0); else if (part[k] === other) bare2.push(t.idx[k] + v0);
+        for (let k = 0; k < t.idx.length; k++) if (part[k] <= 1 - lod && (i / step) % 2 < 1) bare.push(t.idx[k] + v0); else if (part[k] <= 1 - lod || part[k] === other) bare2.push(t.idx[k] + v0);
       }
       v0 += t.n; i0 += t.idx.length;
     }
@@ -651,7 +651,7 @@ export class TreeField {
     const mat = (key: string, f: [number, number, number, number], dec: boolean, twig = false): FloraMat => {
       const id = key + (dec ? 'd' : '') + (twig ? 'b' : '');
       let m = mats.get(id);
-      if (!m) mats.set(id, (m = makeMaterial(new THREE.Vector4(f[0], f[1], f[2], f[3]), false, dec, false, twig, key.includes('s'))));
+      if (!m) mats.set(id, (m = makeMaterial(new THREE.Vector4(f[0], f[1], f[2], f[3]), false, dec, false, twig)));
       return m;
     };
     let farCount = 0, decCount = 0;
