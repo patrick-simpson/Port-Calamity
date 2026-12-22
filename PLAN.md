@@ -122,7 +122,7 @@ Blender preview's dark patch on a tee's shoulder (V5) is still there in the shee
 
 ### Smooth: no hitches, even motion: Dec 21, ET
 
-Files: `src/core/slices.ts`, `src/core/smooth.ts`, `src/ui/dissolve.ts` (new), `src/core/warmup.ts`, `src/core/assets.ts`,
+Files: `src/core/slices.ts`, `src/ui/dissolve.ts` (new), `src/core/warmup.ts`, `src/core/assets.ts`,
 `src/ent/vehicleAssets.ts`, `src/world/pardonsStock.ts`, `src/core/governor.ts`, `src/core/game.ts`, `src/ui/menu.*`. Checks: `tools/smooth/`.
 - What froze the picture in the first minute was mostly work between frames: car files being unpacked (40-900 ms each) and
   Pardon's shelves being stocked (650-1,800 ms in one go). These are now generators run 3 ms a frame once play has started
@@ -132,6 +132,9 @@ Files: `src/core/slices.ts`, `src/core/smooth.ts`, `src/ui/dissolve.ts` (new), `
 - The governor moves in twentieths, sooner (1 to 1.5 s) and with only the inner picture resized, so no step shows.
 - Changes of view (a door, a respawn, a jump) melt over 240 ms; the menu fades both ways and can be interrupted.
 - Motion at 60, 90, 120 and 144 a second is even already: the step is the frame's own length. Nothing to interpolate.
+- Tried and taken out: skipping unmoved objects' matrices, sorting plain and instanced meshes apart, a shadow material
+  for each kind of mesh. Each took work off the profile and none made a frame shorter (`framecost.mjs`: both builds open
+  at once, taking turns).
 - Measuring trap: `vite build --outDir x` leaves out the compressed models (the overlay always goes to `dist`). Build, then copy.
 
 Owed (honest): the everyday frame is no cheaper (same time before and after, within the noise), so a computer that is

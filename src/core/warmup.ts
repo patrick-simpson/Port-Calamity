@@ -16,7 +16,6 @@
 
 import * as THREE from 'three';
 import type { Game } from './game';
-import { shadowKind } from './smooth';
 
 const EVERY_MS = 1000;
 /** How many frames a drawOnce() stand-in stays in the scene. */
@@ -124,8 +123,12 @@ function single(m: THREE.Material): void {
   if (twoPass(m) && !m.depthWrite && (m as THREE.MeshBasicMaterial).isMeshBasicMaterial) m.forceSinglePass = true;
 }
 
-/** An object the gate below has let through, and with which material. */
-interface Passed extends THREE.Object3D { pcMat?: THREE.Material }
+/** By object id: the material (its id, plus one) the gate below last let it through with. Kept here and not on the objects, which three reads faster when they are all alike. */
+let passed = new Int32Array(16384);
+function letThrough(o: THREE.Object3D, m: THREE.Material): void {
+  if (o.id >= passed.length) { const a = new Int32Array(Math.max(passed.length * 2, o.id + 1)); a.set(passed); passed = a; }
+  passed[o.id] = m.id + 1;
+}
 interface Held { o: THREE.Object3D; m: THREE.Material; s: number; since: number; sent: boolean; tx: THREE.Texture[] }
 
 export class ShaderWarmup {
@@ -174,7 +177,7 @@ export class ShaderWarmup {
   private gate(): void {
     const r = this.game.renderer, draw = r.renderBufferDirect;
     r.renderBufferDirect = (cam, scene, geo, mat, o, group): void => {
-      if ((o as Passed).pcMat !== mat && !this.pass(o, mat)) return;
+      if (passed[o.id] !== mat.id + 1 && !this.pass(o, mat)) return;
       draw.call(r, cam, scene, geo, mat, o, group);
     };
   }
@@ -182,14 +185,13 @@ export class ShaderWarmup {
   private pass(o: THREE.Object3D, m: THREE.Material): boolean {
     // Shadows are drawn with materials of their own (a handful, met under the title card); full-screen passes are ShaderMaterials.
     if ((m as THREE.MeshDepthMaterial).isMeshDepthMaterial || (m as THREE.ShaderMaterial).isShaderMaterial) return true;
-    const p = o as Passed;
-    if (p.pcMat !== undefined) { p.pcMat = m; return true; }
+    if (passed[o.id]) { letThrough(o, m); return true; }
     const s = variant(o);
-    if (this.game.state !== 'play' || this.game.frozen) { p.pcMat = m; this.done(m, s); return true; }
-    if (this.made.get(m)?.includes(s)) { p.pcMat = m; return true; }
+    if (this.game.state !== 'play' || this.game.frozen) { letThrough(o, m); this.done(m, s); return true; }
+    if (this.made.get(m)?.includes(s)) { letThrough(o, m); return true; }
     for (const h of this.held) if (h.o === o && h.m === m) return false;
     this.kept++;
-    this.held.push({ o, m, s, since: performance.now(), sent: false, tx: this.pictures(m, true) });
+    this.held.push({ o, m, s, since: performance.now(), sent: false, tx: this.pictures(m) });
     return false;
   }
 
@@ -199,7 +201,7 @@ export class ShaderWarmup {
   }
 
   /** The material's pictures that are here but not yet on the graphics card, put on the list to go up one a frame. */
-  private pictures(m: THREE.Material, first: boolean): THREE.Texture[] {
+  private pictures(m: THREE.Material): THREE.Texture[] {
     const out: THREE.Texture[] = [];
     for (const v of Object.values(m)) {
       const t = v as THREE.Texture | null;
@@ -207,7 +209,8 @@ export class ShaderWarmup {
       if ((this.game.renderer.properties.get(t) as { __version?: number }).__version === t.version) continue;
       out.push(t);
       const i = upload.indexOf(t);
-      if (i < 0) { if (first) upload.unshift(t); else upload.push(t); } else if (first && i > 0) { upload.splice(i, 1); upload.unshift(t); }
+      if (i > 0) upload.splice(i, 1);
+      if (i !== 0) upload.unshift(t);
     }
     return out;
   }
@@ -222,7 +225,7 @@ export class ShaderWarmup {
       const late = now - h.since > HOLD_MS;
       if (late || (this.made.get(h.m)?.includes(h.s) && !h.tx.some((t) => upload.includes(t)))) {
         if (late) this.late++;
-        (h.o as Passed).pcMat = h.m;
+        letThrough(h.o, h.m);
         H.splice(i, 1);
       }
     }
@@ -277,14 +280,12 @@ export class ShaderWarmup {
       this.next = now + (this.scans++ < 60 ? EVERY_MS : 3 * EVERY_MS);
       todo.push(this.game.scene);
     }
-    const pictures = this.game.quality.name !== 'low' && !this.game.quality.lean;
     let n = this.game.state === 'play' && !this.game.frozen ? LOOK : 1e9;
     while (todo.length && n-- > 0) {
       const o = todo.pop() as THREE.Object3D, c = o.children;
       for (let i = c.length - 1; i >= 0; i--) todo.push(c[i]);
       const m = (o as THREE.Mesh).material;
       if (!m || !((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite)) continue;
-      shadowKind(o);
       // One material on a plain mesh and an instanced one, or on geometries with and without vertex alpha, needs a
       // program for each: the variants of each material are told apart by what of the object goes into the key.
       const s = variant(o);
@@ -292,7 +293,6 @@ export class ShaderWarmup {
       if (Array.isArray(m)) for (const x of m) { single(x); if (this.fresh(x, s)) fresh = true; } else { single(m); fresh = this.fresh(m, s); }
       if (!fresh) continue;
       this.list.push(o);
-      if (pictures) for (const x of Array.isArray(m) ? m : [m]) this.pictures(x, false);
     }
   }
 

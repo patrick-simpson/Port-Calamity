@@ -32,7 +32,6 @@ import { FireDept } from '../sim/fire';
 import { Post, carSsr } from './post';
 import { flip } from './flip';
 import { ShaderWarmup } from './warmup';
-import { smoothRenderer } from './smooth';
 import { sliceFromNow } from './slices';
 import { Dissolve } from '../ui/dissolve';
 import { Fx } from '../fx/particles';
@@ -162,7 +161,9 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias && !post, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setSize(innerWidth, innerHeight, false);
-    smoothRenderer(this.renderer);
+    // Asking whether a program compiled makes the page wait for the graphics process, several times a program. A shipped
+    // build's shaders are known to compile; the dev server and `?glcheck` still ask.
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV || new URLSearchParams(location.search).has('glcheck');
     // A frame is several render() calls now; count them all, not just the last pass.
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = q.shadows;
