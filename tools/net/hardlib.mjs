@@ -65,8 +65,9 @@ export function services({ main, lookup: lookupPort, backup, mainAddr }) {
   /** A headless visitor with the hooks every hard test uses. */
   // again: load the page a second time once listening, so that every frame it ever sends is counted (a plain `?net=`
   // page opens its socket while it boots, before anything here listens).
-  s.visitor = async (tag, query, size = [480, 270], again = false) => {
-    const t = await boot({ start: false, query: `q=low&${query}`, width: size[0], height: size[1] });
+  // how: more for boot() (tools/cars/oldnew.mjs: an older page, built elsewhere, { dist: true, root }).
+  s.visitor = async (tag, query, size = [480, 270], again = false, how = {}) => {
+    const t = await boot({ start: false, query: `q=low&${query}`, width: size[0], height: size[1], ...how });
     s.open.push(t);
     t.tag = tag;
     // Binary frames this page sends, by kind (and for frames 2 to 5 what they carry: '2.1' traffic, '3.10' crew...).
