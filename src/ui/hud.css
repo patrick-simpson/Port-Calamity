@@ -104,10 +104,23 @@
   font-variant-numeric: tabular-nums;
   opacity: 0;
 }
-.hud-delta.a { animation: hud-delta-a 1.8s linear both; }
-.hud-delta.b { animation: hud-delta-b 1.8s linear both; }
-@keyframes hud-delta-a { 0% { opacity: 0; transform: translateY(0.5em); } 8%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
-@keyframes hud-delta-b { 0% { opacity: 0; transform: translateY(0.5em); } 8%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+.hud-delta { transform-origin: 100% 60%; }
+.hud-delta.a { animation: hud-delta-a 2.1s both; }
+.hud-delta.b { animation: hud-delta-b 2.1s both; }
+@keyframes hud-delta-a {
+  0% { opacity: 0; transform: translateY(0.7em) scale(0.8); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); }
+  9% { opacity: 1; transform: translateY(-0.06em) scale(1.16); animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1); }
+  20% { opacity: 1; transform: none; }
+  70% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.45, 0, 0.7, 0.6); }
+  100% { opacity: 0; transform: translateY(-0.45em); }
+}
+@keyframes hud-delta-b {
+  0% { opacity: 0; transform: translateY(0.7em) scale(0.8); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); }
+  9% { opacity: 1; transform: translateY(-0.06em) scale(1.16); animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1); }
+  20% { opacity: 1; transform: none; }
+  70% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.45, 0, 0.7, 0.6); }
+  100% { opacity: 0; transform: translateY(-0.45em); }
+}
 
 .hud-amt {
   font-family: var(--f-mono);
@@ -121,10 +134,10 @@
   transform-origin: 100% 60%;
 }
 /* Two identical animations: swapping the class restarts the tick without forcing a reflow. */
-.hud-amt.a { animation: hud-tick-a 0.32s cubic-bezier(0.2, 0.8, 0.3, 1); }
-.hud-amt.b { animation: hud-tick-b 0.32s cubic-bezier(0.2, 0.8, 0.3, 1); }
-@keyframes hud-tick-a { 0% { transform: translateY(-0.16em) scale(1.05); } 100% { transform: none; } }
-@keyframes hud-tick-b { 0% { transform: translateY(-0.16em) scale(1.05); } 100% { transform: none; } }
+.hud-amt.a { animation: hud-tick-a 0.42s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.hud-amt.b { animation: hud-tick-b 0.42s cubic-bezier(0.2, 0.8, 0.3, 1); }
+@keyframes hud-tick-a { 0% { transform: none; } 22% { transform: translateY(-0.05em) scale(1.07); } 100% { transform: none; } }
+@keyframes hud-tick-b { 0% { transform: none; } 22% { transform: translateY(-0.05em) scale(1.07); } 100% { transform: none; } }
 
 .hud-meta {
   display: flex;
@@ -475,14 +488,14 @@
 @keyframes hud-stamp-a {
   0% { opacity: 0; transform: rotate(-9deg) scale(1.7); }
   3.5% { opacity: 1; transform: rotate(-5deg) scale(0.97); }
-  6%, 86% { opacity: 1; transform: rotate(-5deg) scale(1); }
-  100% { opacity: 0; transform: rotate(-5deg) scale(1); }
+  6%, 86% { opacity: 1; transform: rotate(-5deg) scale(1); animation-timing-function: cubic-bezier(0.45, 0, 0.7, 0.6); }
+  100% { opacity: 0; transform: rotate(-5deg) scale(0.96) translateY(-0.6em); }
 }
 @keyframes hud-stamp-b {
   0% { opacity: 0; transform: rotate(-9deg) scale(1.7); }
   3.5% { opacity: 1; transform: rotate(-5deg) scale(0.97); }
-  6%, 86% { opacity: 1; transform: rotate(-5deg) scale(1); }
-  100% { opacity: 0; transform: rotate(-5deg) scale(1); }
+  6%, 86% { opacity: 1; transform: rotate(-5deg) scale(1); animation-timing-function: cubic-bezier(0.45, 0, 0.7, 0.6); }
+  100% { opacity: 0; transform: rotate(-5deg) scale(0.96) translateY(-0.6em); }
 }
 .hud-stamp-t {
   color: var(--vermilion);
@@ -989,3 +1002,10 @@ body.acc-calm .hud-heat.a .hud-pips, body.acc-calm .hud-heat.b .hud-pips, body.a
 #hud.touch .hud-sub { bottom: 3.2em; font-size: 1.2em; max-width: calc(100% - 26em); }
 #hud.touch .hud-timer { top: 5.6em; }
 #hud.paused .hud-sub, #hud.paused .hud-timer { visibility: hidden; }
+
+/* Asked for less motion: money and stamps fade in place. */
+@media (prefers-reduced-motion: reduce) {
+  .hud-delta.a, .hud-delta.b { animation-name: hud-still; }
+  .hud-amt.a, .hud-amt.b { animation: none; }
+}
+@keyframes hud-still { 0%, 100% { opacity: 0; } 8%, 75% { opacity: 1; } }
