@@ -4,6 +4,8 @@
 // gliding along a street, with a map of how much each pixel flickers (its change from frame to frame that then
 // changes back), which is what shimmer and crawl are. A still cannot show either. The glide is 2 cm a frame, so what
 // really moves hardly changes a pixel and what is left is the crawl.
+//   --glide 0.004   a slower glide: at 2 cm a frame a twig or a grain of asphalt close by does cross whole pixels
+//   --ss 2          draw at twice the size and scale down: the flicker a perfect picture would have, the floor to judge by
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -28,6 +30,7 @@ const SEQ = [
   { n: 'seq-park', at: [140, -110, 1.57], hour: 10, a: [100, 2.6, -118, 200, 2, -112], d: [0.02, 0, 0] },
   { n: 'seq-heights', at: [0, -320, 1.57], hour: 16, a: [-60, 2.6, -320, 40, 1.6, -320], d: [0.02, 0, 0] },
 ];
+const SS = +(opt.ss ?? 1), GLIDE = +(opt.glide ?? 0.02) / 0.02;
 fs.mkdirSync(out, { recursive: true });
 let t = null, land = null;
 const errs = [];
@@ -35,7 +38,7 @@ async function open(l) {
   if (t && land === l) return;
   if (t) { errs.push(...t.errors); await t.close(); }
   land = l;
-  t = await boot({ width: +(opt.w ?? 1920), height: +(opt.h ?? 1080), query: (opt.query ?? 'q=high') + (l ? '&bridge=8&stage=4' : '') + '&save=0' });
+  t = await boot({ width: +(opt.w ?? 1920) * SS, height: +(opt.h ?? 1080) * SS, query: (opt.query ?? 'q=high') + (l ? '&bridge=8&stage=4' : '') + '&save=0' });
   // Pictures of the town, so no panels, notices or map over it (--hud keeps them).
   if (!opt.hud) await t.page.addStyleTag({ content: '#hud, #touch, #title, body > div { display: none !important; }' });
 }
@@ -53,9 +56,10 @@ for (const p of [...PLACES, ...SEQ].filter((p) => !only || only.some((o) => p.n.
   // Frames of a still town and a moving eye: anything that jumps there and back is shimmer.
   const F = +(opt.frames ?? 12), raw = [];
   for (let f = 0; f < F; f++) {
-    const v = p.a.map((c, i) => c + p.d[i % 3] * f);
+    const v = p.a.map((c, i) => c + p.d[i % 3] * GLIDE * f);
     await t.game((g, v) => { g.view(...v); g.step(1, 1e-6); }, v);
-    const png = await t.page.screenshot();
+    let png = await t.page.screenshot();
+    if (SS > 1) png = await sharp(png).resize(+(opt.w ?? 1920), +(opt.h ?? 1080), { kernel: 'lanczos2' }).png().toBuffer();
     if (f < 6) fs.writeFileSync(path.join(out, `${p.n}-${f}.png`), png);
     raw.push(await sharp(png).removeAlpha().greyscale().raw().toBuffer({ resolveWithObject: true }));
   }

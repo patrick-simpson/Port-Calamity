@@ -53,7 +53,7 @@ if ( uSnow.x > 0.003 ) {
   #ifdef SNOW_ROAD
     // Ploughed and driven on: the wheels keep two tracks a lane down to wet asphalt, grey slush lies between them and
     // along the middle, and the snow the plough missed stays white toward the kerbs.
-    float rut = 0.0, side = 0.35;
+    float rut = 0.0, side = 0.35, rough = 1.0;
     #ifdef USE_MAP
     if ( uSnowLane.x > 0.0 ) {
       float lx = abs( vMapUv.x - 0.5 ) * uSnowLane.x;
@@ -62,6 +62,8 @@ if ( uSnow.x > 0.003 ) {
       side = smoothstep( 1.9, 0.5, 0.5 * uSnowLane.x - lx );
     }
     #endif
+    // Town streets, junctions and lots have no lanes to go by: thin old snow in broad soft patches on wet asphalt.
+    if ( uSnowLane.x <= 0.0 ) { side = 0.12; rough = 0.45; }
     float grain = 0.0, sFar = length( vViewPosition );
     if ( uSnow.y > 0.5 && sFar < 60.0 ) {
       // Broken edges, for as far as they are wider than a pixel.
@@ -72,7 +74,7 @@ if ( uSnow.x > 0.003 ) {
         grain += 0.6 * ( mix( mix( snowHash( gi ), snowHash( gi + vec2( 1.0, 0.0 ) ), gf.x ), mix( snowHash( gi + vec2( 0.0, 1.0 ) ), snowHash( gi + vec2( 1.0, 1.0 ) ), gf.x ), gf.y ) - 0.5 ) * ( 1.0 - smoothstep( 8.0, 24.0, sFar ) );
       }
     }
-    float keep = c * 1.35 - 0.62 + 0.62 * side - 0.85 * rut + ( sn - 0.5 ) * 0.9 + grain * 0.5;
+    float keep = c * 1.35 - 0.62 + 0.62 * side - 0.85 * rut + ( sn - 0.5 ) * 0.9 + grain * 0.5 * rough;
     float s = smoothstep( 0.0, 0.18, keep ) * smoothstep( 0.55, 0.8, sN.y ) * smoothstep( 0.0, 0.18, c ) * above;
     vec3 sCol = mix( vec3( 0.36, 0.36, 0.37 ), vec3( 0.80, 0.83, 0.88 ), smoothstep( 0.12, 0.62, keep ) );
     // What shows between is wet.

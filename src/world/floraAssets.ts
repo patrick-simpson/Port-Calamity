@@ -106,6 +106,8 @@ const DEC_CELL = 1000;
 export const floraWind = { value: new THREE.Vector2(0, 0.4) };
 /** The atlas cell with a bare spray in it (flora.py `twig`): what a deciduous leaf card shows in winter. */
 const TWIG = 'vec2( 3.0, 5.0 )';
+/** The share of a crown's sprays that is not drawn once they are bare: sprays set out to close a crown with leaves make a thicket without them. */
+const BARE_THIN = 0.5;
 /** How far two levels of detail melt into each other, in metres: short, because the melting itself shows as a stipple. */
 const BAND_N = 3, BAND_M = 5;
 const NO_FADE = new THREE.Vector4(-2, -1, 1e8, 2e8);
@@ -144,6 +146,7 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
             // Inside a band a tree changes level one spray at a time, each at its own distance (aTip): never a stipple, and
             // no fragment has to ask. The wood of both levels stands through the whole band; they lie on one another.
             if ( fin * fout <= ${far ? '0.0' : 'aTip'} ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+            ${dec ? `if ( uSeason.y > 0.5 && aTip > 0.0 && aTip < ${BARE_THIN} ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );` : ''}
           }
         #else
           vTreeH = 0.5;
@@ -205,7 +208,7 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
     }
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying float vTreeH; varying float vDec; ${far ? 'varying vec3 vView2; flat varying float vCapOff;' : ''} uniform sampler2D uFarMask; uniform float uFarGain; uniform vec2 uSeason;
+        float twigFine = -1.0; varying float vTreeH; varying float vDec; ${far ? 'varying vec3 vView2; flat varying float vCapOff;' : ''} uniform sampler2D uFarMask; uniform float uFarGain; uniform vec2 uSeason;
         float ign( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }`)
       .replace('#include <map_fragment>', `
         ${far ? 'if ( vCapOff > 0.0 && ign( gl_FragCoord.xy ) < vCapOff ) discard;' : ''}
@@ -238,6 +241,8 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
           vec2 ddx = dFdx( tx ), ddy = dFdy( tx );
           float lod = max( 0.0, 0.5 * log2( max( dot( ddx, ddx ), dot( ddy, ddy ) ) ) );
           diffuseColor.a *= 1.0 + 0.25 * lod${far ? ' * ( 1.0 - bareK )' : ''};
+          ${dec ? `// Bare twigs a pixel wide: let them be part covered and nearer the colour behind them the finer they get, not cut to a hard sparkle.
+          if ( uSeason.y > 0.5 && isLeaf > 0.5 ) { twigFine = clamp( lod * 0.5, 0.0, 1.0 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.19, 0.155, 0.13 ), 0.35 + 0.5 * twigFine ); isLeaf = 0.0; }` : ''}
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix( 0.94, 0.7, isLeaf );
@@ -255,7 +260,7 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
         }`)
       // Leaves are matte from across a park: with the sun low behind it a whole crown's top went pale with its glint.
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-        { float glint = ${far || cover ? '0.12' : 'mix( 1.0, 0.45, isLeaf )'}; material.specularColor *= glint; material.specularF90 *= glint; }`)
+        { float glint = ${far || cover ? '0.12' : 'twigFine >= 0.0 ? 0.12 : mix( 1.0, 0.45, isLeaf )'}; material.specularColor *= glint; material.specularF90 *= glint; }`)
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/float faceDirection = [^;]+;/, 'float faceDirection = 1.0;'))
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(/vNormalMapUv/g, 'floraUv'))
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -269,7 +274,14 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
           }
         #endif`);
     // Snow lies along the tops of twigs and needles; it does not bury a crown (snowCover.ts reads this per pixel).
-    sh.fragmentShader = (cover ? '#define SNOW_SCALE 0.0\n' : '#define SNOW_SCALE ( 0.74 - 0.22 * step( 0.5, uSeason.y ) * step( 0.5, vDec ) )\n') + sh.fragmentShader;
+    sh.fragmentShader = (cover ? '#define SNOW_SCALE 0.0\n' : '#define SNOW_SCALE ( 0.74 - 0.40 * step( 0.5, uSeason.y ) * step( 0.5, vDec ) )\n') + sh.fragmentShader;
+    if (dec) {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `
+        if ( twigFine >= 0.0 ) { diffuseColor.a = smoothstep( 0.12, 0.8, diffuseColor.a ); if ( diffuseColor.a < 0.1 ) discard; }
+        else {
+        #include <alphatest_fragment>
+        }`);
+    }
     if (far) {
       // Bare crowns keep their part-covered pixels part covered (multisampling shows the sky through); a hard cut made them solid.
       sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `
@@ -299,6 +311,8 @@ function decShadow(): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: TEX.map, alphaTest: 0.36, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSeason = treeSeason.u;
+    sh.vertexShader = 'uniform vec2 uSeason; attribute float aTip;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      if ( uSeason.y > 0.5 && aTip > 0.0 && aTip < ${BARE_THIN} ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );`);
     sh.fragmentShader = 'uniform vec2 uSeason;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
       vec2 floraUv = uSeason.y > 0.5 && vMapUv.y > ${BARK_V.toFixed(4)} ? ( ${TWIG} + fract( vMapUv * vec2( 8.0, 6.0 ) ) ) / vec2( 8.0, 6.0 ) : vMapUv;
       diffuseColor *= textureGrad( map, floraUv, dFdx( vMapUv ), dFdy( vMapUv ) );`);
