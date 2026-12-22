@@ -8,6 +8,7 @@ const out = await t.game(async (g) => {
   const G = window.__game.game, f = G.todo.casino, p = G.player;
   const saved = () => JSON.parse(localStorage.getItem('portcalamity.save.v1')).player.money;
   const res = {};
+  await f.loadGames(); // the tables arrive on their own a moment after the game starts; until then there is nothing to bet on
   for (const ev of ['pagehide', 'hidden']) {
     const s = f.seats.find((q) => q.kind === 'wheel');
     g.teleport(s.x, s.z + 1, 0); g.step(30);

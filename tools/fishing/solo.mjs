@@ -97,7 +97,7 @@ const log = await t.page.evaluate(async () => {
   return { n: d.speciesCaught(), max: d.heaviest(), rel: d.stat('rel'), sold: d.stat('sold'), cash: d.stat('cash'), html: html.length, imgs: (html.match(/<img/g) || []).length, best: Object.fromEntries(Object.entries(s.save.data.best).filter(([k]) => k.startsWith('fish.'))) };
 });
 check(log.n === spots.length && log.imgs === 20, 'Fish Log lists 20 catches and has the ones landed', JSON.stringify({ species: log.n, max: log.max, rel: log.rel, sold: log.sold, cash: log.cash }));
-const board = await t.page.evaluate(async () => { const b = await import('/src/game/leaderboard.ts'); const c = b.CATEGORIES; const pg = b.board.current.pages().find((p) => p.title === 'Heaviest catch'); return { n: c.length, key: c[c.length - 1].key, mine: pg && pg.mine, row: pg && pg.rows.map((r) => `${r.name}=${r.v}`), fmt: pg && pg.mine !== null ? pg.fmt(pg.mine) : null }; });
+const board = await t.page.evaluate(async () => { const b = await import('/src/game/leaderboard.ts'); const c = b.CATEGORIES; const pg = b.board.current.pages().find((p) => p.title === 'Heaviest catch'); return { n: c.length, key: c.find((x) => x.title === 'Heaviest catch')?.key, mine: pg && pg.mine, row: pg && pg.rows.map((r) => `${r.name}=${r.v}`), fmt: pg && pg.mine !== null ? pg.fmt(pg.mine) : null }; });
 check(board.key === 'fish' && board.mine === log.max && log.max > 0, 'leaderboard row "Heaviest catch"', JSON.stringify(board));
 if (SHOTS) {
   await t.game((g) => { g.game.todo.menu.tab = 1; g.game.setPaused(true); }).catch(() => {});

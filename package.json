@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "test": "node tools/test.mjs quick",
+    "test:game": "node tools/test.mjs game",
+    "test:net": "node tools/test.mjs net",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173"
   },

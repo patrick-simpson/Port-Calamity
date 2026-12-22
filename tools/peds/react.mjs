@@ -100,7 +100,8 @@ const cool = await ev(() => window.__X.P.walkers.filter((w) => w.react > 0).leng
 check(cool >= 1, 'the flinching person is on a reaction cooldown', String(cool));
 
 // 4. Gossip
-await ev(() => { const p = window.__game.game.player; if (p.vehicle) p.exit(); });
+// (Stopped and taken away: left rolling, the car went on along the sidewalk to where the two are about to stand, and whatever it hit sent people running.)
+await ev(() => { const G = window.__game.game, v = G.player.vehicle; if (v) { v.vx = v.vz = 0; G.player.exit(true); G.vehicles.remove(v); } });
 await t.page.evaluate(([x, z]) => window.__game.teleport(x, z, Math.PI / 2), [LANE.x, LANE.z]);
 await t.game((g) => g.step(20));
 await ev(() => { for (const w of window.__X.P.walkers) { w.cheer = 0; w.react = 0; w.flee = 0; } const K = window.__X.K; K.cheerCool = 1e9; K.gossipCool = 0; });

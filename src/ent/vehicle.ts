@@ -643,7 +643,7 @@ function boxed(m: THREE.Material): void {
  * cube is, and fades back to the cube near the screen's edges and at the far end of a stride; a ray that leaves the
  * screen, turns toward the camera or rises into the sky keeps the cube, which has the sky. The Fresnel weighting is
  * three.js's own: strong at a glancing angle, a trace face-on. One call per pixel (texelFetch for the depth,
- * textureLod for the colour: no derivatives inside the loop). Cost, scratch/cars20/gpu.mjs (1080p, twelve parked
+ * textureLod for the colour: no derivatives inside the loop). Cost, tools/lead/gpu.mjs (1080p, twelve parked
  * cars): +0.31 ms GPU at high (nine strides were +0.5, twelve +0.6); `?ssr=0` is the before.
  */
 const SSR_FN = /* glsl */`
@@ -782,7 +782,7 @@ const REV_W = Math.round(+(REV_Q.get('revw') || 640)), REV_EVERY = Math.max(1, M
 /**
  * How far the picture reaches (m), and the cars it is drawn for: in view, within this distance of the camera. Its cost is
  * the town's draw calls (about 130, ~0.012 ms each on the Iris Xe whatever their size; a nearer far plane or a smaller
- * picture saved little), so it is redrawn every fourth simulated frame (REV_EVERY; +0.44 ms mean on scratch/cars25/gpu.mjs, every frame was +1.79): it keeps the camera it was drawn with, so an older
+ * picture saved little), so it is redrawn every fourth simulated frame (REV_EVERY; +0.44 ms mean on tools/lead/gpu.mjs, every frame was +1.79): it keeps the camera it was drawn with, so an older
  * picture is still true to the world, and only people walking in it are a few frames late.
  */
 const REV_FAR = +(REV_Q.get('revfar') || 45), REV_REACH = 22;

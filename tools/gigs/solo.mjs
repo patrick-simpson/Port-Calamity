@@ -22,6 +22,9 @@ const SETUP = async (g) => {
   const G = g.game;
   window.__gx = {
     G, groundAt,
+    // A knock on the front bumper. (Reported at the car's middle it would be a landing, a hard enough one to set the car
+    // alight, sim/fire.ts.)
+    knock(v, speed) { G.emit('impact', { vehicle: v, speed, other: null, x: v.x + Math.sin(v.h) * v.hl, z: v.z + Math.cos(v.h) * v.hl }); },
     mv(x, z, h, sp, keepY = false) { const v = G.player.vehicle; v.x = x; v.z = z; if (!keepY) v.y = groundAt(x, z) + 0.4; v.h = h; v.vx = Math.sin(h) * sp; v.vz = Math.cos(h) * sp; v.vy = 0; },
     gigs() { return G.todo.gigs; },
     // A counter that sells this cargo on the given land, nearest first.
@@ -29,6 +32,20 @@ const SETUP = async (g) => {
       const gg = this.gigs(), plan = G.plan.streets ?? G.plan, p = G.player;
       const list = gg.sources(cargo, false).filter((s) => plan.nearestNode(s.x, s.z).land === land).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
       return list[0] ? { name: list[0].name, x: list[0].x, z: list[0].z, n: list.length } : null;
+    },
+    // Somewhere to set off from: on a street, at least 45 m from the counter. (It was 60 m east of it, whatever was there: at
+    // Loose Screws Supply that is the far bank of the river, and follow() drove in and lost the car.)
+    street(x, z) {
+      const plan = G.plan.streets ?? G.plan;
+      let best = null, bd = 1e9;
+      for (const e of plan.edges) {
+        if (e.deck || e.closed) continue;
+        for (let s = 10; s < e.len - 10; s += 10) {
+          const q = plan.pointAt(e, s), d = Math.hypot(q.x - x, q.z - z);
+          if (d >= 45 && d < bd) { bd = d; best = { x: q.x, z: q.z }; }
+        }
+      }
+      return best;
     },
     // Follow the drawn route to the target at 11 m/s, a frame at a time. Returns the metres left.
     follow(secs, phase) {
@@ -81,7 +98,7 @@ async function order(t, label, cargo, land, kind, shots) {
   check(!!src, `${label}: a ${cargo} counter exists on this land`, src ? `${src.name} (${src.n} of that trade)` : '');
   if (!src) return;
   // Stand somewhere else, in the vehicle, and take an order from that counter the way the panel does.
-  await t.game((g, a) => { const X = window.__gx; X.G.player.teleport(a.x + 60, a.z, 0); g.step(20); g.drive(a.kind); g.step(20); X.mv(a.x + 60, a.z, 0, 0); g.step(20); }, { x: src.x, z: src.z, kind });
+  await t.game((g, a) => { const X = window.__gx; const at = X.street(a.x, a.z); X.G.player.teleport(at.x, at.z, 0); g.step(20); g.drive(a.kind); g.step(20); X.mv(at.x, at.z, 0, 0); g.step(20); }, { x: src.x, z: src.z, kind });
   const acc = await t.game((g, a) => {
     const X = window.__gx, gg = X.gigs(), s = gg.sources(a.cargo, false).find((q) => q.name === a.name);
     let gig = null; for (let i = 0; i < 16 && !gig; i++) gig = gg.make(a.cargo, s);
@@ -151,7 +168,7 @@ if (!ONLY || ONLY === 'effects') {
   i = await t.game((g) => window.__gx.take('flowers', 'sedan', 1));
   const fl = await t.game((g) => {
     const X = window.__gx, gg = X.gigs(), r = gg.run, v = X.G.player.vehicle, a = gg.pay(r).total;
-    for (let k = 0; k < 3; k++) { g.step(60); X.G.emit('impact', { vehicle: v, speed: 12, other: null, x: v.x, z: v.z }); g.step(2); }
+    for (let k = 0; k < 3; k++) { g.step(60); X.knock(v, 12); g.step(2); }
     return { before: a, after: gg.pay(r).total, cond: Math.round(r.cond) };
   });
   check(fl.cond < 60 && fl.after < fl.before, 'fragile: three bumps bruise the flowers and the pay falls', `condition ${fl.cond}%, $${fl.before} to $${fl.after}`);
@@ -188,7 +205,7 @@ if (!ONLY || ONLY === 'kid') {
   await t.game((g) => window.__gx.take('flowers', 'sedan', 1));
   const kd2 = await t.game((g) => {
     const X = window.__gx, gg = X.gigs(), vv = X.G.player.vehicle, r = gg.run;
-    for (let k = 0; k < 8; k++) { g.step(60); X.G.emit('impact', { vehicle: vv, speed: 14, other: null, x: vv.x, z: vv.z }); g.step(2); }
+    for (let k = 0; k < 8; k++) { g.step(60); X.knock(vv, 14); g.step(2); }
     return { cond: Math.round(r.cond), ratio: +gg.pay(r).k.toFixed(2) };
   });
   check(kd2.ratio >= 0.8 && kd2.cond > 0, 'kid mode: eight knocks and the flowers still pay 80% or more', JSON.stringify(kd2));

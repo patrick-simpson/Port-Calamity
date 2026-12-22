@@ -26,7 +26,7 @@
 // plus about 5 ms for the wait itself: it overstates what a player gets and cannot see a change that only lets
 // the CPU and the GPU work in parallel (src/core/flip.ts took the real loop from 51 to 65 frames a second
 // downtown and moved this path number by 1 ms). For the frame rate of the running game use
-// scratch/m6/rafprobe.mjs --vsync: the real loop, requestAnimationFrame, no forced wait, standing and moving,
+// tools/lead/rafprobe.mjs --vsync: the real loop, requestAnimationFrame, no forced wait, standing and moving,
 // with 'noFlip' as the same build with the two-copy buffers switched off.
 // One JSON line per result, then a table. Exits 1 on any console error.
 
@@ -238,7 +238,7 @@ async function runLoad() {
   // for what is round the player to arrive: src/core/assets.ts), `models` the last model file in.
   // The game reads its model files in a worker, whose requests are not in the page's own resource log, so this run
   // reads them on the page (`fetchworker=0`) to list every file. For what a visitor on a real line waits through, use
-  // scratch/m6/netload.mjs: the production build served gzipped as the live site does, on a slowed network.
+  // tools/lead/netload.mjs: the production build served gzipped as the live site does, on a slowed network.
   const t = await boot({ dist: !!opt.dist, start: false, wait: false, query: ['save=0', 'fetchworker=0', extra].filter(Boolean).join('&'), width: W, height: H });
   try {
     await t.page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.error), null, { timeout: 120000 });

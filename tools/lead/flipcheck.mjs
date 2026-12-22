@@ -17,7 +17,7 @@
 //     draws differ by 1 or 2 pixels with ?flip=0 and no upload between them, none of 15 without multisampling.
 // `--msaa` keeps the game's own antialiasing, to see those false alarms again.
 //
-//   node scratch/m6/flipcheck.mjs [--q high] [--shots scratch/m6/shots] [--only nightrain,heights] [--every 7] [--msaa] [--break]
+//   node tools/lead/flipcheck.mjs [--q high] [--shots scratch/m6/shots] [--only nightrain,heights] [--every 7] [--msaa] [--break]
 import { boot, ROOT } from '../pw.mjs';
 import fs from 'node:fs';
 import path from 'node:path';

@@ -1,7 +1,7 @@
 // The real loop (requestAnimationFrame, no forced sync) with one thing switched off at a time:
 // what limits the frame rate a player actually gets, standing and moving.
 //
-//   node scratch/m6/rafprobe.mjs --q high --scene downtown [--secs 2.5] [--rounds 2] [--cfg full,frozen] [--speed 22] [--query ..]
+//   node tools/lead/rafprobe.mjs --q high --scene downtown [--secs 2.5] [--rounds 2] [--cfg full,frozen] [--speed 22] [--query ..]
 //
 // Moving is the player carried along the scene's street at --speed m/s (default 22, about 50 mph),
 // turning round at the ends. One JSON line: per config, standing and moving, fps and avg/p95/max ms.

@@ -90,7 +90,11 @@ export async function boot(o = {}) {
   const hand = (fn) => (ws) => fn(unbundled(ws));
   page.on = (ev, fn) => { if (ev !== 'websocket') return pageOn(ev, fn); const h = hand(fn); const r = pageOn(ev, h); for (const ws of early) { try { h(ws); } catch { /* a listener's own trouble */ } } return r; };
   const file = dist && !fs.existsSync(path.join(ROOT, 'dist', pagePath)) ? '' : pagePath;
-  const url = `http://127.0.0.1:${port}/${file}${query ? '?' + query : ''}`;
+  // PW_QUERY adds settings to every page a check opens, under whatever the check asks for itself (tools/test.mjs pins the
+  // season with it: a check written in summer must not fail in December because the roads have ice on them).
+  const asked = new URLSearchParams(query), more = [...new URLSearchParams(process.env.PW_QUERY ?? '')].filter(([k]) => !asked.has(k)).map(([k, v]) => `${k}=${v}`);
+  const all = [query, ...more].filter(Boolean).join('&');
+  const url = `http://127.0.0.1:${port}/${file}${all ? '?' + all : ''}`;
   await page.goto(url, { waitUntil: 'load', timeout });
 
   if (wait) {

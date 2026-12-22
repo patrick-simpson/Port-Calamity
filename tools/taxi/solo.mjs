@@ -24,6 +24,9 @@ const SETUP = async (g) => {
   const G = g.game;
   window.__tx = {
     G, groundAt,
+    // A knock on the front bumper. (Reported at the car's middle it would be a landing: at this speed a 31 m/s fall, which
+    // since Dec 9 can set the car alight, sim/fire.ts.)
+    knock(v, speed) { G.emit('impact', { vehicle: v, speed, other: null, x: v.x + Math.sin(v.h) * v.hl, z: v.z + Math.cos(v.h) * v.hl }); },
     mv(x, z, h, sp, keepY = false) { const v = G.player.vehicle; v.x = x; v.z = z; if (!keepY) v.y = groundAt(x, z) + 0.4; v.h = h; v.vx = Math.sin(h) * sp; v.vz = Math.cos(h) * sp; v.vy = 0; },
     job() { return G.todo.jobs; },
     cab() { return G.todo.jobs.cab; },
@@ -133,7 +136,7 @@ await t.game((g, a) => { window.__tx.mv(a.x + 3.2, a.z, Math.PI / 2, 0); g.step(
 const smooth = await t.game((g) => {
   const X = window.__tx, G = X.G, c = X.cab(), v = G.player.vehicle, out = [];
   out.push({ smooth: c.ride.smooth, tip: c.ride.tip });
-  for (let i = 0; i < 4; i++) { g.step(60); G.emit('impact', { vehicle: v, speed: 14, other: null, x: v.x, z: v.z }); g.step(2); out.push({ smooth: Math.round(c.ride.smooth), tip: c.ride.tip }); }
+  for (let i = 0; i < 4; i++) { g.step(60); X.knock(v, 14); g.step(2); out.push({ smooth: Math.round(c.ride.smooth), tip: c.ride.tip }); }
   return out;
 });
 check(smooth[0].smooth === 100 && smooth[0].tip > 0 && smooth[4].smooth < 25 && smooth[4].tip === 0, 'rough ride: four knocks and the tip is gone (smoothness under 25%)', smooth.map((s) => `${s.smooth}%/$${s.tip}`).join(' '));
@@ -204,12 +207,12 @@ const kh = await t.game(() => { const c = window.__tx.cab(); return { x: c.dest.
 await t.game((g, a) => { window.__tx.mv(a.x + 3.2, a.z, Math.PI / 2, 0); g.step(10); }, kh);
 const kid = await t.game((g) => {
   const X = window.__tx, G = X.G, c = X.cab(), v = G.player.vehicle;
-  for (let i = 0; i < 8; i++) { g.step(60); G.emit('impact', { vehicle: v, speed: 14, other: null, x: v.x, z: v.z }); g.step(2); }
+  for (let i = 0; i < 8; i++) { g.step(60); X.knock(v, 14); g.step(2); }
   return { smooth: Math.round(c.ride.smooth), tip: c.ride.tip, full: Math.round(c.ride.fare * 0.55), line: document.querySelector('.hud-sub')?.textContent ?? '' };
 });
 check(kid.tip >= Math.round(kid.full / 3) - 1 && kid.tip > 0, 'kid mode: eight knocks and the tip is still a third', `tip $${kid.tip} of $${kid.full}; smooth ${kid.smooth}%`);
-const kidLine = await t.game(() => document.body.innerText.includes('Oops') || document.body.innerText.includes('Whoa') || document.body.innerText.includes('hat went'));
-check(kidLine, 'kid mode: the passenger\'s line is gentle');
+const kidLine = /Oops|Whoa|hat went/.test(kid.line);
+check(kidLine, 'kid mode: the passenger\'s line is gentle', kid.line);
 await t.game(() => window.__tx.job().stop());
 await t.close();
 }

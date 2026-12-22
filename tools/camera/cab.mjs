@@ -8,7 +8,7 @@
 //     car's speed, the rev counter and gear letter follow it too.
 //  3. A scooter has a handlebar view in the same place in the cycle; a van and a bus (kinds with a different cabin) get the dash too.
 //  4. The calmer screen takes most of the body's pitch and roll out of the view.
-//  5. Riding the Budget Line between two stations: the camera key goes on past close to the locomotive's cab (the lens up at the
+//  5. Riding the Budget Line between two stations: she starts in the window seat; from the chase view the camera key goes on past close to the locomotive's cab (the lens up at the
 //     engineer's seat, the locomotive's own shell not drawn, the dial reading the train's speed), then a window seat in the coach
 //     (her own body hidden), then back to the chase view; the cab view works while it moves and at the station, and getting off
 //     restores the ordinary camera and the locomotive.
@@ -132,6 +132,9 @@ const ride = await t.page.evaluate(async (DT) => {
   const boarded = !!R.rider && !!p.riding;
   G.cam.zoom = 0;
   const out = { boarded, steps: [] };
+  // A rider starts in the window seat (core/camera.ts chase(), since Dec 5); one press from there is the chase view.
+  g.step(40, DT); out.first = { cabv: G.cam.cabv, rig: G.cam.cab.eye.rig };
+  G.input.pressed.add('camera'); g.step(2, DT); out.firstNext = G.cam.cabv;
   const look = (tag) => {
     g.step(40, DT);
     const c = G.cam, e = c.cab.eye, T0 = T.trains.cur, cab = T0.cab, co = T0.coach(R.rider.coach);
@@ -159,6 +162,7 @@ const ride = await t.page.evaluate(async (DT) => {
   return out;
 }, DT);
 check(ride.boarded, 'boarded the Budget Line at the Depot');
+check(ride.first.cabv === 2 && ride.first.rig === 'seat' && ride.firstNext === 0, 'a rider starts in the window seat, and the camera key goes to the chase view', JSON.stringify([ride.first, ride.firstNext]));
 const [cabAt, seatAt, chaseAt] = ride.steps;
 check(cabAt.cabv === 1 && cabAt.ins && cabAt.rig === 'loco' && cabAt.near < 0.2 && cabAt.dCab < 6 && cabAt.dCoach > 8 && !cabAt.shell, 'third press: the locomotive\'s cab, at the platform (lens up front, shell not drawn)', JSON.stringify(cabAt));
 check(seatAt.cabv === 2 && seatAt.rig === 'seat' && seatAt.dPerson < 2.5 && seatAt.hides === true && seatAt.shell === true, 'next: a window seat in the coach, her own body hidden, the locomotive drawn again', JSON.stringify(seatAt));

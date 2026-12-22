@@ -7,7 +7,7 @@
 // A buffer last drawn two frames ago is free to write. So each rewritten buffer exists twice over one shared array,
 // and a change is sent to the copy that was NOT drawn last frame: that copy is drawn this frame, and the other one
 // catches up on the next. A buffer nobody changes stays where it is and costs nothing.
-// (scratch/m6/rafprobe.mjs is the measurement: its `flip`, `full` and `noBufUp` rows.)
+// (tools/lead/rafprobe.mjs is the measurement: its `flip`, `full` and `noBufUp` rows.)
 //
 // Use: make the attribute as usual, register it once with how to hang a copy on its mesh or geometry, and mark
 // changes with sendRange(), or with needsUpdate on the attribute you registered. Game.render() calls flip.swap()

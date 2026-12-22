@@ -3,8 +3,8 @@
 // html, js, css and .glb; pictures and fonts raw), slows the network through the DevTools protocol, starts the game
 // the moment the title card allows it and photographs it 1, 3, 6 and 12 s later.
 //
-//   node scratch/m6/netload.mjs --tag before                 all four runs (fast/slow x high/low-on-a-phone)
-//   node scratch/m6/netload.mjs --tag after --only slow-low
+//   node tools/lead/netload.mjs --tag before                 all four runs (fast/slow x high/low-on-a-phone)
+//   node tools/lead/netload.mjs --tag after --only slow-low
 //
 // Times are the page's own clock (ms after navigation). One JSON line per run, then a table, then two contact sheets
 // scratch/m6/net-<tag>-high.png and -low.png (rows: fast, slow; columns: 1, 3, 6, 12 s after the start).

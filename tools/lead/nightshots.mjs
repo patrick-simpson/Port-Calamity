@@ -1,9 +1,9 @@
 // The night picture set of M6 section 7: the same named pictures every time, 1920x1080, q=high,
 // taken after the Blender models have really arrived.
 //
-//   node scratch/m6/night/shots.mjs scratch/m6/night/before
-//   node scratch/m6/night/shots.mjs scratch/m6/night/try1 --only 01,02,08
-//   node scratch/m6/night/shots.mjs scratch/m6/night/try2 --pre "g.post.bloom = 1.4"
+//   node tools/lead/nightshots.mjs scratch/m6/night/before
+//   node tools/lead/nightshots.mjs scratch/m6/night/try1 --only 01,02,08
+//   node tools/lead/nightshots.mjs scratch/m6/night/try2 --pre "g.post.bloom = 1.4"
 //   --q medium        another preset (default high)
 //   --pre "js"        run once after boot with `g` = the Game (to try a tuning without editing)
 //

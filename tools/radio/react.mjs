@@ -65,7 +65,9 @@ await t.page.evaluate(`window.__X.D.phase = 'say'`);
 await emit('jump'); await emit('derbyWin'); s = await S(); check(s.pend === 'derbyWin', 'the bigger moment wins the queue', String(s.pend));
 await emit('snow'); s = await S(); check(s.pend === 'derbyWin', 'a smaller one does not replace it');
 await adv(3000); s = await S(); check(s.react === 0 && s.phase === 'say' && s.pend === 'derbyWin', 'nothing starts over another clip (host mid-line)');
-await t.page.evaluate(`window.__X.D.phase = 'wait'`); await adv(500); s = await S(); check(s.forced === 'derbyWin', 'it goes when the host is free');
+// (The host may already be past ducking the stream and into the line by the time this looks: the 0.6 s ramp runs on the real clock.)
+await t.page.evaluate(`window.__X.D.phase = 'wait'`); await adv(500); s = await S();
+check(s.react === 1 && s.last === 'derbyWin' && s.pend === null && (s.forced === 'derbyWin' || s.phase === 'say'), 'it goes when the host is free', JSON.stringify({ react: s.react, last: s.last, pend: s.pend, forced: s.forced, phase: s.phase }));
 
 // 3. the game's own events
 await reset(); await t.game((g) => g.game.emit('booked', { fine: 100, confiscate: false })); s = await S(); check(s.pend === 'busted', 'booked -> busted', String(s.pend));
