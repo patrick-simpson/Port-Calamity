@@ -60,7 +60,7 @@ const hooks = {
   /** Skip the title card. */
   start(): void { game.start(); },
   /** Stop (or resume) real time driving the simulation. */
-  freeze(on = true): void { game.frozen = on; },
+  freeze(on = true): void { game.frozen = on; if (on) game.cut.clear(); },
   /** Simulate n steps of dt seconds, then draw one frame. */
   step(n = 1, dt = 1 / 60): void {
     for (let i = 0; i < n; i++) game.tick(dt);

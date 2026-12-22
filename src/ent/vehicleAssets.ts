@@ -47,6 +47,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { assets } from '../core/assets';
+import { inSlices, type Slices } from '../core/slices';
 import { KTX_ON, ktxUrl, loadKtx } from '../core/ktx';
 import { SPECS, type VehicleKind } from './vehicleSpecs';
 
@@ -138,7 +139,9 @@ export interface VehicleAsset {
 /** Roughness, metalness, lamp class for the materials the file's own numbers do not cover. */
 const LAMP: Record<string, number> = { lamp_head: 1, lamp_tail: 2, lamp_brake: 3, lamp_rev: 4, lamp_ind: 5, lamp_drl: 7 };
 
-const _v = new THREE.Vector3(), _nm = new THREE.Matrix3();
+const _v = new THREE.Vector3();
+/** Vertices poured, or read, between two yields (core/slices.ts): about half a millisecond's worth. */
+const PIECE = 1500;
 
 /** Several primitives poured into one geometry. */
 class Bin {
@@ -148,18 +151,21 @@ class Bin {
   /** Colours carry alpha (the glass: how opaque each pane is). */
   constructor(readonly alpha = false) {}
 
-  add(g: THREE.BufferGeometry, m: THREE.Matrix4, rough: number, metal: number, lamp: number): void {
+  *add(g: THREE.BufferGeometry, m: THREE.Matrix4, rough: number, metal: number, lamp: number): Slices<void> {
     const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), u = g.getAttribute('uv');
     if (!p) return;
     if (!u) this.hasUv = false;
     const base = this.pos.length / 3;
-    _nm.getNormalMatrix(m);
+    // Not shared scratch: other code runs at each yield. (_v is, but is never carried over one.)
+    m = m.clone();
+    const nm = new THREE.Matrix3().getNormalMatrix(m);
     for (let i = 0; i < p.count; i++) {
+      if (i % PIECE === PIECE - 1) yield;
       _v.fromBufferAttribute(p, i).applyMatrix4(m);
       this.pos.push(_v.x, _v.y, _v.z);
       if (u) this.uv.push(u.getX(i), u.getY(i)); else this.uv.push(0, 0);
       const px = _v.x;
-      if (n) _v.fromBufferAttribute(n, i).applyMatrix3(_nm).normalize(); else _v.set(0, 1, 0);
+      if (n) _v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); else _v.set(0, 1, 0);
       this.nor.push(_v.x, _v.y, _v.z);
       // getX undoes the 16-bit normalisation the exporter packs colours in.
       if (c) this.col.push(c.getX(i), c.getY(i), c.getZ(i)); else this.col.push(1, 1, 1);
@@ -169,18 +175,22 @@ class Bin {
     }
     const ix = g.getIndex(), count = ix ? ix.count : p.count, flip = m.determinant() < 0;
     for (let i = 0; i + 2 < count; i += 3) {
+      if (i % (PIECE * 6) === PIECE * 6 - 3) yield;
       const a = base + (ix ? ix.getX(i) : i), b = base + (ix ? ix.getX(i + 1) : i + 1), d = base + (ix ? ix.getX(i + 2) : i + 2);
       if (flip) this.idx.push(a, d, b); else this.idx.push(a, b, d);
     }
   }
 
-  build(pbr: boolean, sky: boolean): THREE.BufferGeometry | null {
+  *build(pbr: boolean, sky: boolean): Slices<THREE.BufferGeometry | null> {
     if (!this.idx.length) return null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    yield;
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    yield;
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, this.alpha ? 4 : 3));
     if (pbr) g.setAttribute('aPbr', new THREE.Float32BufferAttribute(this.pbr, 3));
+    yield;
     if (this.hasUv) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     if (sky) {
       // How far up the glass each vertex is: the top of a windshield shows sky, the bottom the dash.
@@ -191,7 +201,9 @@ class Bin {
       g.setAttribute('aSky', new THREE.BufferAttribute(a, 1));
     }
     g.setIndex(this.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    yield;
     g.computeBoundingSphere();
+    yield;
     return g;
   }
 }
@@ -231,15 +243,15 @@ function lampPoints(ps: Part[], name: string, fix: THREE.Matrix4): THREE.Vector3
   return out;
 }
 
-function buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THREE.Matrix4): VehicleLod | null {
+function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THREE.Matrix4): Slices<VehicleLod | null> {
   const paint = new Bin(), detail = new Bin(), glass = new Bin(true), m = new THREE.Matrix4();
   for (const p of parts(body)) {
     m.multiplyMatrices(fix, p.mesh.matrixWorld);
-    if (p.name === 'paint') paint.add(p.mesh.geometry, m, 0, 0, 0);
-    else if (p.name === 'glass' || p.name === 'lens') glass.add(p.mesh.geometry, m, 0, 0, 0);
-    else detail.add(p.mesh.geometry, m, p.rough, p.metal, LAMP[p.name] ?? 0);
+    if (p.name === 'paint') yield* paint.add(p.mesh.geometry, m, 0, 0, 0);
+    else if (p.name === 'glass' || p.name === 'lens') yield* glass.add(p.mesh.geometry, m, 0, 0, 0);
+    else yield* detail.add(p.mesh.geometry, m, p.rough, p.metal, LAMP[p.name] ?? 0);
   }
-  const pg = paint.build(false, false);
+  const pg = yield* paint.build(false, false);
   if (!pg) return null;
   let wg: THREE.BufferGeometry | null = null;
   if (wheel) {
@@ -251,11 +263,11 @@ function buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THREE
       const turned = !rim.isEmpty() && rim.min.x + rim.max.x < -1e-4;
       const s = new THREE.Matrix4().makeScale(1 / w, 1 / r, 1 / r);
       if (turned) s.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
-      for (const p of wp) { m.multiplyMatrices(s, p.mesh.matrixWorld); bin.add(p.mesh.geometry, m, p.rough, p.metal, 0); }
-      wg = bin.build(true, false);
+      for (const p of wp) { m.multiplyMatrices(s, p.mesh.matrixWorld); yield* bin.add(p.mesh.geometry, m, p.rough, p.metal, 0); }
+      wg = yield* bin.build(true, false);
     }
   }
-  return { paint: pg, detail: detail.build(true, false), glass: glass.build(false, true), wheel: wg };
+  return { paint: pg, detail: yield* detail.build(true, false), glass: yield* glass.build(false, true), wheel: wg };
 }
 
 /** Every named node under a root, by its name in capitals. */
@@ -266,7 +278,7 @@ function namesIn(root: THREE.Object3D): Map<string, THREE.Object3D> {
 }
 
 /** `named`: the kind's nodes. A kind's own file starts at LOD0; the far file holds one level, under the number it had there. */
-function buildAsset(kind: VehicleKind, scene: THREE.Object3D, named = namesIn(scene)): VehicleAsset | null {
+function* buildAsset(kind: VehicleKind, scene: THREE.Object3D, named = namesIn(scene)): Slices<VehicleAsset | null> {
   scene.updateMatrixWorld(true);
   let first = 0;
   while (first < 2 && !named.has('LOD' + first)) first++;
@@ -293,7 +305,7 @@ function buildAsset(kind: VehicleKind, scene: THREE.Object3D, named = namesIn(sc
   for (let i = first; i < 3; i++) {
     const body = named.get('LOD' + i);
     if (!body) break;
-    const l = buildLod(body, named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix);
+    const l = yield* buildLod(body, named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix);
     if (!l) { if (i === first) return null; break; }
     lods.push(l);
   }
@@ -394,15 +406,20 @@ async function place(asset: VehicleAsset, send: SendCell | null, ready: CarMaps 
   const i = TEX_KINDS.indexOf(asset.kind);
   if (i < 0 || i >= COLS * ROWS) return;
   const cx = i % COLS, cy = Math.floor(i / COLS), s = ready ? null : sheets(send);
-  for (const l of asset.lods) {
-    for (const g of [l.paint, l.detail]) {
-      const uv = g?.getAttribute('uv') as THREE.BufferAttribute | undefined;
-      if (!uv) continue;
-      // getX / setXY, not the array: in the shipped models (tools/assets) the coordinates are normalized 16 bit integers.
-      for (let k = 0; k < uv.count; k++) uv.setXY(k, (Math.min(1, Math.max(0, uv.getX(k))) + cx) / COLS, (Math.min(1, Math.max(0, uv.getY(k))) + cy) / ROWS);
-      uv.needsUpdate = true;
+  await inSlices((function* () {
+    for (const l of asset.lods) {
+      for (const g of [l.paint, l.detail]) {
+        const uv = g?.getAttribute('uv') as THREE.BufferAttribute | undefined;
+        if (!uv) continue;
+        // getX / setXY, not the array: in the shipped models (tools/assets) the coordinates are normalized 16 bit integers.
+        for (let k = 0; k < uv.count; k++) {
+          if (k % (PIECE * 2) === PIECE * 2 - 1) yield;
+          uv.setXY(k, (Math.min(1, Math.max(0, uv.getX(k))) + cx) / COLS, (Math.min(1, Math.max(0, uv.getY(k))) + cy) / ROWS);
+        }
+        uv.needsUpdate = true;
+      }
     }
-  }
+  })());
   if (ready || !s) { asset.maps = ready; return; }
   asset.maps = s.maps;
   const [n, o] = await Promise.all([pixels(`models/${asset.kind}_n.webp`, 2), pixels(`models/${asset.kind}_o.webp`, 1)]);
@@ -451,7 +468,7 @@ async function loadFar(onLoad: (a: VehicleAsset) => void, skip: Set<VehicleKind>
     for (const kind of GLB_KINDS) {
       const pre = kind.toUpperCase() + '_', named = new Map<string, THREE.Object3D>();
       for (const [n, o] of all) if (n.startsWith(pre)) named.set(n.slice(pre.length), o);
-      const asset = buildAsset(kind, gltf.scene, named);
+      const asset = await inSlices(buildAsset(kind, gltf.scene, named));
       if (asset && !skip.has(kind)) onLoad(asset);
     }
   } catch (e) {
@@ -485,7 +502,7 @@ export function loadVehicleAssets(onLoad: (a: VehicleAsset) => void, o: CarLoad)
         // "glTF". The dev server answers a missing file with the index page.
         if (!isGlb(buf)) continue;
         const gltf = await loader.parseAsync(buf, '');
-        const asset = buildAsset(kind, gltf.scene);
+        const asset = await inSlices(buildAsset(kind, gltf.scene));
         if (!asset) { console.warn(`models/${kind}.glb: no LOD0 with a paint mesh; keeping the procedural ${kind}`); continue; }
         for (const n of asset.notes) console.warn(`models/${kind}.glb: ${n}`);
         // The maps come before the car is shown: its near levels have no occlusion of their own to fall back on.

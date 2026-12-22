@@ -232,7 +232,7 @@ export class Photo {
   /** Draw one frame big and download it. Resolves with the file name. */
   async save(): Promise<string> {
     const g = this.game, r = g.renderer;
-    const size = r.getSize(new THREE.Vector2()), ratio = r.getPixelRatio();
+    const size = r.getSize(new THREE.Vector2()), ratio = r.getPixelRatio(), inner = g.renderRatio;
     const gl = r.getContext();
     const most = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, g.input.touch ? 4096 : 8192);
     let k = Math.max(2, 3840 / size.x);
@@ -245,7 +245,7 @@ export class Photo {
       r.setPixelRatio(k);
       r.setSize(size.x, size.y, false);
       g.post?.setSize(size.x, size.y, k);
-      if (g.post?.photo) g.post.photo.px = k / ratio;
+      if (g.post?.photo) g.post.photo.px = k / inner;
       // Drawn straight, not through Game.render: the instance buffers have not changed, so there is nothing to flip.
       if (g.post) g.post.render();
       else { r.setRenderTarget(null); r.render(g.scene, g.camera); }
@@ -273,7 +273,7 @@ export class Photo {
     } finally {
       r.setPixelRatio(ratio);
       r.setSize(size.x, size.y, false);
-      g.post?.setSize(size.x, size.y, ratio);
+      g.post?.setSize(size.x, size.y, inner);
       if (g.post?.photo) g.post.photo.px = 1;
     }
     const blob = await pending;

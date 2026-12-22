@@ -12,13 +12,13 @@
 // models), so it cannot change without a reload: everything after this is the
 // governor's.
 //
-// THE GOVERNOR. It watches the real loop's frame intervals in one-second
+// THE GOVERNOR. It watches the real loop's frame intervals in half-second
 // buckets and judges each by its mean with the worst twentieth of frames left
 // out, and by the share of frames that ran long, so one bad frame (a model arriving, a level-of-detail swap, the
-// reflection cube's six frames) never counts. Three slow seconds in a row (two
-// if very slow) and it takes one step down the ladder:
+// reflection cube's six frames) never counts. A second and a half of slow frames in a row (one
+// second if very slow) and it takes one step down the ladder, and a second later the next if it is still slow:
 //
-//   pixel ratio, a tenth at a time, to a floor
+//   pixel ratio, a twentieth at a time (small enough not to be seen), to a floor
 //   the shadow map at half its edge (a shorter shadow reach was measured too: it bought nothing, so it is not a step)
 //   ambient occlusion off
 //   FXAA alone instead of a multisampled scene target
@@ -27,9 +27,9 @@
 // It climbs back the same way, never above the full preset it started from: at
 // once when frames show real room (a fifth under the budget for five seconds,
 // which only an unpaced loop or a fast display can show), and otherwise by trying
-// one step after twelve smooth seconds. A try that has to be taken back within
+// one step after eight smooth seconds. A try that has to be taken back within
 // half a minute doubles the wait for that step (to five minutes), so it cannot
-// swing. The budget is 60 frames a second whatever the display's rate. If three
+// swing. The budget is 60 frames a second whatever the display's rate. If four
 // steps down buy nothing, the limit is not the picture (a display held at 30, a
 // processor that cannot keep up): it goes back to where it began and accepts the
 // rate it has. It is deaf for the first seconds after load and after the title
@@ -307,11 +307,12 @@ export interface QualityChoice {
   pinned?: boolean;
 }
 
-/** The ratio notches a session may use: tenths of the preset's ratio, to a floor that depends on how dense the screen is. */
+/** The ratio notches a session may use: twentieths of the preset's ratio, to a floor that depends on how dense the screen is. */
 function ratioNotches(q: Quality, dpr: number): number[] {
   const r0 = Math.min(dpr, q.pixelRatio);
-  if (q.name === 'low') return r0 >= 1.25 ? [0.9, 0.8, 0.7, 0.6, 0.5] : [0.9, 0.8, 0.7];
-  return r0 >= 1.25 ? [0.9, 0.8, 0.7, 0.6] : [0.9, 0.8];
+  const floor = q.name === 'low' ? (r0 >= 1.25 ? 0.5 : 0.7) : r0 >= 1.25 ? 0.6 : 0.8, out: number[] = [];
+  for (let k = 95; k >= floor * 100 - 1; k -= 5) out.push(k / 100);
+  return out;
 }
 
 function predict(name: Name, mpx: number, rel: number): number {
@@ -473,9 +474,11 @@ const SLOW = 1.1, FINE = 1.03, ROOMY = 0.8;
 /** A frame is long past this share of the budget; a slow bucket has this share of them, a fine one no more than the second. */
 const LONG = 1.3, LONG_SLOW = 0.3, LONG_FINE = 0.15;
 /** Smooth seconds before trying a step up with no proof of room; doubled each time the try fails, to the limit. */
-const UP_WAIT = 12, UP_WAIT_MAX = 300;
-/** Seconds between any two changes, whatever the frames say. */
-const DWELL = 3;
+const UP_WAIT = 8, UP_WAIT_MAX = 300;
+/** Seconds between a change and the next one down, and the next one up, whatever the frames say. */
+const DWELL = 1, DWELL_UP = 3;
+/** The length of a bucket, seconds. The runs below are counted in seconds, so they do not depend on it. */
+const BUCKET = 0.5;
 
 export class Governor {
   /** Auto is in charge. Off with `?q=` and with a preset fixed in the menu: then nothing below ever changes. */
@@ -509,7 +512,7 @@ export class Governor {
   private roomRun = 0;
   private changedAt = -1e9;
   private readonly upWait: number[];
-  /** A phone or tablet: it heats, so it steps down after two slow seconds, counts a smaller share of long frames as slow, and waits twice as long to climb. */
+  /** A phone or tablet: it heats, so it steps down after one slow second, counts a smaller share of long frames as slow, and waits twice as long to climb. */
   readonly handheld: boolean;
   private readonly upBase: number;
   private readonly slowNeed: number;
@@ -542,7 +545,7 @@ export class Governor {
     if (q.name !== 'low' && !choice.pinned) add(`${ORDER[ORDER.indexOf(q.name) - 1]} next load, pixels ${Math.round((s.scale - 0.1) * 100)}%`, { scale: s.scale - 0.1, demote: true });
     this.handheld = choice.hints.touch && (isPhone(choice.hints) || gpuClass(gpuName(game.renderer.getContext())) === 'mobile' || !!choice.quality.lean);
     this.upBase = this.handheld ? UP_WAIT * 2 : UP_WAIT;
-    this.slowNeed = this.handheld ? 2 : 3;
+    this.slowNeed = this.handheld ? 1 : 1.5;
     this.longSlow = this.handheld ? 0.2 : LONG_SLOW;
     this.upWait = this.steps.map(() => this.upBase);
     this.step = Math.min(choice.auto ? choice.notch : 0, notches.length);
@@ -583,7 +586,7 @@ export class Governor {
     // A gap this long is the tab coming back or the debugger, not the picture.
     if (dt > 250 || dt <= 0) { this.n = 0; this.bucketAt = now; this.quietUntil = now + 1000; return; }
     if (this.n < this.buf.length) this.buf[this.n++] = dt;
-    if (now - this.bucketAt >= 1000 && this.n >= 8) this.judge(now);
+    if (now - this.bucketAt >= BUCKET * 1000 && this.n >= 6) this.judge(now);
   }
 
   private judge(now: number): void {
@@ -609,11 +612,11 @@ export class Governor {
     const b = this.budget;
     const slow = mean > b * SLOW || long / n > this.longSlow;
     const fine = !slow && mean <= b * FINE && long / n <= LONG_FINE;
-    if (slow) { this.slowRun++; this.okRun = 0; this.roomRun = 0; }
+    if (slow) { this.slowRun += BUCKET; this.okRun = 0; this.roomRun = 0; }
     else {
       this.slowRun = 0;
-      if (fine) { this.okRun++; this.roomRun = mean <= b * ROOMY ? this.roomRun + 1 : 0; }
-      else { this.okRun = Math.max(0, this.okRun - 2); this.roomRun = 0; }
+      if (fine) { this.okRun += BUCKET; this.roomRun = mean <= b * ROOMY ? this.roomRun + BUCKET : 0; }
+      else { this.okRun = Math.max(0, this.okRun - 2 * BUCKET); this.roomRun = 0; }
       if (this.okRun >= 10) this.descent.length = 0;
     }
     // A step up that has lasted half a minute was right: its wait goes back to normal.
@@ -631,8 +634,8 @@ export class Governor {
     }
     if (now - this.changedAt < DWELL * 1000) return;
 
-    if (this.slowRun >= (mean > b * 1.6 ? 2 : this.slowNeed)) this.down(now, mean);
-    else if (this.step > 0 && (this.roomRun >= Math.max(this.handheld ? 8 : 5, this.upWait[this.step] / 4) || this.okRun >= this.upWait[this.step])) {
+    if (this.slowRun >= (mean > b * 1.6 ? 1 : this.slowNeed)) this.down(now, mean);
+    else if (this.step > 0 && now - this.changedAt >= DWELL_UP * 1000 && (this.roomRun >= Math.max(this.handheld ? 8 : 5, this.upWait[this.step] / 4) || this.okRun >= this.upWait[this.step])) {
       const room = this.okRun < this.upWait[this.step];
       this.climbedAt = now; this.climbedFrom = this.step;
       this.descent.length = 0;
@@ -642,15 +645,15 @@ export class Governor {
 
   private down(now: number, mean: number): void {
     const d = this.descent;
-    // Three steps down and the frame is no shorter: quality is not what is slow.
-    if (d.length >= 3 && mean >= d[d.length - 3].ms * 0.95) {
+    // Four steps down (a fifth of the edge, a third of the pixels) and the frame is no shorter: quality is not what is slow.
+    if (d.length >= 4 && mean >= d[d.length - 4].ms * 0.95) {
       const back = d[0].from;
       d.length = 0;
       this.capped = true;
       this.budget = Math.max(BUDGET, mean * 1.1);
       this.capUntil = now + this.capHold * 1000;
       this.capHold = Math.min(this.capHold * 2, 600);
-      this.set(back, now, mean, `three steps down bought nothing (${mean.toFixed(1)} ms): the display or the processor is the limit, not the picture`);
+      this.set(back, now, mean, `four steps down bought nothing (${mean.toFixed(1)} ms): the display or the processor is the limit, not the picture`);
       return;
     }
     if (this.step >= this.steps.length - 1) { this.reason = `at the last step and still ${mean.toFixed(1)} ms a frame`; this.slowRun = 0; return; }
@@ -662,7 +665,8 @@ export class Governor {
     d.push({ from: this.step, ms: mean });
     this.set(this.step + 1, now, mean, `${mean.toFixed(1)} ms a frame, ${Math.round(this.longShare * 100)}% long, for ${this.slowRun} s`);
     // Said out loud, a few times a visit, so a softer picture is not a mystery.
-    if (this.toasts < 3 && !this.steps[this.step].demote) {
+    // (Not for the first few hundredths, which nobody can see.)
+    if (this.toasts < 2 && this.steps[this.step].scale <= 0.8 && !this.steps[this.step].demote) {
       this.toasts++;
       this.game.hud?.toast(`Frames were running long, so the picture was eased a little (${this.steps[this.step].name}). Settings > Graphics has the options.`, 5);
     }
@@ -734,7 +738,7 @@ export class Governor {
   brief(): Record<string, unknown> {
     return {
       enabled: this.enabled, handheld: this.handheld, step: this.step, of: this.steps.length - 1, name: this.steps[this.step].name,
-      ratio: +this.game.renderer.getPixelRatio().toFixed(3), reason: this.reason, ms: this.ms, long: this.longShare,
+      ratio: +this.game.renderRatio.toFixed(3), reason: this.reason, ms: this.ms, long: this.longShare,
       budget: +this.budget.toFixed(2), capped: this.capped, demoted: this.demoted, changes: this.log.length,
     };
   }

@@ -144,6 +144,32 @@ subtle under a street lamp (it is meant for the dark between lamps). Gait variet
 quirks (no hesitations, no looking at shop windows). Scarves are a band, not knit with a knot; the bag is a soft box. The
 Blender preview's dark patch on a tee's shoulder (V5) is still there in the sheets only.
 
+### Smooth: no hitches, even motion: Dec 21, ET
+
+Files: `src/core/slices.ts`, `src/ui/dissolve.ts` (new), `src/core/warmup.ts`, `src/core/assets.ts`,
+`src/ent/vehicleAssets.ts`, `src/world/pardonsStock.ts`, `src/core/governor.ts`, `src/core/game.ts`, `src/ui/menu.*`. Checks: `tools/smooth/`.
+- What froze the picture in the first minute was mostly work between frames: car files being unpacked (40-900 ms each) and
+  Pardon's shelves being stocked (650-1,800 ms in one go). These are now generators run 3 ms a frame once play has started
+  (`slices.ts`; under the title card they still run straight through). `builds.mjs`: 286 geometries, none different.
+- Shaders: the scan is spread over frames, and a mesh never drawn before waits (3 s at most) until its program and
+  pictures are ready instead of stopping the frame (`warmup.ts`, the gate). `?gate=0`, `?slices=0` switch each off.
+- The governor moves in twentieths, sooner (1 to 1.5 s) and with only the inner picture resized, so no step shows.
+- Changes of view (a door, a respawn, a jump) melt over 240 ms, from the exact last picture; the menu fades
+  both ways and can be interrupted. Without post effects (phones) a jump is a plain cut: the last picture is not kept.
+- Trap: never draw from the post targets after a change of size and before the next frame (`Post.whole`). It leaves the
+  game black until the next change of size. `tools/smooth/cuts.mjs` makes both land on one frame.
+- Motion at 60, 90, 120 and 144 a second is even already: the step is the frame's own length. Nothing to interpolate.
+- Tried and taken out: skipping unmoved objects' matrices, sorting plain and instanced meshes apart, a shadow material
+  for each kind of mesh. Each took work off the profile and none made a frame shorter (`framecost.mjs`: both builds open
+  at once, taking turns).
+- Measuring trap: `vite build --outDir x` leaves out the compressed models (the overlay always goes to `dist`). Build, then copy.
+
+Owed (honest): the everyday frame is no cheaper (same time before and after, within the noise), so a computer that is
+too slow for 60 stays below 60; the garbage made per frame (1.3 MB, mostly traffic and crowd) was not reduced; the
+first press of a key on the title card still costs one frame of 100 to 300 ms, and the first menu opening about 100;
+the start-up freezes behind the title card (2 to 7 s blocks) are untouched; two small shadow programs are still made
+in the frame. Getting in and out of cars and the day and weather changes were already eased and were left alone.
+
 ### Open items, V5: people look real at walking distance: Dec 11, ET
 
 Builder Opus. Judged at 3-15 m (the `mid` crowd view, a walking third-person player), not at 1 m. Files: `tools/blender/people.py`,

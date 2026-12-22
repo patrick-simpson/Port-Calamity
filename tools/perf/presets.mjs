@@ -28,7 +28,7 @@ const snap = (t) => t.page.evaluate(async () => {
   return {
     stored, pick: q, preset: gfx.preset(q), res: gfx.res, half: gfx.half, ao: gfx.ao, aa: gfx.aa, tune: gfx.tune, fps: gfx.fps,
     tier: g.quality.name, auto: g.gov.enabled, pinned: !!g.gov.choice.pinned, step: g.gov.step, steps: g.gov.steps.length - 1,
-    ratio: +g.renderer.getPixelRatio().toFixed(3), base: +(Math.min(devicePixelRatio || 1, g.quality.pixelRatio)).toFixed(3),
+    ratio: +g.renderRatio.toFixed(3), base: +(Math.min(devicePixelRatio || 1, g.quality.pixelRatio)).toFixed(3),
     aoOn: g.post ? g.post.aoOn : null, applied: { ...g.gov.applied },
   };
 });
@@ -139,10 +139,10 @@ if (!BENCH && !SHOTS) {
     const base = Math.min(devicePixelRatio || 1, g.quality.pixelRatio);
     gov.bucketAt = now;
     const t0 = now;
-    while (now - t0 < secs * 1000) { const k = g.renderer.getPixelRatio() / base; now += ms > 0 ? ms : 12 + 28 * k * k; gov.frame(now); max = Math.max(max, g.renderer.getPixelRatio()); min = Math.min(min, g.renderer.getPixelRatio()); }
+    while (now - t0 < secs * 1000) { const k = g.renderRatio / base; now += ms > 0 ? ms : 12 + 28 * k * k; gov.frame(now); max = Math.max(max, g.renderRatio); min = Math.min(min, g.renderRatio); }
     g.frozen = was;
     const toast = [...document.querySelectorAll('.hud-toasts > *')].map((e) => e.textContent).join(' | ');
-    return { step: gov.step, name: gov.steps[gov.step].name, ratio: g.renderer.getPixelRatio(), base, max, min, toast, reason: gov.reason, tier: g.quality.name, log: gov.log.slice(-6).map((e) => `${e.from}>${e.to}@${e.t}`).join(' ') };
+    return { step: gov.step, name: gov.steps[gov.step].name, ratio: g.renderRatio, base, max, min, toast, reason: gov.reason, tier: g.quality.name, log: gov.log.slice(-6).map((e) => `${e.from}>${e.to}@${e.t}`).join(' ') };
   }, [ms, secs]);
   let r = await run(-1, 14);   // slow frames for 14 s
   check(r.min < r.base - 0.01, 'slow frames: the governor steps down', `lowest ratio ${r.min} of ${r.base}, ${r.log}`);
