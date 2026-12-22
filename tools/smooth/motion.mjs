@@ -38,6 +38,17 @@ for (const n of [7, 8]) {
 }
 await sleep(400);
 
+// Closed from the Wardrobe, whose card is docked at the side: it fades there, and does not jump to the middle first.
+const card = () => pg.evaluate(() => { const r = document.querySelector('#menu .mn-card').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; });
+await pg.evaluate(() => { window.__game.game.setPaused(true); [...document.querySelectorAll('#menu .mn-tab')].find((b) => b.textContent.includes('Wardrobe')).click(); });
+await sleep(600);
+const docked = await card(), fading = await pg.evaluate(async () => { window.__game.game.setPaused(false); await new Promise((r) => setTimeout(r, 60)); const m = document.getElementById('menu'), r = m.querySelector('.mn-card').getBoundingClientRect(); return { cls: m.className, at: [Math.round(r.left), Math.round(r.width)] }; });
+check(fading.cls.includes('bye') && String(fading.at) === String(docked), 'closing from the Wardrobe fades where the card stands', JSON.stringify({ docked, fading }));
+await sleep(400);
+check(await pg.evaluate(() => { const m = document.getElementById('menu'); return getComputedStyle(m).display === 'none' && !m.classList.contains('wd'); }), 'and leaves nothing behind');
+await pg.evaluate(() => { window.__game.game.setPaused(true); document.querySelector('#menu .mn-tab').click(); window.__game.game.setPaused(false); });
+await sleep(400);
+
 // A jump: once, and not for driving fast or looking behind.
 const count = () => pg.evaluate(() => window.__game.game.cut?.count ?? 0);
 let c0 = await count();
