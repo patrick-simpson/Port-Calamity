@@ -16,7 +16,7 @@ import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import { RNG, TAU, clamp } from '../core/util';
 import { RAMPS, setGroundHint, streetSurface, type District, type RoadEdge, type RoadNode } from '../world/plan';
-import { SPECS, commonKind, type VehicleKind } from '../ent/vehicleSpecs';
+import { SPECS, commonKind, realCar, type VehicleKind } from '../ent/vehicleSpecs';
 import { MAIN_SPLIT_Z } from '../world/mainland';
 import { season } from '../world/season';
 import { VISITOR_PAINT } from '../world/seasonData';
@@ -801,14 +801,15 @@ export class Traffic {
     // Fun queue 2, item 34: in high summer a third of the family cars are visitors in bright paints, and in the fall a fifth are
     // leaf-peepers who crawl along looking at the trees. (No dice are thrown in the other seasons.)
     const ph = season.phase, vis = (ph === 'summer' || ph === 'fall') && (kind === 'sedan' || kind === 'hatch' || kind === 'van' || kind === 'coupe') && rng.chance(ph === 'summer' ? 0.34 : 0.22);
-    const v = g.vehicles.spawn(kind, x, z, Math.atan2(dx, dz), vis ? VISITOR_PAINT[rng.int(0, VISITOR_PAINT.length - 1)] : undefined);
+    const car = realCar(kind, x, z);
+    const v = g.vehicles.spawn(car, x, z, Math.atan2(dx, dz), vis ? VISITOR_PAINT[rng.int(0, VISITOR_PAINT.length - 1)] : undefined);
     v.driver = 'ai';
     d.v = v; d.e = e; d.to = to; d.lane = lane; d.off = off; d.turn = null;
     d.wid = this.newWid();
     this.byVeh.set(v, d);
     d.next = this.pick(d, e, to);
     this.plan(d);
-    d.cruise = Math.min(rng.range(8.5, 12.5) * (e.lanes === 2 ? 1.1 : 1), SPECS[kind].topSpeed * 0.5);
+    d.cruise = Math.min(rng.range(8.5, 12.5) * (e.lanes === 2 ? 1.1 : 1), SPECS[car].topSpeed * 0.5);
     if (kind === 'bus') d.cruise = Math.min(d.cruise, 8.5);
     if (vis && ph === 'fall') d.cruise *= 0.62;
     this.fresh(d);

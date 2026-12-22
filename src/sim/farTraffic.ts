@@ -19,7 +19,7 @@ import { RNG, clamp } from '../core/util';
 import type { RoadEdge, RoadNode } from '../world/plan';
 import { groundAt, setGroundHint, streetSurface } from '../world/plan';
 import type { StreetGraph } from '../world/streets';
-import { SPECS, type VehicleKind } from '../ent/vehicleSpecs';
+import { SPECS, realCar, type VehicleKind } from '../ent/vehicleSpecs';
 import type { FarPut } from '../ent/vehicle';
 import { season } from '../world/season';
 import { VISITOR_PAINT } from '../world/seasonData';
@@ -285,10 +285,11 @@ export class FarTraffic {
     const plan = this.game.plan, d = plan.districtAt(c.px[i], c.pz[i]);
     const kind = this.traffic.kindFor(d, false, c.main, rng);
     const ph = season.phase, vis = (ph === 'summer' || ph === 'fall') && (kind === 'sedan' || kind === 'hatch' || kind === 'van' || kind === 'coupe') && rng.chance(ph === 'summer' ? 0.34 : 0.22);
-    const cols = SPECS[kind].colors, color = kind === 'cmax' ? cols[0] : vis ? VISITOR_PAINT[rng.int(0, VISITOR_PAINT.length - 1)] : cols[Math.floor(rng.next() * cols.length)];
+    // (The real cars of Dec 22: the same dice, a paint of its own.)
+    const car = realCar(kind, c.px[i] + l * 1.7, c.pz[i] + dir * 1.7), cols = SPECS[car].colors, color = kind === 'cmax' ? cols[0] : vis ? VISITOR_PAINT[rng.int(0, VISITOR_PAINT.length - 1)] : cols[Math.floor(rng.next() * cols.length)];
     const mul = rng.range(0.9, 1.1), e = c.segs[c.seg[i]].e;
     // (out: false until it is first seen outside the simulated ring, so cars laid out inside it are not handed over.)
-    return { s, v: sp * mul, mul, lane: l, off: railOff(e, Math.min(l, lanesOf(e) - 1)), kind, color, keep: rng.next(), on: true, stop: 0, brake: false, out: false, vis: true, visF: -99 };
+    return { s, v: sp * mul, mul, lane: l, off: railOff(e, Math.min(l, lanesOf(e) - 1)), kind: car, color, keep: rng.next(), on: true, stop: 0, brake: false, out: false, vis: true, visF: -99 };
   }
 
   /** Each car's next stop line. */

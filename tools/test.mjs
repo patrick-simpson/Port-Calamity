@@ -35,7 +35,7 @@ const solos = () => fs.readdirSync(path.join(ROOT, 'tools')).filter((d) => fs.ex
 
 const SETS = {
   quick: { retry: false, limit: 5, list: () => [
-    t('tools/casino/poker.mjs'), t('tools/casino/rtp.mjs'), t('tools/casino/vt.mjs'), t('tools/events/calendar.mjs'), t('tools/models/check.mjs'),
+    t('tools/casino/poker.mjs'), t('tools/casino/rtp.mjs'), t('tools/casino/vt.mjs'), t('tools/cars/wire.mjs'), t('tools/events/calendar.mjs'), t('tools/models/check.mjs'),
     ...(fs.existsSync(path.join(SERVER, 'node_modules')) ? [
       s('local.mjs'), s('local.mjs', '--home'), s('saves.mjs'), s('saves.mjs', '--worker'), s('telnet.mjs'), s('telnet.mjs', '--worker')] : []),
   ] },

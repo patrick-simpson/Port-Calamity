@@ -13,7 +13,7 @@ import { Christmas } from '../world/christmas';
 import { Sky } from '../world/sky';
 import { SunShafts } from '../world/sunShafts';
 import { Vehicles } from '../ent/vehicle';
-import { SPECS, commonKind } from '../ent/vehicleSpecs';
+import { SPECS, commonKind, realCar } from '../ent/vehicleSpecs';
 import { cabSpots } from '../game/cabRank';
 import { People } from '../ent/character';
 import { Ragdolls } from '../ent/ragdoll';
@@ -301,7 +301,7 @@ export class Game {
     const cabs = cabSpots(plan, plan.parking, 0);
     for (const s of plan.parking) {
       let roll = rng.next();
-      const dice = commonKind(rng.next()), kind = cabs.has(s) ? 'taxi' as const : dice;
+      const dice = commonKind(rng.next()), kind = cabs.has(s) ? 'taxi' as const : realCar(dice, s.x, s.z);
       const tint = rng.next();
       const colors = SPECS[kind].colors;
       const spot: ParkedSpot = { x: s.x, z: s.z, h: s.h, kind, color: colors[Math.floor(tint * colors.length)], roll, v: null };
