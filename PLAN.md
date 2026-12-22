@@ -41,6 +41,31 @@ the "Room 404" door, typed cheat words, the pun shop signs, the WDOOF billboard.
 Still owed: the pause-menu stat "Mistakes made: 0*" belongs to the M4 menu (the M1
 pause card shows it already).
 
+### Open items, the picture pass: Dec 21, ET
+
+Aim: a still from normal play looks clean, solid and rich, in winter (the default now) and in summer. Judged from
+`node tools/photo/picture.mjs <dir>` (the same places, hours and cameras every time; `seq-*` are consecutive frames of a slow glide
+with a map of what flickers; `--glide 0.004` and `--ss 2` say how much of that is real shimmer).
+What was built:
+1. Trees (tools/blender/flora.py, src/world/floraAssets.ts): sprays of leaves on twigs in place of discs of leaves, crowns shaded
+   by depth, softer bark, a wind. In winter each leaf card shows a bare spray and half the sprays are left out (BARE_THIN); the
+   shadow does the same. Levels of detail change one spray at a time (`aTip`), so there is no stipple. Far trees are one card
+   that turns to the camera. Hedges and the park's flower beds are models on medium and high; phones keep the blocks.
+2. Winter ground (src/world/snowCover.ts, src/fx/snow.ts, tools/blender/snowbank.py -> models/snowbank.glb): wheel tracks down to
+   wet asphalt from each road's lanes (`userData.snowLanes`), slush between, modelled banks along the kerbs. The mainland's
+   streets are drawn with the plain asphalt material and have no lanes to go by: thin old snow in broad patches there.
+3. Streets (urbanDetail.ts, materials.ts, ground.ts): cracks that wander, paint worn off in chips (`?urbmark=0` is off), gutter dirt,
+   calmer lawns. Traffic signals from Blender (props.py `signal`), near the camera only.
+4. Light (sky.ts, post.ts): shadows firm by the player and softer to 70 m, faded at the map's edge; lighter corners.
+Cost, old and new build open together with batches taken in turn (RTX 4050, 1080p, high, 24 rounds, median of the paired
+differences): Gull Heights +0.13 ms summer, +0.25 winter; downtown +0.03, +0.45; Mercy Park +0.76, +0.41. Low has no shadow maps, the
+same draw calls and slightly fewer triangles. Separate runs drift by 2 ms and more here and are no use for this. Modelled hedges
+throw no shadow: the box they stand round does.
+Owed: the mainland's signals (streetSignals.ts, arms of any length) are still boxes; bare twigs flicker more in motion than the
+stumps they replace (2 samples a pixel is few for them); far bare trees go dark against the sun; summer crowns are still a
+little clumpy close to; blank walls and plain cream kerbs downtown; the snow in shade on a sidewalk is flat; far cypresses wear a
+white cap; the first visit to some places still stalls while a shader compiles (it did before this too).
+
 ### Open items, V6: faces, hands and walks: Dec 11, ET
 
 Builder Opus. V5's "Owed to V6" list, judged at 3-12 m (the `mid`, `midnear`, `nightmid` crowd views and a walking third-person

@@ -573,6 +573,8 @@ interface Kind {
   N: number; M: number; cut: number;
   /** The middle model stays in its mesh out to here, for its shadow. */
   cast: number;
+  /** Whether the middle model throws a shadow (then it is kept even where it is not seen). */
+  casts: boolean;
   /** Turns in autumn, bare in winter. */
   dec: boolean;
 }
@@ -635,7 +637,8 @@ export class TreeField {
       const dec = DECIDUOUS.test(name);
       const imp: Kind['imp'] = info.cell >= 0 && info.hw && info.h ? [info.cell + (dec ? DEC_CELL : 0), info.hw, info.h, (info.yc ?? 0.6) * info.h] : null;
       // A hedge has no impostor: its middle model carries on to where a hedge is a line a pixel high.
-      const cut = imp ? M : 130;
+      // Nor does it throw a shadow of its own: the plain core or planter it stands round throws the same one for nothing.
+      const cut = imp ? M : 100, casts = !!imp;
       const tag = small ? 's' : 't';
       const mk = (g: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, cast: boolean): THREE.InstancedMesh => {
         const mesh = new THREE.InstancedMesh(g, material, n);
@@ -650,8 +653,8 @@ export class TreeField {
         return mesh;
       };
       const near = mk(g0, mat('n' + tag, [-2, -1, N - BAND_N, N], dec), false);
-      const mid = mk(g1, mat('m' + tag + (imp ? '' : 'x'), [N - BAND_N, N, cut - BAND_M, cut], dec), true);
-      this.kinds.push({ n, m, c, near, mid, imp, N, M, cut, cast: Math.max(cut, S), dec });
+      const mid = mk(g1, mat('m' + tag + (imp ? '' : 'x'), [N - BAND_N, N, cut - BAND_M, cut], dec), casts);
+      this.kinds.push({ n, m, c, near, mid, imp, N, M, cut, cast: casts ? Math.max(cut, S) : cut, casts, dec });
       if (imp) farCount += n;
     }
     if (farCount) {
@@ -689,7 +692,7 @@ export class TreeField {
       let nn = 0, nm = 0, chN = 0, chM = 0;
       const nearM = k.near ? (k.near.instanceMatrix.array as Float32Array) : null, nearC = k.near ? (k.near.instanceColor!.array as Float32Array) : null;
       const midM = k.mid ? (k.mid.instanceMatrix.array as Float32Array) : null, midC = k.mid ? (k.mid.instanceColor!.array as Float32Array) : null;
-      const N2 = (k.N + PAD) ** 2, M2 = (k.cast + PAD) ** 2, I2 = k.imp ? Math.max(0, k.M - BAND_M - PAD) ** 2 : Infinity;
+      const N2 = (k.N + PAD) ** 2, O2 = Math.max(0, k.N - BAND_N - PAD) ** 2, M2 = (k.cast + PAD) ** 2, I2 = k.imp ? Math.max(0, k.M - BAND_M - PAD) ** 2 : Infinity;
       for (let i = 0; i < k.n; i++) {
         const dx = k.m[i * 16 + 12] - _p.x, dz = k.m[i * 16 + 14] - _p.z, d2 = dx * dx + dz * dz;
         if (d2 > M2 && (d2 < I2 || d2 > F2)) continue;
@@ -699,7 +702,7 @@ export class TreeField {
         const mo = i * 16, co = i * 3;
         // The full model casts no shadow, so it need not be drawn unseen. The middle one does, so it must.
         if (d2 < N2 && seen && nearM) { if (putChanged(nearM, nn * 16, k.m, mo, 16)) chN |= 1; if (putChanged(nearC!, nn * 3, k.c, co, 3)) chN |= 2; nn++; }
-        if (d2 < M2 && midM) { if (putChanged(midM, nm * 16, k.m, mo, 16)) chM |= 1; if (putChanged(midC!, nm * 3, k.c, co, 3)) chM |= 2; nm++; }
+        if (d2 < M2 && midM && (k.casts || (seen && d2 > O2))) { if (putChanged(midM, nm * 16, k.m, mo, 16)) chM |= 1; if (putChanged(midC!, nm * 3, k.c, co, 3)) chM |= 2; nm++; }
         if (d2 > I2 && d2 <= F2 && seen && fm && k.imp) {
           if (putChanged(fm, nf * 16, k.m, mo, 16)) chF |= 1;
           if (putChanged(fc!, nf * 3, k.c, co, 3)) chF |= 2;
