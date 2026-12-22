@@ -104,6 +104,8 @@ export class Menu {
   private cross = false;
   private sea = '';
   private raf = 0;
+  /** The closing fade's timer. */
+  private bye = 0;
   private padPrev: boolean[] = [];
   private padT = 0;
   /** The Controls page is waiting for a key: which action and which of its two slots. */
@@ -217,6 +219,8 @@ export class Menu {
 
   private show(): void {
     this.open = true;
+    clearTimeout(this.bye);
+    this.root.classList.remove('bye');
     this.root.classList.add('on');
     this.root.classList.toggle('touch', this.game.input.touch);
     this.confirmEl.classList.remove('on');
@@ -230,7 +234,11 @@ export class Menu {
   private hide(): void {
     this.open = false;
     this.rbPanel.reset();
+    // The game is already running again under it: the sheet only fades off (menu.css), and takes no taps while it does.
     this.root.classList.remove('on', 'wd');
+    this.root.classList.toggle('bye', !this.game.frozen);
+    clearTimeout(this.bye);
+    this.bye = window.setTimeout(() => this.root.classList.remove('bye'), 170);
     this.wardrobe.hide();
     cancelAnimationFrame(this.raf);
   }

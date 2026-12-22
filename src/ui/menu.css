@@ -18,7 +18,13 @@
   line-height: 1.2;
   pointer-events: auto;
 }
-#menu.on { display: flex; }
+#menu.on { display: flex; animation: mn-dim 0.16s ease-out both; }
+/* Closing: the game is back at once and the sheet fades off over it. */
+#menu.bye { display: flex; pointer-events: none; animation: mn-off 0.15s ease-in both; }
+#menu.bye .mn-card { animation: mn-down 0.15s ease-in both; }
+@keyframes mn-dim { from { background-color: rgba(20, 33, 61, 0); } }
+@keyframes mn-off { to { opacity: 0; } }
+@keyframes mn-down { to { transform: translateY(0.5em); } }
 /* The M1 pause card is replaced by this. */
 #hud .hud-pause { display: none !important; }
 
@@ -34,7 +40,11 @@
   animation: mn-in 0.16s ease-out both;
 }
 @keyframes mn-in { from { opacity: 0; transform: translateY(0.6em); } to { opacity: 1; transform: none; } }
-body.reduced-motion .mn-card, body.reduced-motion .mn-slip { animation: none; }
+/* A page of the file comes up as it is turned to. */
+#menu.on .mn-pane.on { animation: mn-page 0.13s ease-out both; }
+@keyframes mn-page { from { opacity: 0; } to { opacity: 1; } }
+body.reduced-motion #menu .mn-card, body.reduced-motion #menu .mn-slip, body.reduced-motion #menu.on .mn-pane.on { animation: none; }
+@media (prefers-reduced-motion: reduce) { #menu .mn-card, #menu .mn-slip, #menu.on .mn-pane.on { animation: none; } }
 
 .mn-lbl {
   font-family: var(--f-mono);
