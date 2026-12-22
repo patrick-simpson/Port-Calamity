@@ -903,7 +903,7 @@ export class Fx {
   /** Off a wet road: a fine fan of water behind the tyre that falls and is gone in a second, and the drops in it. */
   private spray(cl: TyreSmoke, v: Vehicle, x: number, y: number, z: number, k: number, sp: number, back: number): void {
     cl.add(SPRAY, x + sym() * 0.12, y + 0.08, z + sym() * 0.12, v.vx * 0.5 + sym() * 0.8, 1 + rnd() * (0.6 + sp * 0.05), v.vz * 0.5 + sym() * 0.8,
-      0.6 + rnd() * 0.5, 0.32 + rnd() * 0.12, 1.3 + rnd() * 0.7 + sp * 0.025, (0.1 + 0.14 * rnd()) * clamp01(k * 1.5), back);
+      0.6 + rnd() * 0.5, 0.32 + rnd() * 0.12, 1.3 + rnd() * 0.7 + sp * 0.025, (0.15 + 0.17 * rnd()) * clamp01(k * 1.5), back);
     if (rnd() > 0.45 * k) return;
     const A = this.A, i = A.add(x + sym() * 0.12, y + 0.1, z + sym() * 0.12, v.vx * 0.45 + sym() * 1.6, 1.4 + rnd() * 2.2, v.vz * 0.45 + sym() * 1.6, 0.7, 0.02 + rnd() * 0.02, 0.02, 0.82, 0.88, 0.94, 0.55);
     A.cell[i] = C_DOT; A.grav[i] = 9.8; A.drag[i] = 0.4; A.streak[i] = 0.03; A.bounce[i] = DIE; A.floor[i] = y; A.rotV[i] = 0;

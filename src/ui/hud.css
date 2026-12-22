@@ -1007,5 +1007,7 @@ body.acc-calm .hud-heat.a .hud-pips, body.acc-calm .hud-heat.b .hud-pips, body.a
 @media (prefers-reduced-motion: reduce) {
   .hud-delta.a, .hud-delta.b { animation-name: hud-still; }
   .hud-amt.a, .hud-amt.b { animation: none; }
+  .hud-stamp.a .hud-stamp-in, .hud-stamp.b .hud-stamp-in { animation-name: hud-still-stamp; }
 }
 @keyframes hud-still { 0%, 100% { opacity: 0; } 8%, 75% { opacity: 1; } }
+@keyframes hud-still-stamp { 0%, 100% { opacity: 0; transform: rotate(-5deg); } 5%, 86% { opacity: 1; transform: rotate(-5deg); } }

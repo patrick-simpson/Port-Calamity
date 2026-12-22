@@ -41,6 +41,29 @@ the "Room 404" door, typed cheat words, the pun shop signs, the WDOOF billboard.
 Still owed: the pause-menu stat "Mistakes made: 0*" belongs to the M4 menu (the M1
 pause card shows it already).
 
+### Tyre smoke, marks, chase camera and body lean: Dec 21, ET
+
+The aim was the smoothness of a drift clip the owner picked as a baseline, in this game's own realistic look.
+1. Smoke (`src/fx/smoke.ts`, new; high and medium): puffs laid along each rear wheel's path go into two half-size targets
+   (surface direction, thickness, distance, colour), and one quad lights the whole cloud: sun, sky, shaded underside, a short
+   shadow march, soft against last frame's depth, its own depth for this frame's. The post pass reads its cover so no ambient
+   occlusion is drawn over it. Rubber, wet-road spray, sand, turf and snow. q=low keeps the painted puffs; `?smoke=cards`
+   shows them on any quality, for comparing.
+2. Marks (`src/fx/skids.ts`): 6,000 quads (3,000 on low) in chunks, about five minutes on the road, faded in the shader with no
+   rewriting, feathered over 1.8 m at both ends, tyre-wide, front tyres too when well sideways.
+3. Chase camera (`src/core/camera.ts`): exact solutions for following a moving car, so the trailing distance no longer changes
+   with frame length; it aims by a smoothed nose heading; wall feelers work in cars too.
+4. Body (`src/ent/vehicle.ts`, `sway`): roll, squat and dive on a spring from the real acceleration. Drawn only.
+5. Cash and stamps (`src/ui/hud.css`) ease in and out; with reduced motion they only fade.
+`node tools/feel/drift.mjs` takes the pictures and the numbers (sets: main seq top soft lean cam wall pair gpu).
+
+Owed:
+- Smoke is not lit by headlights, brake lights or street lamps at night; it only takes the sky and the moon.
+- Other players' cars make no smoke or marks: their slip is not in the network messages, and those were not changed.
+- Smoke does not know about walls: a slide stopped against a building pushes puffs into it, where they are cut by depth.
+- Marks are per player and are gone after a reload. On park grass they are the same dark strips as on the road.
+- Checked on one laptop only. No phone was tried.
+
 ### Open items, V6: faces, hands and walks: Dec 11, ET
 
 Builder Opus. V5's "Owed to V6" list, judged at 3-12 m (the `mid`, `midnear`, `nightmid` crowd views and a walking third-person

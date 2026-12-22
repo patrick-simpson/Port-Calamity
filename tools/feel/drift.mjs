@@ -9,6 +9,8 @@
 //   lean   the body: squat on the power, dive on the brakes, roll in a bend, from outside
 //   wall   no pictures: a minute of rough driving down streets and into walls; is the lens ever in one, or cut off by one
 //   gpu    no pictures: milliseconds of GPU and script per frame, in a slide full of smoke and on a clean straight
+//   pair   no pictures: what the smoke and the marks themselves cost: one frozen moment drawn over and over with each hidden in turn,
+//          so other work on the machine falls on every case alike
 //   cam    no pictures: how evenly the camera moves (jerk) at 60, 30, 144 and uneven frame rates
 // Browsers are muted (pw.mjs).
 import fs from 'node:fs';
@@ -117,6 +119,34 @@ if (SET.includes('gpu')) {
       return { gpu: st(gpu), cpu: st(cpu), calls, live: g.fx.live };
     }, sp > 0)));
   }
+}
+if (SET.includes('pair')) for (let k = 0; k < 3; k++) {
+  await begin(); await t.game(() => window.__run(2.6));
+  console.log('pair', Q, JSON.stringify(await t.page.evaluate(async () => {
+    const G = window.__game, g = G.game, gl = g.renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), cl = g.fx.cloud, marks = [];
+    g.scene.traverse((o) => { if (o.isMesh && o.renderOrder === 3 && o.material.uniforms?.uTint) marks.push(o); });
+    const smoke = cl ? [cl.mesh] : [g.fx.A.mesh], draw = cl && cl.draw.bind(cl);
+    const show = (l, on) => { for (const m of l) m.layers.mask = on ? 1 : 0; };
+    const T = { all: [], noSmoke: [], noMarks: [] }, C = { all: [], noSmoke: [], noMarks: [] }, calls = {};
+    const names = Object.keys(T);
+    for (let i = 0; i < 180; i++) {
+      const n = names[(i + ((i / 3) | 0)) % 3];
+      show(smoke, n !== 'noSmoke'); show(marks, n !== 'noMarks'); if (cl) cl.draw = n === 'noSmoke' ? () => {} : draw;
+      const q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); const a = performance.now(); g.render(); const b = performance.now(); gl.endQuery(ext.TIME_ELAPSED_EXT);
+      calls[n] = g.renderer.info.render.calls;
+      await new Promise((res) => { const p = () => (gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) ? res() : setTimeout(p, 1)); p(); });
+      if (!gl.getParameter(ext.GPU_DISJOINT_EXT) && i > 8) { T[n].push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); C[n].push(b - a); } gl.deleteQuery(q);
+    }
+    show(smoke, true); show(marks, true); if (cl) delete cl.draw;
+    // Script of a tick's share for the smoke, over many goes: a clock tick is too coarse for one.
+    let st = 0; { const p = cl ?? g.fx.A, a = performance.now(); for (let i = 0; i < 400; i++) p.step(1e-6, 0, 0); st = (performance.now() - a) / 400; }
+    let pk = 0; if (cl) { const a = performance.now(); for (let i = 0; i < 400; i++) cl.pack(g.camera); pk = (performance.now() - a) / 400; }
+    // The quarter-way value: the least disturbed frames without trusting the single luckiest.
+    const at = (l, f) => { l.sort((x, y) => x - y); return +l[Math.floor(l.length * f)].toFixed(3); };
+    const o = { live: cl ? cl.live : g.fx.A.live, stepMs: +st.toFixed(3), packMs: +pk.toFixed(3), calls };
+    for (const n of names) o[n] = { gpuQ1: at(T[n], 0.25), gpuMed: at(T[n], 0.5), gpu99: at(T[n], 0.99), cpuMed: at(C[n], 0.5) };
+    return o;
+  })));
 }
 if (SET.includes('cam')) {
   const res = await t.game((G, S) => {
