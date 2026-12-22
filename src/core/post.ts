@@ -224,6 +224,9 @@ uniform sampler2D tAO;
 uniform sampler2D tBloom;
 uniform vec2 uHalf;
 uniform float uAO;
+uniform sampler2D tSmoke;
+uniform sampler2D tSmokeZ;
+uniform float uSmoke;
 uniform float uBloom;
 uniform float uPeak;
 uniform float uExposure;
@@ -353,6 +356,11 @@ void main() {
     float fog = exp(-uFogDensity * uFogDensity * z * z);
     float lum = dot(col, LUMA) * uExposure;
     shown = mix(1.0, ao * ao, uAO * fog * (1.0 - 0.6 * smoothstep(0.6, 2.0, lum)));
+    // Smoke off the tyres stands in front of the crease too, but writes no depth: it says itself where it is (fx/smoke.ts).
+    if (uSmoke > 0.5) {
+      vec4 s = texture2D(tSmokeZ, vUv);
+      if (s.a > 0.01) shown = mix(shown, 1.0, texture2D(tSmoke, vUv).a * smoothstep(0.0, 0.7, z - s.x / s.a));
+    }
     col *= shown;
   }
   vec3 glow = texture2D(tBloom, vUv).rgb * uBloom;
@@ -516,7 +524,7 @@ export class Post {
     this.upMat = pass(UP_FRAG, { tSrc: tex(), uTexel: v2(), uGain: num(1) }, { blending: THREE.AdditiveBlending, transparent: true });
     this.compMat = pass(COMPOSITE_FRAG, {
       tColor: tex(this.sceneRT.texture), tDepth: tex(depth), tAO: tex(this.aoA.texture), tBloom: tex(this.mips[0].texture),
-      uNearFar: v2(), uHalf: v2(), uAO: num(1), uBloom: num(0), uPeak: num(1e6), uExposure: num(1), uFogDensity: num(0), uGrade: num(1), uDebug: num(0), uFxaa: num(1), uTexel: v2(), uEdge: { value: this.fxaaEdge },
+      uNearFar: v2(), uHalf: v2(), uAO: num(1), tSmoke: { value: null }, tSmokeZ: { value: null }, uSmoke: num(0), uBloom: num(0), uPeak: num(1e6), uExposure: num(1), uFogDensity: num(0), uGrade: num(1), uDebug: num(0), uFxaa: num(1), uTexel: v2(), uEdge: { value: this.fxaaEdge },
       tLut: tex(lutTex), uLut: lutOn,
     }, { toneMapped: true, defines: this.defines() });
     loadLut();
@@ -654,6 +662,9 @@ export class Post {
     const fog = g.scene.fog;
     cu.uFogDensity.value = fog instanceof THREE.FogExp2 ? fog.density : 0;
     cu.uAO.value = this.aoOn ? AO_STRENGTH * this.ao : 0;
+    const smoke = g.fx?.cloud;
+    cu.uSmoke.value = smoke?.shown ? 1 : 0;
+    if (smoke) { cu.tSmoke.value = smoke.rt.textures[0]; cu.tSmokeZ.value = smoke.rt.textures[1]; }
     cu.uFxaa.value = this.fxaa ? 1 : 0;
     cu.uExposure.value = exposure;
     // The chain sums its levels (by weight), and it was built after exposure while

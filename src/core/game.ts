@@ -399,8 +399,12 @@ export class Game {
       this.camera.lookAt(this.view.target);
     }
     this.renderer.info.reset();
+    // The wheels' smoke, sorted for this camera (fx/smoke.ts), then drawn small on its own before the scene.
+    const cloud = this.fx?.cloud ?? null;
+    cloud?.pack(this.camera);
     // Buffers that changed this frame move to the copy the GPU is not still reading (core/flip.ts).
     flip.swap();
+    cloud?.draw(this.renderer);
     if (this.post?.enabled) this.post.render();
     else {
       carSsr.uSsrOn.value = carSsr.uRevOn.value = 0; // the car reflections' copy of the last frame is not being kept
