@@ -781,10 +781,11 @@ export class Fx {
     if (v.onGround && air > 0.3) {
       // Landing: the suspension bottoms out and whatever was lying on the surface goes up.
       const n = Math.round((5 + Math.min(air, 1.5) * 12) * lod);
+      const white = this.snowAt(v.x, v.z, !soft);
       for (let i = 0; i < n; i++) {
         const fb = i & 1 ? 0.5 : -0.5, side = i & 2 ? 1 : -1;
         const wx = v.x + s * sp.wheelbase * fb - c * ht * side, wz = v.z + c * sp.wheelbase * fb + s * ht * side;
-        this.dust(wx, v.y + 0.1, wz, v.vx * 0.3 - c * side * (1 + rnd() * 2), v.vz * 0.3 + s * side * (1 + rnd() * 2), soft ? 1 : 0.5, soft);
+        this.dust(wx, v.y + 0.1, wz, v.vx * 0.3 - c * side * (1 + rnd() * 2), v.vz * 0.3 + s * side * (1 + rnd() * 2), soft ? 1 : 0.5, soft, white);
       }
     }
 
@@ -803,7 +804,7 @@ export class Fx {
       while (st.dust >= 1) {
         st.dust -= 1;
         const side = rnd() < 0.5 ? 1 : -1;
-        this.dust(rx - c * ht * side, v.y + 0.12, rz + s * ht * side, v.vx * 0.25, v.vz * 0.25, 1, true);
+        this.dust(rx - c * ht * side, v.y + 0.12, rz + s * ht * side, v.vx * 0.25, v.vz * 0.25, 1, true, this.snowAt(rx, rz, false));
       }
     }
 
@@ -859,14 +860,15 @@ export class Fx {
    */
   private wheels(cl: TyreSmoke, v: Vehicle, st: CarFx, dt: number, d2: number, soft: boolean, rx: number, rz: number, cx: number, sx: number): void {
     const sp = Math.hypot(v.vx, v.vz), g = this.game, on = st.on;
-    const wet = Math.max(g.sky.wet, roads.wet), snow = clamp01(g.sky.slick ?? 0);
+    const wet = Math.max(g.sky.wet, roads.wet);
     let smoke = 0, spray = 0, soil = 0;
     // The kind of ground costs a lookup or two: only asked while something could come off it.
     const busy = v.onGround && (v.slip > 0.25 || sp > 3);
     const ground = busy && (soft || v.slip > 0.25) ? this.loose(rx, rz, soft) : RUBBER;
-    if (busy && ground !== RUBBER) soil = sp > 3 ? clamp01(sp / 16 + 0.1) * (0.35 + 0.65 * clamp01(v.slip * 1.6)) * (1 - 0.6 * wet) : 0;
+    const snow = busy ? this.snowAt(rx, rz, ground === RUBBER) : 0;
+    if (busy && ground !== RUBBER) soil = sp > 3 ? clamp01(sp / 16 + 0.1) * (0.35 + 0.65 * clamp01(v.slip * 1.6)) * (1 - 0.6 * wet * (1 - snow)) : 0;
     else if (busy) {
-      if (v.slip > 0.25) smoke = clamp01((v.slip - 0.22) / 0.42) * (1 - 0.78 * wet) * (1 - 0.8 * snow);
+      if (v.slip > 0.25) smoke = clamp01((v.slip - 0.22) / 0.42) * (1 - 0.78 * wet) * (1 - 0.95 * snow);
       if (wet > 0.15 && sp > 6 && d2 < 6400) spray = wet * clamp01((sp - 5) / 20) * (0.45 + 0.55 * v.slip) + wet * 0.5 * clamp01(v.slip - 0.3);
       if (snow > 0.2 && v.slip > 0.25) soil = snow * clamp01(v.slip * 1.4) * clamp01(sp / 6);
     }
@@ -887,7 +889,7 @@ export class Fx {
         const pick = rnd() * all;
         if (pick < a) this.rubber(cl, v, px, v.y, pz, a, back, Math.sqrt(thin));
         else if (pick < a + b) this.spray(cl, v, px, v.y, pz, b, sp, back);
-        else this.soil(cl, v, px, v.y, pz, c, snow > 0.2 && ground === RUBBER ? SNOW : ground, back);
+        else this.soil(cl, v, px, v.y, pz, c, snow > 0.02 && (ground === RUBBER || rnd() < snow) ? SNOW : ground, back);
       }
     }
     st.seen = true;
@@ -909,16 +911,24 @@ export class Fx {
     A.cell[i] = C_DOT; A.grav[i] = 9.8; A.drag[i] = 0.4; A.streak[i] = 0.03; A.bounce[i] = DIE; A.floor[i] = y; A.rotV[i] = 0;
   }
 
+  /** 0..1 how much of what a wheel throws up here is snow: off the road it lies thick early; the ploughs clear their lanes. */
+  private snowAt(x: number, z: number, road: boolean): number {
+    const sky = this.game.sky;
+    if (!road) return clamp01((sky.snowCover - 0.1) / 0.25);
+    const slick = clamp01(sky.slick ?? 0), mark = slick > 0.02 ? roads.markAt(x, z) : 0;
+    return slick * (mark === 0 ? 1 : mark === 2 ? 0 : 0.2);
+  }
+
   /** Sand, turf or snow dug up: a low rolling cloud that settles, with the odd clod in it. */
   private soil(cl: TyreSmoke, v: Vehicle, x: number, y: number, z: number, k: number, kind: number, back: number): void {
     const turf = kind === TURF;
     cl.add(kind, x + sym() * 0.12, y + 0.08, z + sym() * 0.12, v.vx * 0.28 + sym() * 0.7, 0.7 + rnd() * 0.9, v.vz * 0.28 + sym() * 0.7,
       (turf ? 1.3 : 1.8) + rnd() * 1.4, 0.36 + rnd() * 0.16, (turf ? 1.5 : 2) + rnd() * 1.2, ((turf ? 0.2 : 0.3) + 0.2 * rnd()) * clamp01(k * 1.3), back);
     if (rnd() > (turf ? 0.5 : 0.25) * k) return;
-    const A = this.A, sh = 0.7 + rnd() * 0.5, leaf = turf && rnd() < 0.45, sz = 0.03 + rnd() * (turf ? 0.07 : 0.03);
+    const A = this.A, sh = kind === SNOW ? 1.3 + rnd() * 0.2 : 0.7 + rnd() * 0.5, leaf = turf && rnd() < 0.45, sz = 0.03 + rnd() * (turf ? 0.07 : 0.03);
     const i = A.add(x + sym() * 0.15, y + 0.12, z + sym() * 0.15, v.vx * 0.3 + sym() * 1.8, 1.8 + rnd() * 2.8, v.vz * 0.3 + sym() * 1.8, 1.4 + rnd() * 0.8, sz, sz,
       (kind === SNOW ? 0.85 : leaf ? 0.09 : kind === SAND ? 0.42 : 0.13) * sh, (kind === SNOW ? 0.88 : leaf ? 0.16 : kind === SAND ? 0.33 : 0.085) * sh, (kind === SNOW ? 0.94 : leaf ? 0.04 : kind === SAND ? 0.2 : 0.05) * sh, 1);
-    A.grav[i] = 9.8; A.drag[i] = 0.3; A.bounce[i] = 0; A.floor[i] = y + 0.015; A.cell[i] = C_CHIP; A.fadeK[i] = 3; A.rotV[i] = sym() * 12;
+    A.grav[i] = 9.8; A.drag[i] = 0.3; A.bounce[i] = 0; A.floor[i] = y + 0.015; A.cell[i] = kind === SNOW ? C_DOT : C_CHIP; A.fadeK[i] = 3; A.rotV[i] = sym() * 12;
   }
 
   /** One puff of burnt rubber at a wheel (q=low, and what a rocket leaves). Hangs where it was made and drifts off on the wind. */
@@ -957,10 +967,10 @@ export class Fx {
     if (this.fxs) { this.play(A, i, ST_0, ST_N, 0, ST_N - 1); A.erode[i] = 0.3; A.a[i] *= 1.5; A.rot[i] = sym() * 0.2; A.rotV[i] = sym() * 0.2; }
   }
 
-  private dust(x: number, y: number, z: number, vx: number, vz: number, amount: number, sand: boolean): void {
-    const A = this.A, k = 0.85 + rnd() * 0.3;
+  private dust(x: number, y: number, z: number, vx: number, vz: number, amount: number, sand: boolean, snow = 0): void {
+    const A = this.A, k = 0.85 + rnd() * 0.3, c = (d: number, w: number): number => (d + (w - d) * snow) * k;
     const i = A.add(x + sym() * 0.2, y, z + sym() * 0.2, vx + sym() * 0.7, 0.4 + rnd() * 0.7, vz + sym() * 0.7,
-      1.5 + rnd() * 1.1, 0.4 + rnd() * 0.2, 1.7 + rnd() * 1.1, (sand ? 0.6 : 0.42) * k, (sand ? 0.5 : 0.4) * k, (sand ? 0.34 : 0.37) * k, (sand ? 0.3 : 0.16) * amount);
+      1.5 + rnd() * 1.1, 0.4 + rnd() * 0.2, 1.7 + rnd() * 1.1, c(sand ? 0.6 : 0.42, 1.1), c(sand ? 0.5 : 0.4, 1.12), c(sand ? 0.34 : 0.37, 1.16), (sand ? 0.3 : 0.16) * amount);
     A.drag[i] = 1.8; A.grav[i] = 0.15; A.wind[i] = 1; A.fin[i] = 0.06; A.erode[i] = 0.6;
     if (this.fxs) { this.play(A, i, DU_0, DU_N, 1, DU_N - 2); A.erode[i] = 0.3; A.rot[i] = sym() * 0.25; }
   }

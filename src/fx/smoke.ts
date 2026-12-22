@@ -20,8 +20,8 @@ import { clamp01, noise2 } from '../core/util';
 const CELL = 128;
 /** What a puff is made of. */
 export const RUBBER = 0, SPRAY = 1, SAND = 2, TURF = 3, SNOW = 4;
-/** Albedo: how pale it is, and how far it goes from grey toward the soil's brown. */
-const TONE = [0.8, 0.8, 0.86, 0.4, 0.95], TINT = [0, 0, 0.62, 1, 0];
+/** Albedo: how pale it is, and how far it goes from grey toward the soil's brown (below 0: toward snow, which is lit its own way). */
+const TONE = [0.8, 0.8, 0.86, 0.4, 0.95], TINT = [0, 0, 0.62, 1, -1];
 
 /** A lumpy ball of smoke, four of them: red, green = which way its surface faces, blue = thickness, alpha = open air in the folds. */
 function paintPuffs(): THREE.DataTexture {
@@ -189,6 +189,11 @@ void main() {
   float fwd = pow(max(dot(v, uL), 0.0), 5.0) * (1.0 - 0.75 * A.a) * 1.1;
   float up = dot(n, uUp) * 0.5 + 0.5;
   vec3 amb = mix(uGnd * 0.9, uSky, up) * (0.45 + 0.62 * open);
+  // Snow powder: light bounces about in it and comes back off the white ground, so it is as bright as the snow it came
+  // from, with only a faint blue shade in its folds. Never a dark smudge.
+  float snow = clamp(-B.z * k, 0.0, 1.0);
+  amb = mix(amb, uSky * (1.0 + 0.45 * open + 0.2 * up), snow);
+  lit = mix(lit, 0.2 + 0.68 * lit, snow);
   vec3 alb = B.y * k * mix(vec3(1.0, 1.0, 1.015), uSoil, clamp(B.z * k, 0.0, 1.0));
   // Smoke passes light on inside itself, so the shaded side is never dead: a tenth of the sun comes through anywhere.
   vec3 col = alb * (uSun * (lit * 0.98 + 0.08 * sh + fwd) + amb);

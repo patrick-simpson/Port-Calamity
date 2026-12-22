@@ -2043,6 +2043,8 @@ export class Vehicles implements VehiclesApi {
     c.susp += c.suspV * dt;
     if (c.susp > 0.15) { c.susp = 0.15; c.suspV = 0; } else if (c.susp < -0.08) { c.susp = -0.08; c.suspV = 0; }
     const lat = c.onGround ? c.yawRate * vf : 0;
+    // Left standing on a hill: the tires hold it, so there is no push, and the body comes level on its springs before it sleeps.
+    if (c.driver === null && c.vx * c.vx + c.vz * c.vz < 0.01) c.along = 0;
     // A cycle leans INTO the bend (a car's body rolls out of it), and what it sends the network is the lean: c.roll carries it.
     if (isCycleKind(sp.kind)) {
       c.rollV = damp(c.rollV, c.onGround ? clamp(-lat * 0.045, -0.5, 0.5) : 0, 8, dt);

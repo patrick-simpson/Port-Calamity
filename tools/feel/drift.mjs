@@ -6,6 +6,8 @@
 //   seq    twelve frames of the same slide, 1/12 s apart, on one sheet (seq_00.png .. seq_11.png)
 //   top    the same slide from above (tyre marks and the shape of the smoke)
 //   soft   the same on sand and on grass; wet: on a wet road
+//   winter (with --season winter) a slide in falling snow by day and night, then driving straight and sliding on the snowy beach, park and road
+//   slope  no pictures: cars left on slopes; do they all go to sleep?
 //   lean   the body: squat on the power, dive on the brakes, roll in a bend, from outside
 //   wall   no pictures: a minute of rough driving down streets and into walls; is the lens ever in one, or cut off by one
 //   gpu    no pictures: milliseconds of GPU and script per frame, in a slide full of smoke and on a clean straight
@@ -20,7 +22,7 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ?
 const OUT = arg('out', 'scratch/drift'), Q = arg('q', 'high'), HOUR = +arg('hour', 15), WX = arg('weather', 'clear'), SET = arg('set', 'main,seq,top').split(',');
 const W = +arg('w', 1920), H = +arg('h', 1080), EXTRA = arg('query', '');
 fs.mkdirSync(OUT, { recursive: true });
-const t = await boot({ query: `net=0&save=0&stage=4&road=${arg('road', 'dry')}&season=summer&q=${Q}${EXTRA ? '&' + EXTRA : ''}`, width: W, height: H });
+const t = await boot({ query: `net=0&save=0&stage=4&road=${arg('road', 'dry')}&season=${arg('season', 'summer')}&q=${Q}${EXTRA ? '&' + EXTRA : ''}`, width: W, height: H });
 await t.page.evaluate(() => {
   const G = window.__game, g = G.game;
   let s = 12345; Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
@@ -70,6 +72,29 @@ if (SET.includes('soft')) {
     await t.game(() => window.__run(1.5)); await snap(`soft_${n}.png`);
     console.log(n, await t.game(() => JSON.stringify({ soft: window.__v.soft, slip: window.__v.slip, x: window.__v.x, z: window.__v.z })));
   }
+}
+if (SET.includes('winter')) {
+  const say = async (n) => console.log(n, await t.game((G) => { const g = G.game, v = window.__v, c = (o) => o.value.toArray().map((x) => +x.toFixed(2)), u = g.fx.uni; return JSON.stringify({ cover: +g.sky.snowCover.toFixed(2), slick: +g.sky.slick.toFixed(2), wet: +g.sky.wet.toFixed(2), slip: +v.slip.toFixed(2), soft: v.soft, sun: c(u.uSun), sky: c(u.uSky), gnd: c(u.uGnd) }); }));
+  const hold = (keys, s) => t.game((G, a) => { for (let i = 0; i < a[1] * 60; i++) { window.__keys(a[0]); G.game.tick(1 / 60); } }, [keys, s]);
+  for (const [n, h, w] of [['snowfall', 14, 'snow'], ['snowfall_night', 23, 'snow'], ['rain', 14, 'rain']]) {
+    await begin(); await t.game((G, a) => { G.game.sky.ask(a[0], a[1], true); }, [h, w]); await t.page.waitForTimeout(500); await t.game(() => window.__run(2.4)); await snap(`winter_${n}.png`); await say(n);
+  }
+  // Back to the snow a winter's day starts with.
+  await t.game((G) => { G.game.sky.setSnowCover(0.45); }); await sky();
+  for (const [n, x, z, h] of [['sand', 200, 432, 1.57], ['grass', 130, -160, 1.57], ['road', SPOT.x, SPOT.z, SPOT.h]]) {
+    await begin({ x, z, h }, 14); await t.game((G) => { G.game.sky.setSnowCover(0.45); });
+    await hold(['forward'], 1); await snap(`winter_${n}_straight.png`); await say(n); await hold(['forward', 'left', 'handbrake'], 1); await snap(`winter_${n}_slide.png`); await say(n);
+  }
+}
+if (SET.includes('slope')) {
+  console.log('slope', await t.game((G) => {
+    const g = G.game, C = [], out = []; for (let x = -1200; x <= 1200; x += 40) for (let z = -1500; z <= 700; z += 40) C.push([x, z]);
+    for (const [x, z] of C.sort(() => Math.random() - 0.5).slice(0, 60)) {
+      window.__car(x, z, 0); g.player.exit(); G.step(480); const v = window.__v; if (v.sunk || v.dead) continue;
+      out.push([x, z, +((v.yF - v.yR) / v.spec.wheelbase * 100).toFixed(1), v.asleep ? 1 : 0, +v.pitchV.toFixed(4), +Math.hypot(v.vx, v.vz).toFixed(2)]);
+    }
+    return JSON.stringify({ stood: out.length, awake: out.filter((o) => !o[3]), asleepOnSlope: out.filter((o) => o[3] && Math.abs(o[2]) > 4) });
+  }));
 }
 if (SET.includes('lean')) {
   const shot = async (n, side) => { await t.game((G, side) => { const v = window.__v, s = Math.sin(v.h), c = Math.cos(v.h); const [a, b] = side ? [0, 6.2] : [-7.5, 0]; G.view(v.x + s * a + c * b, 1.1, v.z + c * a - s * b, v.x, 0.75, v.z); G.step(0); }, side); await snap(n); console.log(n, await t.game(() => { const v = window.__v; return [v.pitchV, v.rollV].map((x) => (x * 57.3).toFixed(2)).join(' '); })); await t.game((G) => G.view()); };
