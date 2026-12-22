@@ -41,27 +41,6 @@ the "Room 404" door, typed cheat words, the pun shop signs, the WDOOF billboard.
 Still owed: the pause-menu stat "Mistakes made: 0*" belongs to the M4 menu (the M1
 pause card shows it already).
 
-### Smooth: no hitches, even motion: Dec 21, ET
-
-Files: `src/core/slices.ts`, `src/core/smooth.ts`, `src/ui/dissolve.ts` (new), `src/core/warmup.ts`, `src/core/assets.ts`,
-`src/ent/vehicleAssets.ts`, `src/world/pardonsStock.ts`, `src/core/governor.ts`, `src/core/game.ts`, `src/ui/menu.*`. Checks: `tools/smooth/`.
-- What froze the picture in the first minute was mostly work between frames: car files being unpacked (40-900 ms each) and
-  Pardon's shelves being stocked (650-1,800 ms in one go). These are now generators run 3 ms a frame once play has started
-  (`slices.ts`; under the title card they still run straight through). `builds.mjs`: 286 geometries, none different.
-- Shaders: the scan is spread over frames, and a mesh never drawn before waits (3 s at most) until its program and
-  pictures are ready instead of stopping the frame (`warmup.ts`, the gate). `?gate=0`, `?slices=0` switch each off.
-- The governor moves in twentieths, sooner (1 to 1.5 s) and with only the inner picture resized, so no step shows.
-- Changes of view (a door, a respawn, a jump) melt over 240 ms; the menu fades both ways and can be interrupted.
-- Motion at 60, 90, 120 and 144 a second is even already: the step is the frame's own length. Nothing to interpolate.
-- Measuring trap: `vite build --outDir x` leaves out the compressed models (the overlay always goes to `dist`). Build, then copy.
-
-Owed (honest): the everyday frame is no cheaper (same time before and after, within the noise), so a computer that is
-too slow for 60 stays below 60; the garbage made per frame (1.3 MB, mostly traffic and crowd) was not reduced; the
-first press of a key on the title card still costs one frame of 100 to 300 ms, and the first menu opening about 100;
-the start-up freezes behind the title card (2 to 7 s blocks) are untouched; two small shadow programs are still made
-in the frame; on phones without post effects a jump redraws the old place without its cars. Getting in and out of cars and
-the day and weather changes were already eased and were left alone.
-
 ### Open items, V6: faces, hands and walks: Dec 11, ET
 
 Builder Opus. V5's "Owed to V6" list, judged at 3-12 m (the `mid`, `midnear`, `nightmid` crowd views and a walking third-person
@@ -140,6 +119,27 @@ with the eye whites darkened they read close to a photo at 3-5 m, but at 1 m the
 subtle under a street lamp (it is meant for the dark between lamps). Gait variety is in the cycle's shape, not in timing
 quirks (no hesitations, no looking at shop windows). Scarves are a band, not knit with a knot; the bag is a soft box. The
 Blender preview's dark patch on a tee's shoulder (V5) is still there in the sheets only.
+
+### Smooth: no hitches, even motion: Dec 21, ET
+
+Files: `src/core/slices.ts`, `src/core/smooth.ts`, `src/ui/dissolve.ts` (new), `src/core/warmup.ts`, `src/core/assets.ts`,
+`src/ent/vehicleAssets.ts`, `src/world/pardonsStock.ts`, `src/core/governor.ts`, `src/core/game.ts`, `src/ui/menu.*`. Checks: `tools/smooth/`.
+- What froze the picture in the first minute was mostly work between frames: car files being unpacked (40-900 ms each) and
+  Pardon's shelves being stocked (650-1,800 ms in one go). These are now generators run 3 ms a frame once play has started
+  (`slices.ts`; under the title card they still run straight through). `builds.mjs`: 286 geometries, none different.
+- Shaders: the scan is spread over frames, and a mesh never drawn before waits (3 s at most) until its program and
+  pictures are ready instead of stopping the frame (`warmup.ts`, the gate). `?gate=0`, `?slices=0` switch each off.
+- The governor moves in twentieths, sooner (1 to 1.5 s) and with only the inner picture resized, so no step shows.
+- Changes of view (a door, a respawn, a jump) melt over 240 ms; the menu fades both ways and can be interrupted.
+- Motion at 60, 90, 120 and 144 a second is even already: the step is the frame's own length. Nothing to interpolate.
+- Measuring trap: `vite build --outDir x` leaves out the compressed models (the overlay always goes to `dist`). Build, then copy.
+
+Owed (honest): the everyday frame is no cheaper (same time before and after, within the noise), so a computer that is
+too slow for 60 stays below 60; the garbage made per frame (1.3 MB, mostly traffic and crowd) was not reduced; the
+first press of a key on the title card still costs one frame of 100 to 300 ms, and the first menu opening about 100;
+the start-up freezes behind the title card (2 to 7 s blocks) are untouched; two small shadow programs are still made
+in the frame; on phones without post effects a jump redraws the old place without its cars. Getting in and out of cars and
+the day and weather changes were already eased and were left alone.
 
 ### Open items, V5: people look real at walking distance: Dec 11, ET
 
