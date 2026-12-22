@@ -432,14 +432,15 @@ export class Game {
     startPowerTip(this);
     const loop = (t: number): void => {
       requestAnimationFrame(loop);
-      // Before the frame is drawn: a change of size here is never seen half-made.
-      this.gov.frame(t);
       const dt = Math.max(0.001, (t - this.lastT) / 1000);
       this.lastT = t;
       // Smoothed over about a third of a second whatever the refresh rate; a resume gap (the tab was hidden) is not a frame.
       if (dt < 0.25) this.fps += (1 / dt - this.fps) * (1 - Math.exp(-dt / 0.35));
       if (!this.frozen) this.tick(dt);
       this.cut.watch();
+      // Before the frame is drawn, so a change of size is never seen half-made; after the melt, which copies the last picture out of
+      // the targets that a change of size empties.
+      this.gov.frame(t);
       this.render();
     };
     requestAnimationFrame(loop);

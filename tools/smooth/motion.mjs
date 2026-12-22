@@ -43,7 +43,7 @@ const count = () => pg.evaluate(() => window.__game.game.cut?.count ?? 0);
 let c0 = await count();
 await strip('jump', () => pg.evaluate(() => window.__game.teleport(140, -110, 1.57)));
 await sleep(500);
-check(await count() === c0 + 1, 'a jump across town is one dissolve', `${await count() - c0}`);
+check(await count() === c0 + (opt.mobile ? 0 : 1), opt.mobile ? 'a jump across town is a plain cut without post effects' : 'a jump across town is one dissolve', `${await count() - c0}`);
 c0 = await count();
 await pg.evaluate(() => { const H = window.__game; H.teleport(-25.5, 200, Math.PI); H.drive('coupe'); });
 await sleep(600); c0 = await count();

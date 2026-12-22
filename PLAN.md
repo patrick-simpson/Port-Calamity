@@ -130,7 +130,10 @@ Files: `src/core/slices.ts`, `src/ui/dissolve.ts` (new), `src/core/warmup.ts`, `
 - Shaders: the scan is spread over frames, and a mesh never drawn before waits (3 s at most) until its program and
   pictures are ready instead of stopping the frame (`warmup.ts`, the gate). `?gate=0`, `?slices=0` switch each off.
 - The governor moves in twentieths, sooner (1 to 1.5 s) and with only the inner picture resized, so no step shows.
-- Changes of view (a door, a respawn, a jump) melt over 240 ms; the menu fades both ways and can be interrupted.
+- Changes of view (a door, a respawn, a jump) melt over 240 ms, from the exact last picture; the menu fades
+  both ways and can be interrupted. Without post effects (phones) a jump is a plain cut: the last picture is not kept.
+- Trap: never draw from the post targets after a change of size and before the next frame (`Post.whole`). It leaves the
+  game black until the next change of size. `tools/smooth/cuts.mjs` makes both land on one frame.
 - Motion at 60, 90, 120 and 144 a second is even already: the step is the frame's own length. Nothing to interpolate.
 - Tried and taken out: skipping unmoved objects' matrices, sorting plain and instanced meshes apart, a shadow material
   for each kind of mesh. Each took work off the profile and none made a frame shorter (`framecost.mjs`: both builds open
@@ -141,8 +144,7 @@ Owed (honest): the everyday frame is no cheaper (same time before and after, wit
 too slow for 60 stays below 60; the garbage made per frame (1.3 MB, mostly traffic and crowd) was not reduced; the
 first press of a key on the title card still costs one frame of 100 to 300 ms, and the first menu opening about 100;
 the start-up freezes behind the title card (2 to 7 s blocks) are untouched; two small shadow programs are still made
-in the frame; on phones without post effects a jump redraws the old place without its cars. Getting in and out of cars and
-the day and weather changes were already eased and were left alone.
+in the frame. Getting in and out of cars and the day and weather changes were already eased and were left alone.
 
 ### Open items, V5: people look real at walking distance: Dec 11, ET
 

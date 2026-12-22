@@ -542,6 +542,7 @@ export class Post {
     const W = Math.max(8, Math.floor(w * pixelRatio)), H = Math.max(8, Math.floor(h * pixelRatio));
     if (W === this.w && H === this.h) return;
     this.w = W; this.h = H;
+    this.whole = false;
     this.sceneRT.setSize(W, H);
     const hw = Math.ceil(W / 2), hh = Math.ceil(H / 2);
     this.aoA.setSize(hw, hh);
@@ -564,7 +565,7 @@ export class Post {
    * composite's edge smoothing. The target is rebuilt on its next use.
    */
   setAA(samples: number, fxaa: boolean): void {
-    if (this.sceneRT.samples !== samples) { this.sceneRT.samples = samples; this.sceneRT.dispose(); this.ssrPrev = false; }
+    if (this.sceneRT.samples !== samples) { this.sceneRT.samples = samples; this.sceneRT.dispose(); this.ssrPrev = false; this.whole = false; }
     this.fxaa = fxaa;
   }
 
@@ -686,10 +687,18 @@ export class Post {
     this.draw(ph && this.photoMat ? this.photoMat : this.compMat, null);
 
     r.autoClear = auto;
+    this.whole = true;
   }
 
-  /** The last picture once more, from the targets it was made in: the canvas itself is empty between frames (ui/dissolve.ts). */
+  /** The targets hold a finished picture. Not after a change of size or samples, which empties them, until the next frame is drawn. */
+  whole = false;
+
+  /**
+   * The last picture once more, from the targets it was made in: the canvas itself is empty between frames (ui/dissolve.ts).
+   * Never while `whole` is false: reading an emptied target breaks it, and the game stays black until the next change of size.
+   */
   again(): void {
+    if (!this.whole) return;
     const r = this.game.renderer, auto = r.autoClear;
     r.autoClear = false;
     this.draw(this.compMat, null);

@@ -5,6 +5,10 @@
 //
 // A jump is found, not announced: the point the camera looks after moving more than a few metres in one frame. So every
 // door, now and later, gets it without asking.
+//
+// Only with post effects on: their targets still hold the picture from before the jump. Without them (phones) that
+// picture is gone by the time the jump is known, everything that moves has already moved, and drawing the old place
+// again shows it empty; keeping a copy of every frame would cost a phone more than it is worth. There a jump is a plain cut.
 
 import * as THREE from 'three';
 import type { Game } from '../core/game';
@@ -23,10 +27,6 @@ export class Dissolve {
   private ink: CanvasRenderingContext2D | null = null;
   private anim: Animation | null = null;
   private readonly at = new THREE.Vector3();
-  private readonly eye = new THREE.Vector3();
-  private readonly turn = new THREE.Quaternion();
-  private readonly eye1 = new THREE.Vector3();
-  private readonly turn1 = new THREE.Quaternion();
   private known = false;
 
   constructor(private readonly game: Game) {}
@@ -36,23 +36,20 @@ export class Dissolve {
     const g = this.game, f = g.cam?.focus;
     // Films, photographs and the spectator's cuts are cuts on purpose.
     if (!f || g.state !== 'play' || g.frozen || g.view || g.photo.open || g.cam.replay.playing || (g.spectate as { on?: boolean } | null)?.on) { this.known = false; return; }
-    const cam = g.camera;
-    if (this.known && this.at.distanceToSquared(f) > JUMP * JUMP) {
-      // The canvas is empty between frames. With post the picture before the jump is still in its targets; without, the
-      // place is drawn once more, from where the lens was.
-      this.eye1.copy(cam.position); this.turn1.copy(cam.quaternion);
-      cam.position.copy(this.eye); cam.quaternion.copy(this.turn);
-      this.hold(DOOR);
-      cam.position.copy(this.eye1); cam.quaternion.copy(this.turn1);
-    }
+    if (this.known && g.post?.enabled && this.at.distanceToSquared(f) > JUMP * JUMP) this.hold(DOOR);
     this.known = true;
-    this.at.copy(f); this.eye.copy(cam.position); this.turn.copy(cam.quaternion);
+    this.at.copy(f);
   }
 
-  /** Keep the picture as it is now and let it fade over `ms`. A second call while one is fading starts afresh from the new picture. */
+  /**
+   * Keep the last picture and let it fade over `ms`. A second call while one is fading starts afresh from the new picture.
+   * Without post the scene is drawn again to get it, so call it only while nothing has moved since (the title card's start).
+   */
   hold(ms: number): void {
     const g = this.game, src = g.canvas;
     if (g.frozen || document.hidden) return;
+    // The targets were emptied since the last frame (a window resized): there is no picture to keep, so a plain cut.
+    if (g.post?.enabled && !g.post.whole) { this.clear(); return; }
     if (!this.sheet) {
       const c = document.createElement('canvas');
       c.id = 'dissolve';
