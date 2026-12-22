@@ -275,6 +275,8 @@ class Car implements Vehicle {
   lift = 0;
   // Visual only.
   susp = 0; suspV = 0; rollV = 0; pitchV = 0;
+  /** The body's rocking on its springs: how fast rollV and pitchV are changing, and last frame's velocity (for the push it feels). */
+  rollW = 0; pitchW = 0; pvx = 0; pvz = 0;
   spinF = 0; spinR = 0;
   /** Acceleration along the nose in the last step, for the body's squat and dive. */
   along = 0;
@@ -1474,7 +1476,7 @@ export class Vehicles implements VehiclesApi {
     c.asleep = true;
     c.vx = c.vy = c.vz = c.yawRate = 0;
     c.vyF = c.vyR = 0;
-    c.susp = c.suspV = c.rollV = c.pitchV = 0;
+    c.susp = c.suspV = c.rollV = c.pitchV = c.rollW = c.pitchW = c.pvx = c.pvz = 0;
     c.slip = 0; c.sliding = false; c.loose = 0; c.rest = 0;
     c.lights = false; c.braking = false; c.reversing = false;
     c.sx = c.x; c.sz = c.z; c.sh = c.h;
@@ -2041,12 +2043,14 @@ export class Vehicles implements VehiclesApi {
     c.susp += c.suspV * dt;
     if (c.susp > 0.15) { c.susp = 0.15; c.suspV = 0; } else if (c.susp < -0.08) { c.susp = -0.08; c.suspV = 0; }
     const lat = c.onGround ? c.yawRate * vf : 0;
+    // Left standing on a hill: the tires hold it, so there is no push, and the body comes level on its springs before it sleeps.
+    if (c.driver === null && c.vx * c.vx + c.vz * c.vz < 0.01) c.along = 0;
     // A cycle leans INTO the bend (a car's body rolls out of it), and what it sends the network is the lean: c.roll carries it.
     if (isCycleKind(sp.kind)) {
       c.rollV = damp(c.rollV, c.onGround ? clamp(-lat * 0.045, -0.5, 0.5) : 0, 8, dt);
       c.roll = c.groundRoll + c.rollV;
-    } else c.rollV = damp(c.rollV, clamp(lat * 0.0075, -0.08, 0.08), 7, dt);
-    c.pitchV = damp(c.pitchV, clamp(c.along * 0.0055, -0.07, 0.05), 7, dt);
+      c.pitchV = damp(c.pitchV, clamp(c.along * 0.0055, -0.07, 0.05), 7, dt);
+    } else this.sway(c, dt);
     const turn = vf * dt / sp.wheelR;
     c.spinF = (c.spinF + turn) % (Math.PI * 2);
     // The handbrake locks the rear wheels.
@@ -2054,9 +2058,28 @@ export class Vehicles implements VehiclesApi {
     c.stale = true;
 
     const still = c.driver === null && !c.sunk && !c.ditch && c.onF && c.onR && c.vx * c.vx + c.vz * c.vz < 0.01
-      && Math.abs(c.yawRate) < 0.02 && Math.abs(c.susp) < 0.004 && Math.abs(c.suspV) < 0.03;
+      && Math.abs(c.yawRate) < 0.02 && Math.abs(c.susp) < 0.004 && Math.abs(c.suspV) < 0.03 && Math.abs(c.rollV) + Math.abs(c.pitchV) < 0.004;
     c.rest = still ? c.rest + dt : 0;
     if (c.rest > 0.5) this.sleep(c);
+  }
+
+  /**
+   * The body's weight moving about on its springs: it leans out of a bend or a slide, squats on the power, dives on the
+   * brakes, and rocks once as it is let go. Drawn only (the handling never reads it). The push is the real one, taken
+   * from how the velocity changed, so a slide loads the outside springs too; tall bodies lean more and slower.
+   */
+  private sway(c: Car, dt: number): void {
+    const sh = Math.sin(c.h), ch = Math.cos(c.h), tall = clamp(c.spec.height / 1.4, 0.85, 1.45);
+    // Toward the car's left (+X on the model); a body leans away from it, which is roll > 0.
+    const lat = c.onGround ? clamp(((c.vx - c.pvx) * ch - (c.vz - c.pvz) * sh) / dt, -13, 13) : 0;
+    c.pvx = c.vx; c.pvz = c.vz;
+    const roll = clamp(lat * 0.0088 * tall, -0.092, 0.092), pitch = clamp(c.along * 0.0072, -0.078, 0.062);
+    // Fixed small steps: the same rock at any frame rate. Damped to one soft overshoot.
+    const w = 9.2 / tall, n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      c.rollW += ((roll - c.rollV) * w * w - c.rollW * 1.15 * w) * h; c.rollV += c.rollW * h;
+      c.pitchW += ((pitch - c.pitchV) * w * w - c.pitchW * 1.2 * w) * h; c.pitchV += c.pitchW * h;
+    }
   }
 
   // ── Rubber, smoke and spray ────────────────────────────────────────────────

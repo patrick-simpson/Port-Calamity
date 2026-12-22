@@ -34,6 +34,10 @@
 // that only seems out steam; bullet hits flash; sparks are thin, hot, stretched streaks; the engine crew's water is a jet
 // with spray and mist. Without the sheet each falls back to the painted puffs. Still two draw calls.
 //
+// What comes off the wheels (Dec 21) is no longer in these pools on high and medium: tyre smoke, spray, sand and dirt are
+// one lit cloud of their own (smoke.ts), laid along each rear wheel's path by wheels() below. On q=low, or with
+// ?smoke=cards for comparing, they are the puffs they were.
+//
 // The depth texture read is last frame's: the scene target is multisampled,
 // so while this frame is being drawn the texture still holds the previous
 // resolve. That is one frame stale, harmless for a fade a quarter-meter wide,
@@ -45,9 +49,12 @@ import { flip, sendRange } from '../core/flip';
 import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import type { Prop } from '../world/collide';
-import { BRIDGE, WATER_Y, groundAt, terrainAt } from '../world/plan';
+import { BRIDGE, WATER_Y, groundAt, islandSD, terrainAt } from '../world/plan';
+import { coastSD } from '../world/mainland';
+import { roads } from '../world/roadCond';
 import { clamp, clamp01, noise2 } from '../core/util';
 import { assets } from '../core/assets';
+import { RUBBER, SAND, SNOW, SPRAY, TURF, TyreSmoke } from './smoke';
 
 // ── Atlas ────────────────────────────────────────────────────────────────────
 
@@ -440,7 +447,13 @@ class Pool {
 
 // ── The system ───────────────────────────────────────────────────────────────
 
-interface CarFx { smoke: number; dust: number; eng: number; air: number; accel: number; launch: number }
+interface CarFx {
+  smoke: number; dust: number; eng: number; air: number; accel: number; launch: number;
+  /** Rear wheels, left then right: where each was last frame (x, z), the puffs owed to it, and whether that is known. */
+  wx: [number, number]; wz: [number, number]; owed: [number, number]; seen: boolean;
+  /** How hard it is throwing each thing up now, eased, so a slide's smoke swells and tails off: smoke, spray, soil. */
+  on: [number, number, number];
+}
 interface Geyser { x: number; y: number; z: number; t: number; acc: number }
 /**
  * Returned by fire(): move it by writing x, y, z; call stop() to put it out. battery (0..1, Dec 9, sim/fire.ts): a lithium
@@ -484,6 +497,8 @@ export class Fx {
   private readonly tmpS = new THREE.Vector3();
   private readonly tmpC = new THREE.Color();
   private readonly low: boolean;
+  /** What the wheels throw up, as one lit cloud (null on q=low: the puffs in pool A do it). */
+  readonly cloud: TyreSmoke | null = null;
   /** 0..1 share of the full emission rates this quality tier can afford. */
   private readonly rate: number;
   private rainAcc = 0;
@@ -616,6 +631,12 @@ export class Fx {
     };
     this.A.mesh.onBeforeRender = before;
     this.B.mesh.onBeforeRender = before;
+    const ext = game.renderer.extensions;
+    if (!this.low && new URLSearchParams(location.search).get('smoke') !== 'cards' && (ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'))) {
+      const hi = q.name === 'high';
+      this.cloud = new TyreSmoke(hi ? 900 : 480, hi ? 0.5 : 0.4, { sun: this.uni.uSun, sky: this.uni.uSky, gnd: this.uni.uGnd }, game.sky.lightDir);
+      game.scene.add(this.cloud.mesh);
+    }
     this.loadSheet();
 
     // The fires' lights: made now, before any shader is warmed (core/warmup.ts comes after), and never added or taken
@@ -692,8 +713,8 @@ export class Fx {
   }
 
   /** Particles alive right now, both pools. */
-  get live(): number { return this.A.live + this.B.live; }
-  get capacity(): number { return this.A.cap + this.B.cap; }
+  get live(): number { return this.A.live + this.B.live + (this.cloud?.live ?? 0); }
+  get capacity(): number { return this.A.cap + this.B.cap + (this.cloud?.cap ?? 0); }
 
   update(dt: number): void {
     const g = this.game, sky = g.sky;
@@ -732,6 +753,7 @@ export class Fx {
 
     this.A.step(dt, this.windX, this.windZ);
     this.B.step(dt, this.windX, this.windZ);
+    this.cloud?.step(dt, this.windX, this.windZ);
   }
 
   private near(x: number, z: number, r: number): boolean {
@@ -743,10 +765,10 @@ export class Fx {
 
   private car(v: Vehicle, dt: number, d2: number): void {
     let st = this.cars.get(v);
-    if (!st) { st = { smoke: 0, dust: 0, eng: 0, air: 0, accel: 0, launch: 0 }; this.cars.set(v, st); }
+    if (!st) { st = { smoke: 0, dust: 0, eng: 0, air: 0, accel: 0, launch: 0, wx: [0, 0], wz: [0, 0], owed: [0, 0.5], seen: false, on: [0, 0, 0] }; this.cars.set(v, st); }
     const air = st.air, wasAccel = st.accel;
     st.air = v.airTime; st.accel = v.ctl.accel;
-    if (v.sunk || v.y < WATER_Y - 0.05) return;
+    if (v.sunk || v.y < WATER_Y - 0.05) { st.seen = false; return; }
     // Further off, fewer: the cloud reads the same and costs a third.
     const lod = this.rate * (d2 < 1600 ? 1 : d2 < 6400 ? 0.6 : 0.3);
     const s = Math.sin(v.h), c = Math.cos(v.h), sp = v.spec;
@@ -759,14 +781,16 @@ export class Fx {
     if (v.onGround && air > 0.3) {
       // Landing: the suspension bottoms out and whatever was lying on the surface goes up.
       const n = Math.round((5 + Math.min(air, 1.5) * 12) * lod);
+      const white = this.snowAt(v.x, v.z, !soft);
       for (let i = 0; i < n; i++) {
         const fb = i & 1 ? 0.5 : -0.5, side = i & 2 ? 1 : -1;
         const wx = v.x + s * sp.wheelbase * fb - c * ht * side, wz = v.z + c * sp.wheelbase * fb + s * ht * side;
-        this.dust(wx, v.y + 0.1, wz, v.vx * 0.3 - c * side * (1 + rnd() * 2), v.vz * 0.3 + s * side * (1 + rnd() * 2), soft ? 1 : 0.5, soft);
+        this.dust(wx, v.y + 0.1, wz, v.vx * 0.3 - c * side * (1 + rnd() * 2), v.vz * 0.3 + s * side * (1 + rnd() * 2), soft ? 1 : 0.5, soft, white);
       }
     }
 
-    if (v.onGround && !soft && v.slip > 0.35 && v2 > 6) {
+    if (this.cloud) this.wheels(this.cloud, v, st, dt, d2, soft, rx, rz, c * ht, s * ht);
+    else if (v.onGround && !soft && v.slip > 0.35 && v2 > 6) {
       st.smoke += dt * 100 * v.slip * lod;
       let guard = 6;
       while (st.smoke >= 1 && guard-- > 0) {
@@ -780,7 +804,7 @@ export class Fx {
       while (st.dust >= 1) {
         st.dust -= 1;
         const side = rnd() < 0.5 ? 1 : -1;
-        this.dust(rx - c * ht * side, v.y + 0.12, rz + s * ht * side, v.vx * 0.25, v.vz * 0.25, 1, true);
+        this.dust(rx - c * ht * side, v.y + 0.12, rz + s * ht * side, v.vx * 0.25, v.vz * 0.25, 1, true, this.snowAt(rx, rz, false));
       }
     }
 
@@ -819,7 +843,95 @@ export class Fx {
     }
   }
 
-  /** One puff of burnt rubber at a wheel. Hangs where it was made and drifts off on the wind. */
+  /** Loose ground under a point: sand by the water, turf inland and in the park, or paving (the town's own streets). */
+  private loose(x: number, z: number, soft: boolean): number {
+    const d = this.game.plan.districtAt(x, z);
+    if (d === 'park') return TURF;
+    if (!soft) return RUBBER;
+    // Where the ground is painted as sand (world/ground.ts): a wider beach along the south shore.
+    const k = clamp01((z - 250) / 150);
+    return (z < -430 ? coastSD(x, z) > -33 : islandSD(x, z) + 44 * k * k * (3 - 2 * k) > -60) ? SAND : TURF;
+  }
+
+  /**
+   * What the rear wheels throw up (high and medium), laid along the path each covered since the last frame: a puff every
+   * so many centimetres, each as old as its place on that path, so the trail is the same whatever the frame rate and has
+   * no gaps at speed. (cx, sx): from the axle's middle to the left wheel.
+   */
+  private wheels(cl: TyreSmoke, v: Vehicle, st: CarFx, dt: number, d2: number, soft: boolean, rx: number, rz: number, cx: number, sx: number): void {
+    const sp = Math.hypot(v.vx, v.vz), g = this.game, on = st.on;
+    const wet = Math.max(g.sky.wet, roads.wet);
+    let smoke = 0, spray = 0, soil = 0;
+    // The kind of ground costs a lookup or two: only asked while something could come off it.
+    const busy = v.onGround && (v.slip > 0.25 || sp > 3);
+    const ground = busy && (soft || v.slip > 0.25) ? this.loose(rx, rz, soft) : RUBBER;
+    const snow = busy ? this.snowAt(rx, rz, ground === RUBBER) : 0;
+    if (busy && ground !== RUBBER) soil = sp > 3 ? clamp01(sp / 16 + 0.1) * (0.35 + 0.65 * clamp01(v.slip * 1.6)) * (1 - 0.6 * wet * (1 - snow)) : 0;
+    else if (busy) {
+      if (v.slip > 0.25) smoke = clamp01((v.slip - 0.22) / 0.42) * (1 - 0.78 * wet) * (1 - 0.95 * snow);
+      if (wet > 0.15 && sp > 6 && d2 < 6400) spray = wet * clamp01((sp - 5) / 20) * (0.45 + 0.55 * v.slip) + wet * 0.5 * clamp01(v.slip - 0.3);
+      if (snow > 0.2 && v.slip > 0.25) soil = snow * clamp01(v.slip * 1.4) * clamp01(sp / 6);
+    }
+    const ease = (i: number, want: number): number => (on[i] += (want - on[i]) * (1 - Math.exp(-dt * (want > on[i] ? 11 : 5))));
+    const a = ease(0, smoke), b = ease(1, spray), c = ease(2, soil), all = a + b + c;
+    // The hard end of a slide needs no more puffs than the start of one, only thicker ones. Farther off, fewer and larger.
+    const thin = (d2 < 1600 ? 1 : d2 < 5000 ? 1.6 : 2.6) / Math.max(0.55, this.rate);
+    for (let w = 0; w < 2; w++) {
+      const side = w ? -1 : 1, x = rx + cx * side, z = rz - sx * side;
+      const dx = x - st.wx[w], dz = z - st.wz[w], d = Math.hypot(dx, dz);
+      st.wx[w] = x; st.wz[w] = z;
+      if (all < 0.03 || !st.seen || d > 6) { st.owed[w] = w * 0.5; continue; }
+      st.owed[w] += Math.max(d / 0.4, dt * 24) / thin;
+      const n = Math.min(24, Math.floor(st.owed[w]));
+      st.owed[w] -= n;
+      for (let k = 0; k < n; k++) {
+        const f = (k + 1) / n, px = x - dx * (1 - f), pz = z - dz * (1 - f), back = (1 - f) * dt;
+        const pick = rnd() * all;
+        if (pick < a) this.rubber(cl, v, px, v.y, pz, a, back, Math.sqrt(thin));
+        else if (pick < a + b) this.spray(cl, v, px, v.y, pz, b, sp, back);
+        else this.soil(cl, v, px, v.y, pz, c, snow > 0.02 && (ground === RUBBER || rnd() < snow) ? SNOW : ground, back);
+      }
+    }
+    st.seen = true;
+  }
+
+  /** Burnt rubber: thrown back by the spinning tyre, carried along a little, then hanging, swelling and drifting off. */
+  private rubber(cl: TyreSmoke, v: Vehicle, x: number, y: number, z: number, k: number, back: number, big: number): void {
+    const s = Math.sin(v.h), c = Math.cos(v.h), kick = v.ctl.accel > 0.3 ? 1 + rnd() * 2.2 : 0;
+    cl.add(RUBBER, x + sym() * 0.08, y + 0.1, z + sym() * 0.08, v.vx * 0.2 - s * kick + sym() * 0.45, 0.35 + rnd() * 0.5, v.vz * 0.2 - c * kick + sym() * 0.45,
+      (3 + rnd() * 2.2) * (0.65 + 0.35 * k), 0.42 + rnd() * 0.16, (2.3 + rnd() * 1.5) * (0.7 + 0.3 * k) * big, (0.55 + 0.25 * rnd()) * Math.pow(k, 0.7), back);
+  }
+
+  /** Off a wet road: a fine fan of water behind the tyre that falls and is gone in a second, and the drops in it. */
+  private spray(cl: TyreSmoke, v: Vehicle, x: number, y: number, z: number, k: number, sp: number, back: number): void {
+    cl.add(SPRAY, x + sym() * 0.12, y + 0.08, z + sym() * 0.12, v.vx * 0.5 + sym() * 0.8, 1 + rnd() * (0.6 + sp * 0.05), v.vz * 0.5 + sym() * 0.8,
+      0.6 + rnd() * 0.5, 0.32 + rnd() * 0.12, 1.3 + rnd() * 0.7 + sp * 0.025, (0.15 + 0.17 * rnd()) * clamp01(k * 1.5), back);
+    if (rnd() > 0.45 * k) return;
+    const A = this.A, i = A.add(x + sym() * 0.12, y + 0.1, z + sym() * 0.12, v.vx * 0.45 + sym() * 1.6, 1.4 + rnd() * 2.2, v.vz * 0.45 + sym() * 1.6, 0.7, 0.02 + rnd() * 0.02, 0.02, 0.82, 0.88, 0.94, 0.55);
+    A.cell[i] = C_DOT; A.grav[i] = 9.8; A.drag[i] = 0.4; A.streak[i] = 0.03; A.bounce[i] = DIE; A.floor[i] = y; A.rotV[i] = 0;
+  }
+
+  /** 0..1 how much of what a wheel throws up here is snow: off the road it lies thick early; the ploughs clear their lanes. */
+  private snowAt(x: number, z: number, road: boolean): number {
+    const sky = this.game.sky;
+    if (!road) return clamp01((sky.snowCover - 0.1) / 0.25);
+    const slick = clamp01(sky.slick ?? 0), mark = slick > 0.02 ? roads.markAt(x, z) : 0;
+    return slick * (mark === 0 ? 1 : mark === 2 ? 0 : 0.2);
+  }
+
+  /** Sand, turf or snow dug up: a low rolling cloud that settles, with the odd clod in it. */
+  private soil(cl: TyreSmoke, v: Vehicle, x: number, y: number, z: number, k: number, kind: number, back: number): void {
+    const turf = kind === TURF;
+    cl.add(kind, x + sym() * 0.12, y + 0.08, z + sym() * 0.12, v.vx * 0.28 + sym() * 0.7, 0.7 + rnd() * 0.9, v.vz * 0.28 + sym() * 0.7,
+      (turf ? 1.3 : 1.8) + rnd() * 1.4, 0.36 + rnd() * 0.16, (turf ? 1.5 : 2) + rnd() * 1.2, ((turf ? 0.2 : 0.3) + 0.2 * rnd()) * clamp01(k * 1.3), back);
+    if (rnd() > (turf ? 0.5 : 0.25) * k) return;
+    const A = this.A, sh = kind === SNOW ? 1.3 + rnd() * 0.2 : 0.7 + rnd() * 0.5, leaf = turf && rnd() < 0.45, sz = 0.03 + rnd() * (turf ? 0.07 : 0.03);
+    const i = A.add(x + sym() * 0.15, y + 0.12, z + sym() * 0.15, v.vx * 0.3 + sym() * 1.8, 1.8 + rnd() * 2.8, v.vz * 0.3 + sym() * 1.8, 1.4 + rnd() * 0.8, sz, sz,
+      (kind === SNOW ? 0.85 : leaf ? 0.09 : kind === SAND ? 0.42 : 0.13) * sh, (kind === SNOW ? 0.88 : leaf ? 0.16 : kind === SAND ? 0.33 : 0.085) * sh, (kind === SNOW ? 0.94 : leaf ? 0.04 : kind === SAND ? 0.2 : 0.05) * sh, 1);
+    A.grav[i] = 9.8; A.drag[i] = 0.3; A.bounce[i] = 0; A.floor[i] = y + 0.015; A.cell[i] = kind === SNOW ? C_DOT : C_CHIP; A.fadeK[i] = 3; A.rotV[i] = sym() * 12;
+  }
+
+  /** One puff of burnt rubber at a wheel (q=low, and what a rocket leaves). Hangs where it was made and drifts off on the wind. */
   private tireSmoke(x: number, y: number, z: number, vx: number, vz: number, amount: number): void {
     const A = this.A, tone = 0.78 + rnd() * 0.12;
     // A wet road keeps the rubber cool: mostly spray, little smoke.
@@ -855,10 +967,10 @@ export class Fx {
     if (this.fxs) { this.play(A, i, ST_0, ST_N, 0, ST_N - 1); A.erode[i] = 0.3; A.a[i] *= 1.5; A.rot[i] = sym() * 0.2; A.rotV[i] = sym() * 0.2; }
   }
 
-  private dust(x: number, y: number, z: number, vx: number, vz: number, amount: number, sand: boolean): void {
-    const A = this.A, k = 0.85 + rnd() * 0.3;
+  private dust(x: number, y: number, z: number, vx: number, vz: number, amount: number, sand: boolean, snow = 0): void {
+    const A = this.A, k = 0.85 + rnd() * 0.3, c = (d: number, w: number): number => (d + (w - d) * snow) * k;
     const i = A.add(x + sym() * 0.2, y, z + sym() * 0.2, vx + sym() * 0.7, 0.4 + rnd() * 0.7, vz + sym() * 0.7,
-      1.5 + rnd() * 1.1, 0.4 + rnd() * 0.2, 1.7 + rnd() * 1.1, (sand ? 0.6 : 0.42) * k, (sand ? 0.5 : 0.4) * k, (sand ? 0.34 : 0.37) * k, (sand ? 0.3 : 0.16) * amount);
+      1.5 + rnd() * 1.1, 0.4 + rnd() * 0.2, 1.7 + rnd() * 1.1, c(sand ? 0.6 : 0.42, 1.1), c(sand ? 0.5 : 0.4, 1.12), c(sand ? 0.34 : 0.37, 1.16), (sand ? 0.3 : 0.16) * amount);
     A.drag[i] = 1.8; A.grav[i] = 0.15; A.wind[i] = 1; A.fin[i] = 0.06; A.erode[i] = 0.6;
     if (this.fxs) { this.play(A, i, DU_0, DU_N, 1, DU_N - 2); A.erode[i] = 0.3; A.rot[i] = sym() * 0.25; }
   }

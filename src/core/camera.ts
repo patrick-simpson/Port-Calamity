@@ -68,6 +68,30 @@ interface Orbit {
   fov: number;
 }
 const orbit = (): Orbit => ({ px: 0, py: 0, pz: 0, yaw: 0, pitch: 0, dist: FOOT_DIST, lift: 0, ax: 0, az: 0, fov: 60 });
+/**
+ * damp() toward something that is itself moving, from t0 to t1 during the frame: solved exactly, so the camera trails a
+ * steady car by the same distance however long the frame was. Plain damp() trails a 60 m/s car by 20 cm less after a
+ * slow frame than after a quick one, and that is seen as judder.
+ */
+const chaseDamp = (x: number, t0: number, t1: number, rate: number, dt: number): number => {
+  const lag = (t1 - t0) / (dt * rate);
+  return t1 - lag + (x - t0 + lag) * Math.exp(-rate * dt);
+};
+/** A heading on a critically damped spring after a heading that moves: the same exact solution. */
+class Turner {
+  a = 0; v = 0; private t = 0;
+  set(a: number): void { this.a = this.t = wrapAngle(a); this.v = 0; }
+  step(target: number, w: number, dt: number): number {
+    let m = angleDiff(this.t, target) / dt;
+    // A new target (the swing to the reversing view), not one that moved.
+    if (Math.abs(m * dt) > 0.6) { m = 0; this.t = target; }
+    const lag = 2 * m / w, e0 = angleDiff(this.t, this.a) + lag, v0 = this.v - m;
+    const tmp = (v0 + w * e0) * dt, ex = Math.exp(-w * dt);
+    this.v = m + (v0 - w * tmp) * ex;
+    this.t = wrapAngle(target);
+    return (this.a = wrapAngle(target - lag + (e0 + tmp) * ex));
+  }
+}
 const ease = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
 
 type Mode = 'title' | 'foot' | 'drive';
@@ -104,7 +128,12 @@ export class CameraRig implements CameraApi {
   private aim = 0;
 
   // Chase camera.
-  private chaseYaw = 0; private chaseVel = 0;
+  private chaseYaw = 0;
+  private readonly turner = new Turner();
+  /** Where the view looks up the road: the nose, smoothed, so a car that snaps round does not flick the picture. */
+  private readonly aimer = new Turner();
+  /** What the pivot was after last frame (x, y, z), and whether that is this car's. */
+  private tx = 0; private ty = 0; private tz = 0; private after: Vehicle | null = null;
   private freeYaw = 0; private freePitch = 0;
   /** True while the free-look offset is one the player never asked for (the view she got in with). */
   private inherited = false;
@@ -175,7 +204,7 @@ export class CameraRig implements CameraApi {
       this.flyTitle(0);
     } else if (this.mode === 'drive') {
       const v = g.player.seated!;
-      this.chaseYaw = v.h; this.chaseVel = 0;
+      this.chaseYaw = v.h; this.turner.set(v.h); this.aimer.set(v.h); this.after = null;
       this.freeYaw = 0; this.freePitch = 0; this.slope = 0; this.revT = 0;
       this.chase(0, v);
     } else {
@@ -223,7 +252,7 @@ export class CameraRig implements CameraApi {
       // Keep looking the way we were looking: the difference becomes a free-look
       // offset that eases away, so the view swings in behind the car on its own.
       const v = p.seated!;
-      this.chaseYaw = v.h; this.chaseVel = 0;
+      this.chaseYaw = v.h; this.turner.set(v.h); this.aimer.set(v.h); this.after = null;
       this.freeYaw = angleDiff(v.h, this.yaw);
       this.freePitch = this.pitch - DRIVE_PITCH;
       this.inherited = true;
@@ -323,16 +352,15 @@ export class CameraRig implements CameraApi {
       // between the two, so a drift is seen from the side it is going.
       target += clamp(angleDiff(v.h, headingOf(v.vx, v.vz)), -0.7, 0.7) * 0.5 * smooth((sp - 3) / 8);
     }
-    if (this.snapping) { this.chaseYaw = wrapAngle(target); this.chaseVel = 0; }
+    if (this.snapping) { this.turner.set(target); this.aimer.set(v.h); this.chaseYaw = this.turner.a; }
     else {
       // Critically damped spring, solved exactly so it behaves the same at any frame rate.
       // At 6/s it trails a steady turn by a third of a second, which shows the car's flank in corners.
       // Half a turn at that stiffness is a whip (the lens covers 50 m in a second),
       // so the swing round for reversing, and the one home, get a softer spring.
-      const W = lerp(6, 3.4, smooth(this.softT / 0.5)), err = -angleDiff(this.chaseYaw, target);
-      const tmp = (this.chaseVel + W * err) * dt, ex = Math.exp(-W * dt);
-      this.chaseVel = (this.chaseVel - W * tmp) * ex;
-      this.chaseYaw = wrapAngle(target + (err + tmp) * ex);
+      const W = lerp(6, 3.4, smooth(this.softT / 0.5));
+      this.chaseYaw = this.turner.step(target, W, dt);
+      this.aimer.step(v.h, 9, dt);
     }
 
     const lx = inp.lookX, ly = inp.lookY;
@@ -386,17 +414,19 @@ export class CameraRig implements CameraApi {
     const under = this.air * clamp(high * 0.07, 0, 0.3) * clamp01(0.6 + v.vy / 8);
     this.pitch = clamp(DRIVE_PITCH + this.slope + this.freePitch - under, -0.35, PITCH_MAX);
 
+    const lead = 1 / CHASE_RATE - CHASE_LAG, top = v.y + v.spec.height * 0.55 + 0.3;
+    const tx = v.x + v.vx * lead, tz = v.z + v.vz * lead;
     if (this.snapping) {
-      L.px = v.x - v.vx * CHASE_LAG; L.pz = v.z - v.vz * CHASE_LAG;
+      L.px = v.x - v.vx * CHASE_LAG; L.pz = v.z - v.vz * CHASE_LAG; L.py = top;
     } else {
-      // Damped, not rigid: if the car's motion is a little uneven from frame to
-      // frame, a rigid camera shakes the whole city, a damped one hides it.
-      const lead = 1 / CHASE_RATE - CHASE_LAG;
-      L.px = damp(L.px, v.x + v.vx * lead, CHASE_RATE, dt);
-      L.pz = damp(L.pz, v.z + v.vz * lead, CHASE_RATE, dt);
+      // Damped, not rigid: a knock or a kerb moves the car and not the whole city.
+      // (A car put somewhere else has not driven there: start again from where it is.)
+      if (this.after !== v || Math.abs(tx - this.tx) + Math.abs(tz - this.tz) > 12) { this.tx = tx; this.ty = top; this.tz = tz; }
+      L.px = chaseDamp(L.px, this.tx, tx, CHASE_RATE, dt);
+      L.pz = chaseDamp(L.pz, this.tz, tz, CHASE_RATE, dt);
+      L.py = chaseDamp(L.py, this.ty, top, lerp(7, 1.3, this.air), dt);
     }
-    const top = v.y + v.spec.height * 0.55 + 0.3;
-    L.py = this.to(L.py, top, lerp(7, 1.3, this.air), dt);
+    this.tx = tx; this.ty = top; this.tz = tz; this.after = v;
     // However high the jump or long the fall, the car stays in the picture.
     L.py = clamp(L.py, top - 3.2, top + 1.7);
     L.yaw = this.yaw; L.pitch = this.pitch;
@@ -404,8 +434,9 @@ export class CameraRig implements CameraApi {
     L.dist = this.to(L.dist, (3.3 + v.spec.length * 0.92) * ZOOM[this.zoom] * (1 + 0.25 * this.air), 5, dt);
     L.lift = 0.085;
     // Look up the road, farther the faster; behind the car when the view faces backward.
-    const ahead = (1.6 + Math.min(sp, 45) * 0.07) * Math.cos(angleDiff(v.h, this.yaw));
-    L.ax = Math.sin(v.h) * ahead; L.az = Math.cos(v.h) * ahead;
+    // In a slide the nose is turned into the bend, so this is also what looks into it.
+    const ah = this.aimer.a, ahead = (1.6 + Math.min(sp, 45) * 0.07) * Math.cos(angleDiff(ah, this.yaw));
+    L.ax = Math.sin(ah) * ahead; L.az = Math.cos(ah) * ahead;
     L.fov = this.to(L.fov, 60 + 16 * Math.pow(clamp01((sp - 5) / 50), 0.85) + 4 * this.air, 2.5, dt);
     const flatOut = smooth((sp / v.spec.topSpeed - 0.8) / 0.2);
     this.rumble = this.to(this.rumble, v.onGround ? flatOut : flatOut * 0.3, 4, dt);
@@ -570,19 +601,19 @@ export class CameraRig implements CameraApi {
     const foot = this.mode === 'foot' && e >= 1;
     const pull = O.dist - limit;
     let soft = pull;
-    if (foot && !this.snapping) {
+    if ((foot || (this.mode === 'drive' && e >= 1 && !this.ins)) && !this.snapping) {
       // Feelers either side of the boom: a wall the view is about to swing into
       // starts drawing the camera in before it gets there, so turning past a
       // corner is a slide inward and not a jump of a meter and a half.
       for (let i = 0; i < 4; i++) {
-        const a = (i < 2 ? 0.17 : 0.34) * (i % 2 ? 1 : -1);
+        const a = (i < 2 ? 0.17 : 0.34) * (i % 2 ? 1 : -1) * (foot ? 1 : 0.8);
         const r = this.reach(O.px, O.py, O.pz, O.yaw + a, O.pitch, O.dist);
         soft = Math.max(soft, (O.dist - r) * (i < 2 ? 0.7 : 0.38));
       }
     }
     // The wall itself pulls the camera in at once; the feelers quickly; and it is let back out slowly.
     if (pull >= this.squeeze || this.snapping) this.squeeze = pull;
-    else this.squeeze = Math.max(pull, damp(this.squeeze, soft, soft > this.squeeze ? 14 : 4, dt));
+    else this.squeeze = Math.max(pull, damp(this.squeeze, soft, soft > this.squeeze ? 14 : foot ? 4 : 2.6, dt));
     const d = O.dist - this.squeeze;
 
     const cp = Math.cos(O.pitch);
