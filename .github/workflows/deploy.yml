@@ -38,6 +38,11 @@ jobs:
       - run: |
           curl -fsSL -o /tmp/ktx.deb https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb && echo "ca635ed489d8bf54fac8d7687056c651193de0740830a7738cc034adc63e3027  /tmp/ktx.deb" | sha256sum -c - && sudo dpkg -i /tmp/ktx.deb && toktx --version || echo "::warning title=KTX-Software not installed::The build ships the pictures as webp (larger downloads). Check the toktx install step."
 
+      # The quick checks (tools/test.mjs): the casino's rules and odds, the event calendar, the model files. No browser,
+      # about a minute and a half. The message service's own checks run too only where server/node_modules is installed (not
+      # here). A failure stops the deploy.
+      - run: npm test
+
       # Type-checks, then bundles into dist/. If this fails nothing is deployed
       # and the site keeps serving the last good build.
       - run: npm run build

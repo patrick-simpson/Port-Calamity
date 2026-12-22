@@ -5,7 +5,7 @@ import os, tempfile
 import bpy, math, json, os
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-ROOT = r'C:/Users/User/Documents/GitHub/GTA-Claude-4.8-Opus/public/models/'
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'models', '')
 files = os.environ.get('HID_FILES', 'riverfront,civic,mainst,houses').split(',')
 K = 16
 dirs = []

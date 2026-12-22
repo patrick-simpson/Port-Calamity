@@ -70,15 +70,17 @@ await t.page.evaluate(`window.__X.D.phase = 'wait'`); await adv(500); s = await 
 check(s.react === 1 && s.last === 'derbyWin' && s.pend === null && (s.forced === 'derbyWin' || s.phase === 'say'), 'it goes when the host is free', JSON.stringify({ react: s.react, last: s.last, pend: s.pend, forced: s.forced, phase: s.phase }));
 
 // 3. the game's own events
-await reset(); await t.game((g) => g.game.emit('booked', { fine: 100, confiscate: false })); s = await S(); check(s.pend === 'busted', 'booked -> busted', String(s.pend));
+// (Waiting, or already said: the wait before a line is on the real clock, and a busy computer can use it up inside one step here.)
+const offered = (s) => s.pend ?? (s.last || null);
+await reset(); await t.game((g) => g.game.emit('booked', { fine: 100, confiscate: false })); s = await S(); check(offered(s) === 'busted', 'booked -> busted', String(offered(s)));
 await reset(); await t.game((g) => { g.game.emit('heat', { level: 2, seen: false, searching: true, timeLeft: 5, x: 0, z: 0, radius: 10 }); g.game.emit('heat', { level: 0, seen: false, searching: false, timeLeft: 0, x: 0, z: 0, radius: 0 }); });
-await adv(2000); s = await S(); check(s.pend === 'escaped', 'heat 2 -> 0 without an arrest -> escaped', String(s.pend));
+await adv(2000); s = await S(); check(offered(s) === 'escaped', 'heat 2 -> 0 without an arrest -> escaped', String(offered(s)));
 await reset(); await t.game((g) => { g.game.emit('heat', { level: 2, seen: false, searching: true, timeLeft: 5, x: 0, z: 0, radius: 10 }); g.game.emit('booked', { fine: 50, confiscate: false }); g.game.emit('heat', { level: 0, seen: false, searching: false, timeLeft: 0, x: 0, z: 0, radius: 0 }); });
-await adv(2000); s = await S(); check(s.pend === 'busted', 'an arrest is busted, not escaped', String(s.pend));
+await adv(2000); s = await S(); check(offered(s) === 'busted', 'an arrest is busted, not escaped', String(offered(s)));
 await reset(); await adv(100); await t.game((g) => { g.game.player.vehicle.health = 90; }); await adv(100); await t.game((g) => { g.game.player.vehicle.health = 10; }); await adv(100);
-s = await S(); check(s.pend === 'wreck', 'health 90 -> 10 -> wreck', String(s.pend));
+s = await S(); check(offered(s) === 'wreck', 'health 90 -> 10 -> wreck', String(offered(s)));
 await reset(); await t.game((g) => { g.game.sky.snowCover; }); await t.page.evaluate(`Object.defineProperty(window.__X.G.sky, 'snowCover', { get: () => 0.8, configurable: true })`); await adv(100); s = await S();
-check(s.pend === 'snow', 'heavy snow -> snow', String(s.pend)); await t.page.evaluate(`Object.defineProperty(window.__X.G.sky, 'snowCover', { get: () => 0, configurable: true })`); await adv(100);
+check(offered(s) === 'snow', 'heavy snow -> snow', String(offered(s))); await t.page.evaluate(`Object.defineProperty(window.__X.G.sky, 'snowCover', { get: () => 0, configurable: true })`); await adv(100);
 
 // 4. radio off, another station, on foot, stream not sounding
 await reset(-1); await emit('raceWin'); await adv(3000); s = await S(); check(s.pend === null && s.react === 0 && s.toasts.length === 0, 'radio off: nothing');

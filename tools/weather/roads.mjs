@@ -166,12 +166,21 @@ let S0 = 0, ICE_FP = null;
   check(speeds.dry.n > 30 && speeds.ice.n > 30 && speeds.ice.mean < speeds.dry.mean * 0.93, 'traffic is slower on an icy night', `${speeds.ice.mean.toFixed(2)} vs ${speeds.dry.mean.toFixed(2)} m/s`);
   const sk = await t.game((g) => {
     const X = window.__rx, r = X.roads; r.forced = 'ice'; g.step(4, 1 / 60);
-    const c = X.G.vehicles.spawn('sedan', X.BRIDGE.x, -480, Math.PI, 0x3366aa); c.driver = 'ai'; c.asleep = false;
-    const s0 = r.skids; let slid = 0;
-    for (let i = 0; i < 1800; i++) { if (c.z < -700) { c.z = -480; } c.vx = 0; c.vz = -15; c.ctl.accel = 0.3; g.step(1, 1 / 60); if (c.loose > 0) slid++; }
-    return { skids: r.skids - s0, slid };
+    // Three cars, 30 s each. A slide comes about once in 10 s, so one car alone now and then (1 run in 20) had none. The traffic
+    // may take a car away that is this far from the player: then another is put down.
+    const s0 = r.skids; let slid = 0, cars = 0;
+    for (let k = 0; k < 3; k++) {
+      let c = null;
+      for (let i = 0; i < 1800; i++) {
+        if (!c || !X.G.vehicles.list.includes(c)) { c = X.G.vehicles.spawn('sedan', X.BRIDGE.x, -480, Math.PI, 0x3366aa); c.driver = 'ai'; c.asleep = false; cars++; }
+        if (c.z < -700) c.z = -480;
+        c.vx = 0; c.vz = -15; c.ctl.accel = 0.3; g.step(1, 1 / 60); if (c.loose > 0) slid++;
+      }
+      X.G.vehicles.remove(c);
+    }
+    return { skids: r.skids - s0, slid, cars };
   });
-  check(sk.skids >= 1 && sk.skids <= 12, 'an AI car slides on ice now and then (rare)', JSON.stringify(sk));
+  check(sk.skids >= 1 && sk.skids <= 36, 'an AI car slides on ice now and then (rare)', JSON.stringify(sk));
   await t.close();
 }
 
