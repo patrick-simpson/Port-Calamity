@@ -41,6 +41,30 @@ the "Room 404" door, typed cheat words, the pun shop signs, the WDOOF billboard.
 Still owed: the pause-menu stat "Mistakes made: 0*" belongs to the M4 menu (the M1
 pause card shows it already).
 
+### Checks in one command, two walled-in ducks: Dec 21, ET
+
+`npm test` (quick, no browser), `npm run test:game` (46 checks in a real browser, an hour or more), `npm run test:net` (11, shared town):
+all `tools/test.mjs`; `--only a,b` picks some. A browser check that fails is tried once more and then listed as FLAKY, not as
+a pass. Checks get `season=summer&xmas=0` (PW_QUERY, `tools/pw.mjs`) unless they ask for a season: the game follows the real
+calendar, and December's ice was failing them. `deploy.yml` runs `npm test` before the build; the service's checks are
+skipped there (no `server/node_modules`). Tools the notes point at moved from scratch/ to `tools/lead/`.
+- Game bugs fixed: golden ducks 21 and 23 stood closed in on every side (`findsData.ts`); some townsfolk routes and places
+  were in walls or water, so `townsfolkData.ts` is generated again.
+- Checks that were out of date, with the evidence:
+  - gigs: orders began 60 m east of the counter, whatever was there. For Loose Screws Supply that is across the river: the
+    driver went in, the car sank, and `player.vehicle` was null (4 of 4 tries from that spot). They begin on a street now.
+  - taxi, gigs, knocks: the pretend knock was reported at the car's middle, which since Dec 9 means a landing (`sim/fire.ts`): 14 is
+    a 31 m/s fall and could set the cab alight. It is a front bumper hit now.
+  - camera/cab: a train rider starts in the window seat (on purpose since Dec 5); the check expected the chase view.
+  - casino/reload: the tables load late since Dec 6; the check bet before they had.
+  - radio/react: the waits run on the real clock; a line already being said counts as said.
+  - weather/roads: one AI car for 30 s had no slide in about 1 run in 20; three cars now.
+  - peds/react: the gossip part failed twice in the full run, then passed 9 times unchanged, so the cause was not seen. The car
+    left rolling along the sidewalk toward the two people is the likely one; the check now stops it and takes it away.
+- fire/ignite failed once (the hurt car reached 19.6 m/s, not the usual 24.6, and smoked late) and passed the next two runs. Left alone.
+- Owed: frame-rate work. Not measured: the laptop was at 76-97% CPU with other jobs, and three runs of `tools/lead/hitch.mjs` with
+  nothing changed had worst frames of 3.7, 4.2 and 8.6 s.
+
 ### Open items, V6: faces, hands and walks: Dec 11, ET
 
 Builder Opus. V5's "Owed to V6" list, judged at 3-12 m (the `mid`, `midnear`, `nightmid` crowd views and a walking third-person
