@@ -28,7 +28,7 @@ import * as THREE from 'three';
 import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import type { Blip } from '../ui/hud';
-import { isCycleKind, isBoatKind, type VehicleKind } from '../ent/vehicleSpecs';
+import { isCycleKind, isBoatKind, isPickupKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { places, ARRIVE, type Category, type Place } from '../world/business';
 import { BUILDING_SITES } from '../world/buildings';
 import { progress } from '../world/progress';
@@ -73,7 +73,7 @@ export function carries(kind: VehicleKind, need: Need): boolean {
   if (need === 'small') return true;
   if (isCycleKind(kind)) return false;
   if (need === 'car') return true;
-  return kind === 'pickup' || kind === 'van' || kind === 'tow';
+  return isPickupKind(kind) || kind === 'van' || kind === 'tow';
 }
 
 /** A place an order starts or ends at: a directory place, or a made-up one (an island counter, a house). */
@@ -612,7 +612,7 @@ export class Gigs {
     this.load?.removeFromParent();
     const grp = new THREE.Group(), sp = v.spec, H = sp.height, Ln = sp.length, m = this.kit();
     const it = this.item(c);
-    const k = sp.kind, cycle = isCycleKind(k), bed = k === 'pickup' || k === 'tow';
+    const k = sp.kind, cycle = isCycleKind(k), bed = isPickupKind(k) || k === 'tow';
     if (cycle) {
       // A wicker basket on the front (the handlebars on a bike, the stem on a scooter), the goods inside it.
       const by = H * 0.55, bz = Ln * (k === 'bike' ? 0.34 : 0.3);

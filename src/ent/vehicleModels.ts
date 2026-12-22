@@ -767,7 +767,7 @@ function build(kind: VehicleKind): VehicleModel {
     }
     // The Bolt's stand-in until bolt.glb arrives is the hatch's shape at the Bolt's size: no rack, no tailpipe.
     // (Boats are drawn by ent/boat.ts; this stand-in shape only exists so every kind has one.)
-    case 'hatch': case 'bolt': case 'cmax': case 'speedboat': case 'jetski': case 'train': case 'bike': case 'scooter': {
+    case 'hatch': case 'bolt': case 'cmax': case 'speedboat': case 'jetski': case 'train': case 'bike': case 'scooter': case 'outback': case 'rav4': {
       const cab: Cab = { z0: -zF + 0.05, zr0: -zF + 0.42, zr1: 0.1, z1: 0.85, roof: H, pillars: [-0.4] };
       c = new Car(s, cfg({
         top: [[-zF, 0.94], [-fa, 1.0], [fa - 0.45, 0.98], [fa + 0.25, 0.9], [zF, 0.78]],
@@ -777,6 +777,8 @@ function build(kind: VehicleKind): VehicleModel {
       dress(c, { by: [0.34, 0.52], chrome: false, seams: [cab.z1 - 0.1, cab.pillars[0]], lamp: [0.22, 0.17], grille: 0.45, tailLamp: [0.16, 0.2], exhaust: kind === 'bolt' ? 0 : 1 });
       // Roof rack and a lip over the hatch.
       const xr = c.cabX(H) - 0.1;
+      // (The Outback and the RAV4 before their files: the same shape at their size, with their roof rails.)
+      if (kind === 'outback' || kind === 'rav4') c.both(() => c.box(T(), [xr, H + 0.035, -0.6], [0.04, 0.05, 1.6], RUBBER));
       if (kind === 'hatch') {
         c.both(() => c.box(T(), [xr, H + 0.05, -0.55], [0.035, 0.035, 1.2], RUBBER));
         for (const z of [-0.95, -0.15]) c.box(T(), [0, H + 0.075, z], [xr * 2 + 0.1, 0.03, 0.05], STEEL);
@@ -853,6 +855,21 @@ function build(kind: VehicleKind): VehicleModel {
       c.box(T(), [0, 0.98, -zF - 0.005], [0.26, 0.05, 0.03], CHROME);
       c.box(T(), [0, H + 0.035, 0.3], [1.1, 0.05, 0.06], STEEL);
       c.both(() => { for (const x of [0.2, 0.42]) c.box(T(), [x, H + 0.06, 0.34], [0.15, 0.1, 0.07], LAMP); });
+      break;
+    }
+    case 'f150': {
+      // The F-150 before its file: a four-door cab over a short bed, the Dockhand's lines at its own size.
+      const cab: Cab = { z0: -1.12, zr0: -1.02, zr1: 0.5, z1: 1.22, roof: H, pillars: [-0.12], mTop: 0.07 };
+      c = new Car(s, cfg({
+        top: [[-zF, 1.27], [-1.18, 1.27], [-1.12, 1.3], [1.12, 1.3], [1.22, 1.27], [2.4, 1.22], [zF, 1.12]],
+        bot: underside(zF, 0.48, 0.08), cab, bed: [-zF + 0.1, -1.22, 0.88],
+        gap: 0.08, tumble: 0.1, taperF: 0.07, taperR: 0.03, corner: 0.35, flare: 0.04, crown: 0.02,
+      }));
+      c.body(); c.cabin();
+      dress(c, { by: [0.54, 0.76], chrome: true, seams: [1.12, -0.12, -1.02], lamp: [0.28, 0.22], grille: 1.0, tailLamp: [0.12, 0.34] });
+      c.both(() => c.box(T(), [s.width / 2 - 0.06, 0.42, 0.05], [0.16, 0.05, 2.1], STEEL));
+      c.both(() => c.seam(-1.18));
+      c.box(T(), [0, 1.12, -zF - 0.005], [0.26, 0.05, 0.03], CHROME);
       break;
     }
     case 'van': {

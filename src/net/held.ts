@@ -28,7 +28,7 @@
 import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import { angleDiff } from '../core/util';
-import { KINDS, type VehicleKind } from '../ent/vehicleSpecs';
+import { REAL_BIT, kindCode, kindFrom, type VehicleKind } from '../ent/vehicleSpecs';
 import { DAMAGE_WRECK, HELD_CAR_BYTES, HELD_HEADER_BYTES, HELD_MAX, SEND_HZ, blankHeldCar, damageNibble, decodeHeld, encodeHeld, type HeldCar } from './protocol';
 import type { Connection } from './conn';
 import { INTERP_MS, showDamage, type Remote } from './remote';
@@ -156,7 +156,7 @@ export class TownHeld {
     const door = !!this.crewOf?.(id);
     for (const [slot, s] of map) if (!cars.some((c) => c.slot === slot)) { this.unshow(s); map.delete(slot); }
     for (const c of cars) {
-      const kind = KINDS[c.kind];
+      const kind = kindFrom(c.kind, c.real);
       let s = map.get(c.slot);
       // (Another kind in the slot, or a whole car where a burnt out one stood: another car.)
       if (s && (!kind || s.kind !== kind || s.door !== door || (s.v.wreck && c.damage < DAMAGE_WRECK))) { this.unshow(s); map.delete(c.slot); s = undefined; }
@@ -272,7 +272,8 @@ export class TownHeld {
       const r = recs[n] ?? (recs[n] = blankHeldCar());
       n++;
       r.slot = slot; r.damage = damageNibble(v.health, !!v.wreck);
-      r.kind = KINDS.indexOf(v.spec.kind); r.color = v.color;
+      const code = kindCode(v.spec.kind);
+      r.kind = code & ~REAL_BIT; r.real = code >= REAL_BIT; r.color = v.color;
       r.x = v.x; r.y = v.y; r.z = v.z; r.yaw = v.h; r.pitch = v.pitch; r.roll = v.roll;
     }
     // (A slot whose car is no longer in the list is free again.)
@@ -284,7 +285,7 @@ export class TownHeld {
     for (let i = 0; i < n && !changed; i++) {
       const a = recs[i], b = last[i];
       // (Small enough not to be tripped by a car settling on its springs, as for the State frames.)
-      changed = a.slot !== b.slot || a.kind !== b.kind || a.damage !== b.damage || (a.color !== b.color && a.damage < DAMAGE_WRECK)
+      changed = a.slot !== b.slot || a.kind !== b.kind || a.real !== b.real || a.damage !== b.damage || (a.color !== b.color && a.damage < DAMAGE_WRECK)
         || (!(towSlot === a.slot) && (Math.abs(a.x - b.x) > 0.04 || Math.abs(a.z - b.z) > 0.04 || Math.abs(a.y - b.y) > 0.04
         || Math.abs(angleDiff(a.yaw, b.yaw)) > 0.008 || Math.abs(a.pitch - b.pitch) > 0.012 || Math.abs(a.roll - b.roll) > 0.012));
     }

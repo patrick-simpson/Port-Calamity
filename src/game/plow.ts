@@ -66,7 +66,7 @@ const HELLO = {
 
 /** What a truck of this kind can do (null: nothing). */
 function jobOf(kind: string): Kind | null {
-  return kind === 'pickup' || kind === 'tow' ? 'plow' : kind === 'van' ? 'salt' : null;
+  return kind === 'pickup' || kind === 'f150' || kind === 'tow' ? 'plow' : kind === 'van' ? 'salt' : null;
 }
 
 export class Plow {

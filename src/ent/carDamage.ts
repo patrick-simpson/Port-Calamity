@@ -33,7 +33,7 @@ export const HEAD_L = 1, HEAD_R = 2, TAIL_L = 4, TAIL_R = 8;
 /** What a kind of vehicle can lose (dent()'s `caps`): doors, bonnet, wheels. Cars only; bus, tow truck, cycles and the rest keep what they had. */
 export const CAP_DOORS = 1, CAP_HOOD = 2, CAP_WHEEL = 4;
 const PART_CAPS: Record<string, number> = {
-  sedan: 7, hatch: 7, coupe: 7, muscle: 7, sports: 7, pickup: 7, taxi: 7, cruiser: 7, bolt: 7, cmax: 7,
+  sedan: 7, hatch: 7, coupe: 7, muscle: 7, sports: 7, pickup: 7, taxi: 7, cruiser: 7, bolt: 7, cmax: 7, f150: 7, outback: 7, rav4: 7,
   van: CAP_WHEEL | CAP_HOOD,
 };
 export function partCaps(kind: string): number { return PART_CAPS[kind] ?? 0; }

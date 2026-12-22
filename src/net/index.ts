@@ -30,7 +30,7 @@
 
 import type { Game } from '../core/game';
 import { angleDiff } from '../core/util';
-import { KINDS, isBoatKind } from '../ent/vehicleSpecs';
+import { REAL_BIT, isBoatKind, kindCode } from '../ent/vehicleSpecs';
 import { DAMAGE_BYTES, damageOf, pack } from '../ent/carDamage';
 import {
   HELD_SHIFT, KEEPALIVE_FRAME, KEEPALIVE_MS, PERF_CANNOT_HOST_MS, PERF_INTERVAL_MS, PLAYER_STATE_BYTES, POSES, PlayerFlag, PlayerMode, SEND_HZ,
@@ -491,6 +491,7 @@ export class Net {
     // (In the pause menu: the others draw a sign over this player and leave them be. Stage 4, step 5.)
     // (Photo mode, fx/photo.ts, stops the simulation like a pause, and says so.)
     o.flags = this.game.state === 'paused' || this.game.photo?.open || this.game.spectate?.on ? PlayerFlag.Paused : 0;
+    o.real = false;
     const ride = this.ride.riding, rv = p.riding, bus = this.game.bus.rider ?? this.game.rail.rider ?? this.game.ferry.rider;
     if (bus && rv && !v) {
       // A passenger of the Harbor Line (sim/bus.ts) or the Budget Line (sim/rail.ts, ids from 129) or the Calamity Shuttle (sim/ferry.ts, 140 and 141): no driver (vehicle 0), the bus's number and the seat in `color`. Every
@@ -517,7 +518,9 @@ export class Net {
       o.vx = v.vx; o.vz = v.vz;
       o.pitch = v.pitch; o.roll = v.roll;
       o.steer = v.ctl.steer;
-      o.vehicle = KINDS.indexOf(v.spec.kind) + 1;
+      // (A kind older pages do not know goes as the older one and a bit: ent/vehicleSpecs.ts kindCode.)
+      const code = kindCode(v.spec.kind);
+      o.vehicle = (code & ~REAL_BIT) + 1; o.real = code >= REAL_BIT;
       o.color = v.color;
       o.pose = POSES.indexOf('sit');
       // How bent it is, for the others to show: steam, smoke, fire and the wreck all follow from it (stage 3, step 4).
@@ -545,7 +548,7 @@ export class Net {
     const a = this.out, b = this.last;
     // (A passenger is placed from the car on every screen: only who, where and what they hold counts.)
     if (a.mode === PlayerMode.Passenger && b.mode === PlayerMode.Passenger) return a.vehicle !== b.vehicle || a.color !== b.color || a.flags !== b.flags;
-    return a.mode !== b.mode || a.pose !== b.pose || a.flags !== b.flags || a.vehicle !== b.vehicle || a.color !== b.color || a.damage !== b.damage
+    return a.mode !== b.mode || a.pose !== b.pose || a.flags !== b.flags || a.vehicle !== b.vehicle || a.real !== b.real || a.color !== b.color || a.damage !== b.damage
       || Math.abs(a.x - b.x) > 0.02 || Math.abs(a.z - b.z) > 0.02 || Math.abs(a.y - b.y) > 0.03
       || Math.abs(angleDiff(a.yaw, b.yaw)) > 0.008
       || Math.abs(a.vx - b.vx) > 0.25 || Math.abs(a.vz - b.vz) > 0.25
