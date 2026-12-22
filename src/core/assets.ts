@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ktxUrl } from './ktx';
+import { inSlices, slicing, whole, type Slices } from './slices';
 
 // Quantized positions. The production build (tools/assets/optimize.mjs, quantizePositions) stores every POSITION as
 // normalized 16-bit integers inside its primitive's own box, recorded in the primitive's extras as
@@ -25,29 +26,45 @@ import { ktxUrl } from './ktx';
 // Files without pcq (the dev server's sources, or a build with ASSETS_OPT=0) pass through untouched.
 
 /** Turn every quantized position in a parsed glTF back into float32 metres. */
-export function dequantizeGltf(gltf: GLTF): void {
-  const seen = new Set<THREE.BufferGeometry>();
+export function dequantizeGltf(gltf: GLTF): void { whole(dequantize(gltf)); }
+
+function* dequantize(gltf: GLTF): Slices<void> {
+  const seen = new Set<THREE.BufferGeometry>(), todo: THREE.BufferGeometry[] = [];
   for (const scene of gltf.scenes?.length ? gltf.scenes : [gltf.scene]) {
     scene?.traverse((o) => {
       const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
-      if (!g || seen.has(g)) return;
-      seen.add(g);
-      const q = g.userData?.pcq as number[] | undefined;
-      if (!Array.isArray(q) || q.length !== 6) return;
-      const pos = g.getAttribute('position') as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
-      delete g.userData.pcq;
-      if (!pos || pos.itemSize !== 3) return;
-      const n = pos.count, out = new Float32Array(n * 3);
+      if (g && !seen.has(g)) { seen.add(g); todo.push(g); }
+    });
+  }
+  for (const g of todo) {
+    const q = g.userData?.pcq as number[] | undefined;
+    if (!Array.isArray(q) || q.length !== 6) continue;
+    const pos = g.getAttribute('position') as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    delete g.userData.pcq;
+    if (!pos || pos.itemSize !== 3) continue;
+    const n = pos.count, out = new Float32Array(n * 3);
+    const raw = (pos as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (pos as THREE.InterleavedBufferAttribute).data.array : pos.array;
+    if (raw instanceof Uint16Array && pos.normalized) {
+      // How every file of the build has them: read straight, as getX/Y/Z would (0..1), at a fraction of the time.
+      const il = pos as THREE.InterleavedBufferAttribute, st = il.isInterleavedBufferAttribute ? il.data.stride : 3, of = il.isInterleavedBufferAttribute ? il.offset : 0;
+      for (let i = 0, k = of; i < n; i++, k += st) {
+        out[i * 3] = q[0] + raw[k] / 65535 * q[3];
+        out[i * 3 + 1] = q[1] + raw[k + 1] / 65535 * q[4];
+        out[i * 3 + 2] = q[2] + raw[k + 2] / 65535 * q[5];
+      }
+    } else {
       // getX/Y/Z read a normalized attribute as 0..1.
       for (let i = 0; i < n; i++) {
         out[i * 3] = q[0] + pos.getX(i) * q[3];
         out[i * 3 + 1] = q[1] + pos.getY(i) * q[4];
         out[i * 3 + 2] = q[2] + pos.getZ(i) * q[5];
       }
-      g.setAttribute('position', new THREE.BufferAttribute(out, 3));
-      g.computeBoundingBox();
-      g.computeBoundingSphere();
-    });
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(out, 3));
+    yield;
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    yield;
   }
 }
 
@@ -58,6 +75,7 @@ if (!gltfProto.__pcq) {
   const parse = gltfProto.parse;
   gltfProto.parse = function (this: GLTFLoader, data, path, onLoad, onError): void {
     parse.call(this, data, path, (gltf: GLTF) => {
+      if (slicing()) { inSlices(dequantize(gltf)).then(() => onLoad(gltf)).catch((e: unknown) => onError?.(e as ErrorEvent)); return; }
       try { dequantizeGltf(gltf); } catch (e) { onError?.(e as ErrorEvent); return; }
       onLoad(gltf);
     }, onError);

@@ -32,6 +32,9 @@ import { FireDept } from '../sim/fire';
 import { Post, carSsr } from './post';
 import { flip } from './flip';
 import { ShaderWarmup } from './warmup';
+import { smoothRenderer } from './smooth';
+import { sliceFromNow } from './slices';
+import { Dissolve } from '../ui/dissolve';
 import { Fx } from '../fx/particles';
 import { Skids } from '../fx/skids';
 import { ProgressWorks, progress } from '../world/progress';
@@ -70,6 +73,8 @@ export class Game {
   warmup!: ShaderWarmup;
   /** The two-copy instance buffers (core/flip.ts), here so tools can switch them off and measure. */
   readonly flip = flip;
+  /** One picture melting into the next where the view jumps: the start, a door, a wake-up at the hospital (ui/dissolve.ts). */
+  readonly cut = new Dissolve(this);
 
   world!: World;
   sky!: Sky;
@@ -157,6 +162,7 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias && !post, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setSize(innerWidth, innerHeight, false);
+    smoothRenderer(this.renderer);
     // A frame is several render() calls now; count them all, not just the last pass.
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = q.shadows;
@@ -169,22 +175,29 @@ export class Game {
     // Before anything is built: the bridge's length and the closed streets are part of the plan the builders read.
     progress.init(this.plan);
     this.post = post ? new Post(this) : null;
-    this.post?.setSize(innerWidth, innerHeight, this.renderer.getPixelRatio());
+    this.post?.setSize(innerWidth, innerHeight, this.renderRatio);
     if (new URLSearchParams(location.search).get('flip') === '0') flip.enabled = false;
     this.gov = new Governor(this, choice);
     this.gov.apply();
     addEventListener('resize', () => this.resize());
   }
 
-  private pixelRatio(): number {
-    return Math.min(devicePixelRatio || 1, this.quality.pixelRatio) * this.ratioScale;
-  }
+  private fullRatio(): number { return Math.min(devicePixelRatio || 1, this.quality.pixelRatio); }
+  /** The canvas's own pixels. With post on it stays at the full size and only the scene inside it is drawn smaller (renderRatio). */
+  private pixelRatio(): number { return this.post ? this.fullRatio() : this.renderRatio; }
+  /** Pixels the town is drawn with, per CSS pixel: the preset's ratio times the governor's share. */
+  get renderRatio(): number { return this.fullRatio() * this.ratioScale; }
 
-  /** The governor's pixel lever. The canvas and every post target are rebuilt at the new size, so it is called before a frame is drawn, never between passes. */
+  /**
+   * The governor's pixel lever, called before a frame is drawn, never between passes. With post on, only the post targets are
+   * rebuilt: the canvas keeps its size (resizing it costs the browser a frame and shows), and the last pass, which smooths
+   * the edges and grades, draws the smaller picture up to it. Without post the canvas itself changes.
+   */
   setRatioScale(k: number): void {
     if (k === this.ratioScale) return;
     this.ratioScale = k;
-    this.resize();
+    if (this.post) this.post.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight), this.renderRatio);
+    else this.resize();
   }
 
   private resize(): void {
@@ -192,7 +205,7 @@ export class Game {
     // A minimised or collapsed window reports 0: never divide by it.
     const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
     this.renderer.setSize(w, h, false);
-    this.post?.setSize(w, h, this.renderer.getPixelRatio());
+    this.post?.setSize(w, h, this.renderRatio);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -321,6 +334,8 @@ export class Game {
   /** Leave the title card and hand the controls over. */
   start(): void {
     if (this.state !== 'title') return;
+    this.cut.hold(620);
+    sliceFromNow();
     this.state = 'play';
     this.input.setEnabled(true);
     this.cam.snap();
@@ -423,6 +438,7 @@ export class Game {
       // Smoothed over about a third of a second whatever the refresh rate; a resume gap (the tab was hidden) is not a frame.
       if (dt < 0.25) this.fps += (1 / dt - this.fps) * (1 - Math.exp(-dt / 0.35));
       if (!this.frozen) this.tick(dt);
+      this.cut.watch();
       this.render();
     };
     requestAnimationFrame(loop);

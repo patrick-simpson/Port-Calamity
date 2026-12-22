@@ -16,6 +16,7 @@ import type { Game } from '../core/game';
 import type { Person } from '../core/api';
 import { assets } from '../core/assets';
 import { loadKtx } from '../core/ktx';
+import { inSlices, type Slices } from '../core/slices';
 import { RNG } from '../core/util';
 import { CORRALS, PD, pdRect } from './pardonsSite';
 
@@ -116,10 +117,10 @@ uniform sampler2D uLm; uniform sampler2D uWear; uniform vec4 uLmT; uniform float
 }
 
 // ── Floor wear: traffic paths and scuffs, 5 px a meter over the store frame ─────────
-export function drawWear(runs: Run[]): THREE.CanvasTexture {
+export function* drawWear(runs: Run[]): Slices<THREE.CanvasTexture> {
   const K = 5, W = Math.round(PD.SW * K), H = Math.round((PD.SD + PD.SBZ) * K);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const c = cv.getContext('2d')!;
+  const c = cv.getContext('2d', { willReadFrequently: true })!; // read back below: on the card that would mean waiting for it
   const r = rnd(9127);
   const X = (x: number) => x * K, Y = (z: number) => (PD.SBZ - z) * K;
   c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
@@ -134,12 +135,14 @@ export function drawWear(runs: Run[]): THREE.CanvasTexture {
   for (const lx of PD.LANES) path([[lx + 1.6, -1.6], [lx + 1.6, -8.5]], 0.9, 0.6);
   path([[2, -58.6], [80, -58.6]], 1.8, 0.45); path([[59.5, -10], [59.5, -58]], 2.0, 0.6); path([[46.5, -10], [46.5, -58]], 1.6, 0.45);
   const xs = new Set<number>();
-  for (const [x, z0, z1] of runs) for (const ax of [x - 1.8, x + 1.8]) { const k = Math.round(ax * 10); if (xs.has(k)) continue; xs.add(k); path([[ax, Math.min(-10.5, z1 + 0.5)], [ax, z0 - 0.5]], 1.1, 0.35 + r() * 0.25); }
+  for (const [x, z0, z1] of runs) for (const ax of [x - 1.8, x + 1.8]) { const k = Math.round(ax * 10); if (xs.has(k)) continue; xs.add(k); path([[ax, Math.min(-10.5, z1 + 0.5)], [ax, z0 - 0.5]], 1.1, 0.35 + r() * 0.25); c.getImageData(0, 0, 1, 1); yield; } // (the read makes it draw now, not all of them at the read below)
   c.filter = 'none';
+  yield;
   // Scuffs: short dark strokes (heels, cart wheels) thickest where the traffic is, and a few long wheel arcs.
   c.globalCompositeOperation = 'lighter';
   const img = c.getImageData(0, 0, W, H).data;
   for (let k = 0; k < 2600; k++) {
+    if (k % 200 === 199) yield;
     const x = r() * W, y = r() * H, tr = img[(Math.floor(y) * W + Math.floor(x)) * 4] / 255;
     if (r() > 0.15 + tr) continue;
     c.strokeStyle = `rgba(0,${Math.round(40 + r() * 90)},0,${0.25 + r() * 0.4})`; c.lineWidth = 0.5 + r() * 1.2;
@@ -174,7 +177,8 @@ const APPAREL: [number, number, number][] = [[222, 38, 22], [0, 0, 11], [0, 0, 5
 const HAND = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
 const HEAD = '"Arial Black", "Arial", sans-serif';
 
-function drawAtlas(): HTMLCanvasElement {
+/** One yield a cell or so (core/slices.ts). */
+function* drawAtlas(): Slices<HTMLCanvasElement> {
   const cv = document.createElement('canvas'); cv.width = cv.height = N * C;
   const c = cv.getContext('2d')!;
   const r = rnd(4071);
@@ -196,7 +200,7 @@ function drawAtlas(): HTMLCanvasElement {
   };
   const noise = (W: number, H: number, n: number, a: number) => { for (let k = 0; k < n; k++) { c.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${a})`; c.fillRect(r() * W, r() * H, 1 + r() * 2, 1 + r() * 2); } };
   // Boxes: cereal, crackers, pasta, snacks (front about 0.7 wide to 1 tall).
-  for (let k = 0; k < 48; k++) cell(k % N, ROW.box + Math.floor(k / N), 0.7, (W, H) => {
+  for (let k = 0; k < 48; k++) { yield; cell(k % N, ROW.box + Math.floor(k / N), 0.7, (W, H) => {
     const h = r() * 360, bg = hsl(h, 55 + r() * 35, 35 + r() * 25);
     c.fillStyle = bg; c.fillRect(0, 0, W, H);
     c.fillStyle = hsl(h + 180 * r(), 70, 55); c.fillRect(0, H * 0.06, W, H * 0.26);
@@ -207,9 +211,9 @@ function drawAtlas(): HTMLCanvasElement {
     text(pick(['Honey Oat', 'Frosted', 'Whole Grain', 'Cinnamon', 'Original', 'Rice Puffs', 'Elbows', 'Saltines', 'Corn Flakes']), W / 2, H * 0.4, 10, '#fff', 'Arial', W - 6);
     c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(4, H * 0.86, W * 0.45, 10);
     text('NET WT 12 OZ', 4 + W * 0.225, H * 0.86 + 5, 7, '#333', 'Arial', W * 0.43);
-  });
+  }); }
   // Cans: a wrap label (about 2.3 wide to 1 tall), grey rims top and bottom.
-  for (let k = 0; k < 32; k++) cell(k % N, ROW.can + Math.floor(k / N), 2.3, (W, H) => {
+  for (let k = 0; k < 32; k++) { yield; cell(k % N, ROW.can + Math.floor(k / N), 2.3, (W, H) => {
     const h = r() * 360;
     c.fillStyle = hsl(h, 60, 30 + r() * 30); c.fillRect(0, 0, W, H);
     c.fillStyle = '#f4f1e6'; c.beginPath(); c.ellipse(W * 0.5, H / 2, W * 0.17, H * 0.34, 0, 0, 7); c.fill();
@@ -218,9 +222,9 @@ function drawAtlas(): HTMLCanvasElement {
     const fc = hsl(r() * 120, 70, 45);
     for (let q = 0; q < 6; q++) { c.fillStyle = fc; c.beginPath(); c.arc(W * ((q % 2 ? 0.74 : 0.08) + r() * 0.18), H * (0.3 + r() * 0.4), 4 + r() * 4, 0, 7); c.fill(); }
     c.fillStyle = '#b9bdc1'; c.fillRect(0, 0, W, H * 0.07); c.fillRect(0, H * 0.94, W, H * 0.06);
-  });
+  }); }
   // Bags of chips and snacks (0.8 to 1).
-  for (let k = 0; k < 16; k++) cell(k, ROW.bag, 0.8, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.bag, 0.8, (W, H) => {
     const h = r() * 360, g = c.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, hsl(h, 80, 55)); g.addColorStop(1, hsl(h + 20, 80, 30));
     c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -229,26 +233,26 @@ function drawAtlas(): HTMLCanvasElement {
     text(pick(BRANDS), W / 2, H * 0.32, 15, '#fff', HEAD, W * 0.8, 'rgba(0,0,0,0.6)');
     for (let q = 0; q < 9; q++) { c.fillStyle = hsl(40 + r() * 15, 80, 60); c.beginPath(); c.ellipse(W * (0.25 + r() * 0.5), H * (0.6 + r() * 0.22), 9, 6, r() * 3, 0, 7); c.fill(); }
     text(pick(['Kettle Cooked', 'Cheese Curls', 'Pretzels', 'Popcorn', 'Tortilla']), W / 2, H * 0.9, 9, '#fff', 'Arial', W - 6);
-  });
+  }); }
   // Bottles (shampoo, lotion, cleaner): cap colour in the top 16 %.
-  for (let k = 0; k < 16; k++) cell(k, ROW.bottle, 0.45, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.bottle, 0.45, (W, H) => {
     const h = r() * 360, pale = r() < 0.5;
     c.fillStyle = pale ? hsl(h, 40, 88) : hsl(h, 60, 45); c.fillRect(0, 0, W, H);
     c.fillStyle = r() < 0.5 ? '#f2f2f2' : hsl(h + 30, 50, 30); c.fillRect(0, 0, W, H * 0.16);
     c.fillStyle = '#fff'; c.fillRect(W * 0.1, H * 0.42, W * 0.8, H * 0.32);
     text(pick(HBA), W / 2, H * 0.52, 12, hsl(h, 60, 30), HEAD, W * 0.75);
     text(pick(['Shampoo', 'Lotion', 'Body Wash', 'Conditioner', 'All-Purpose']), W / 2, H * 0.65, 8, '#555', 'Arial', W * 0.75);
-  });
+  }); }
   // Health and beauty boxes: toothpaste, soap, vitamins (1.3 to 1).
-  for (let k = 0; k < 16; k++) cell(k, ROW.hbabox, 1.3, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.hbabox, 1.3, (W, H) => {
     const h = r() * 360;
     c.fillStyle = '#f7f7f4'; c.fillRect(0, 0, W, H);
     c.fillStyle = hsl(h, 70, 45); c.fillRect(0, 0, W * 0.38, H); c.fillRect(0, H * 0.78, W, H * 0.22);
     text(pick(HBA), W * 0.66, H * 0.38, 14, hsl(h, 70, 35), HEAD, W * 0.58);
     text(pick(['Toothpaste', 'Bar Soap', 'Vitamin C', 'Cotton Swabs', 'Bandages']), W * 0.66, H * 0.6, 9, '#444', 'Arial', W * 0.58);
-  });
+  }); }
   // Housewares cartons with a drawing of what is inside (1.2 to 1).
-  for (let k = 0; k < 16; k++) cell(k, ROW.carton, 1.2, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.carton, 1.2, (W, H) => {
     const kraft = r() < 0.5, h = r() * 360;
     c.fillStyle = kraft ? '#c39a6b' : '#f3f1ec'; c.fillRect(0, 0, W, H); noise(W, H, 300, 0.06);
     c.strokeStyle = kraft ? '#3b2a1a' : hsl(h, 60, 35); c.lineWidth = 3; c.fillStyle = kraft ? 'rgba(0,0,0,0)' : hsl(h, 50, 75);
@@ -261,9 +265,9 @@ function drawAtlas(): HTMLCanvasElement {
     c.fill(); c.stroke();
     text(pick(HOUSE), W / 2, H * 0.14, 11, kraft ? '#2b1d10' : hsl(h, 60, 30), HEAD, W - 10);
     text(pick(['12-PC SET', 'NON-STICK', 'TABLE LAMP', 'STORAGE BINS', '4 MUGS', 'SHEET SET']), W / 2, H * 0.86, 10, kraft ? '#2b1d10' : '#333', 'Arial', W - 10);
-  });
+  }); }
   // Blister cards: a coloured header with the hang hole, the product under clear plastic (0.65 to 1).
-  for (let k = 0; k < 16; k++) cell(k, ROW.card, 0.65, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.card, 0.65, (W, H) => {
     const h = [0, 210, 45, 120, 25][k % 5] + r() * 10;
     c.fillStyle = hsl(h, 75, 45); c.fillRect(0, 0, W, H);
     c.fillStyle = '#f2f2ef'; c.fillRect(W * 0.08, H * 0.3, W * 0.84, H * 0.62);
@@ -274,9 +278,9 @@ function drawAtlas(): HTMLCanvasElement {
     if (t === 0) { c.fillRect(W * 0.45, H * 0.36, W * 0.1, H * 0.3); c.fillRect(W * 0.4, H * 0.62, W * 0.2, H * 0.25); }
     else if (t === 1) { c.beginPath(); c.arc(W / 2, H * 0.6, W * 0.25, 0, 7); c.fill(); c.fillStyle = '#ddd'; c.beginPath(); c.arc(W / 2, H * 0.6, W * 0.08, 0, 7); c.fill(); }
     else for (let q = 0; q < 6; q++) c.fillRect(W * (0.2 + (q % 3) * 0.22), H * (0.4 + Math.floor(q / 3) * 0.22), W * 0.12, H * 0.16);
-  });
+  }); }
   // Hardware: paint labels and tool boxes (1.3 to 1).
-  for (let k = 0; k < 16; k++) cell(k, ROW.hw, 1.3, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.hw, 1.3, (W, H) => {
     if (k < 8) {
       c.fillStyle = '#f5f5f2'; c.fillRect(0, 0, W, H);
       c.fillStyle = hsl(r() * 360, 50, 40 + r() * 35); c.fillRect(0, H * 0.55, W, H * 0.3);
@@ -288,7 +292,7 @@ function drawAtlas(): HTMLCanvasElement {
       text(pick(HW), W / 2, H * 0.62, 15, '#fff', HEAD, W - 10, 'rgba(0,0,0,0.5)');
       text(pick(['TOOL BOX', '120-PC KIT', 'DRILL', 'SHOP VAC']), W / 2, H * 0.85, 9, '#fff', 'Arial', W - 10);
     }
-  });
+  }); }
   // Fabric patterns.
   const pattern = (W: number, H: number, k: number) => {
     const h = r() * 360, bg = hsl(h, 10 + r() * 24, 30 + r() * 45);
@@ -302,18 +306,18 @@ function drawAtlas(): HTMLCanvasElement {
     else { noise(W, H, 900, 0.12); }
     noise(W, H, 400, 0.05);
   };
-  for (let k = 0; k < 16; k++) cell(k, ROW.fabric, 1, (W, H) => pattern(W, H, k));
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.fabric, 1, (W, H) => pattern(W, H, k)); }
   // Clothing: solids, denim, flannel, stripes, prints.
-  for (let k = 0; k < 16; k++) cell(k, ROW.cloth, 1, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.cloth, 1, (W, H) => {
     const t = k % 8 > 4 ? 4 : k % 8;
     if (t === 0) { c.fillStyle = hsl(215, 45, 28 + r() * 15); c.fillRect(0, 0, W, H); c.strokeStyle = 'rgba(255,255,255,0.12)'; for (let x = -H; x < W; x += 3) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x + H, H); c.stroke(); } }
     else if (t === 1) { pattern(W, H, 4); }
     else if (t === 2) { c.fillStyle = hsl(r() * 360, 12, 84); c.fillRect(0, 0, W, H); c.fillStyle = hsl(r() * 360, 30, 32); for (let y = 0; y < H; y += 14) c.fillRect(0, y, W, 4); }
     else if (t === 3) { pattern(W, H, 3); }
     else { const [a, b, l] = APPAREL[Math.floor(r() * APPAREL.length)]; c.fillStyle = hsl(a, b, l + (r() - 0.5) * 6); c.fillRect(0, 0, W, H); noise(W, H, 600, 0.05); c.fillStyle = 'rgba(0,0,0,0.06)'; for (let y = 0; y < H; y += 2) c.fillRect(0, y, W, 1); }
-  });
+  }); }
   // Rugs (0-7) and flooring (8-15).
-  for (let k = 0; k < 16; k++) cell(k, ROW.rug, 1, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.rug, 1, (W, H) => {
     if (k < 8) {
       const h = [0, 350, 20, 210, 30, 15, 200, 40][k];
       c.fillStyle = hsl(h, 38, 28); c.fillRect(0, 0, W, H);
@@ -326,9 +330,9 @@ function drawAtlas(): HTMLCanvasElement {
       c.fillStyle = '#b08a5e'; c.fillRect(0, 0, W, H);
       for (let y = 0; y < H; y += 21) { c.fillStyle = hsl(28 + r() * 8, 40, 38 + r() * 18); c.fillRect(0, y, W, 20); c.fillStyle = 'rgba(0,0,0,0.18)'; for (let q = 0; q < 6; q++) c.fillRect(0, y + r() * 20, W, 1); }
     } else { c.fillStyle = hsl([35, 30, 210, 0][k - 12], [20, 10, 25, 0][k - 12], [62, 45, 40, 55][k - 12]); c.fillRect(0, 0, W, H); noise(W, H, 2500, 0.1); }
-  });
+  }); }
   // Hand-lettered sale signs (1.55 to 1): a printed red header, the price in marker.
-  for (let k = 0; k < 16; k++) cell(k, ROW.sign, 1.55, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.sign, 1.55, (W, H) => {
     c.fillStyle = '#fbfaf5'; c.fillRect(0, 0, W, H);
     c.fillStyle = '#cc2229'; c.fillRect(0, 0, W, H * 0.24);
     text("PARDON'S", W / 2, H * 0.12, 13, '#fff', HEAD, W - 10);
@@ -336,9 +340,9 @@ function drawAtlas(): HTMLCanvasElement {
     c.save(); c.translate(W / 2, H * 0.52); c.rotate((r() - 0.5) * 0.12);
     text(a, 0, 0, a.length > 6 ? 24 : 32, k % 3 === 2 ? '#1d3f8f' : '#cc2229', HAND, W - 12); c.restore();
     text(b, W / 2, H * 0.83, 12, '#222', HAND, W - 12);
-  });
+  }); }
   // Department signs (4 to 1) and towels / linens.
-  for (let k = 0; k < 16; k++) cell(k, ROW.dept, k < 8 ? 4 : 1, (W, H) => {
+  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.dept, k < 8 ? 4 : 1, (W, H) => {
     if (k < 8) {
       c.fillStyle = '#cc2229'; c.fillRect(0, 0, W, H);
       c.fillStyle = '#fff'; c.fillRect(0, 2, W, 2); c.fillRect(0, H - 4, W, 2);
@@ -347,7 +351,7 @@ function drawAtlas(): HTMLCanvasElement {
       c.fillStyle = hsl(r() * 360, 35 + r() * 40, 45 + r() * 40); c.fillRect(0, 0, W, H); noise(W, H, 1600, 0.08);
       c.fillStyle = 'rgba(255,255,255,0.5)'; c.fillRect(0, H * 0.7, W, H * 0.06);
     }
-  });
+  }); }
   return cv;
 }
 
@@ -548,12 +552,19 @@ export class PardonsStock {
     const gltf = await new GLTFLoader().parseAsync(kb, '');
     const kit = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) kit.set(o.name, m.geometry); });
+    LM.uWear.value = await inSlices(drawWear(stock.runs));
+    await inSlices(this.stockUp(stock, kit));
+  }
+
+  private *stockUp(stock: StockFile, kit: Map<string, THREE.BufferGeometry>): Slices<void> {
     this.layout = stock;
-    LM.uWear.value = drawWear(stock.runs);
     this.collide(stock);
+    yield;
     this.fixtures(stock, kit);
-    this.goods(stock);
+    yield;
+    yield* this.goods(stock);
     this.lotCarts(kit);
+    yield;
     this.people(stock);
   }
 
@@ -601,9 +612,9 @@ export class PardonsStock {
   }
 
   /** Stock every shelf, rack, table and bay, by department, and hang the signs. */
-  private goods(s: StockFile): void {
+  private *goods(s: StockFile): Slices<void> {
     const geos = GEOS();
-    const atlasTex = new THREE.CanvasTexture(drawAtlas());
+    const atlasTex = new THREE.CanvasTexture(yield* drawAtlas());
     atlasTex.colorSpace = THREE.SRGBColorSpace; atlasTex.anisotropy = 8;
     const mat = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false }), 'obj', true);
     const matDS = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false, side: THREE.DoubleSide }), 'obj', true);
@@ -682,7 +693,7 @@ export class PardonsStock {
     const famFor = (dept: number, seed: number) => FAM[DEPT_FAMS[dept][seed % DEPT_FAMS[dept].length]];
     let sec = 0;
     for (const [k, x, z, rot, dept] of s.fx) {
-      sec++;
+      if (sec++ % 4 === 3) yield;
       if (k === 'pk_gond' || k === 'pk_gondp') {
         for (const side of [-1, 1]) {
           const rr = side * Math.PI / 2;
@@ -766,6 +777,7 @@ export class PardonsStock {
     for (let i = 0; i < 6; i++) put('sign', 4, 51.3 + (i % 2) * 3.3, 0, -14 - i * 7, 0, 0.5, 1.5, 1, ROW.sign, [4, 11, 14, 5, 9, 1][i]);
     put('sign', 7, 64.5, 0, -50.3, 0, 0.6, 1.4, 1, ROW.sign, 3); put('sign', 7, 75.5, 0, -50.3, 0, 0.6, 1.4, 1, ROW.sign, 3);
     for (const [key, b] of batches) {
+      yield;
       const [g, ck, n] = key.split(':');
       const im = this.inst(geos[g], geos[g].getAttribute('color') ? matCloth : g === 'card' ? matDS : mat, b, 'pk-' + key, true);
       this.group.add(im);
@@ -775,6 +787,7 @@ export class PardonsStock {
     const trayMat = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false }), 'obj', 'tray');
     const trayGeo = quads([{ p: [[-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, 0], [-0.5, 1, 0]], t: FULL }]);
     for (const [key, b] of trays) {
+      yield;
       const g = trayGeo.clone();
       g.setAttribute('aRep', new THREE.InstancedBufferAttribute(new Float32Array(b.rep), 4));
       const im = this.inst(g, trayMat, b, 'pk-' + key, true);
