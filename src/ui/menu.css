@@ -44,7 +44,7 @@
 #menu.on .mn-pane.on { animation: mn-page 0.13s ease-out both; }
 @keyframes mn-page { from { opacity: 0; } to { opacity: 1; } }
 body.reduced-motion #menu .mn-card, body.reduced-motion #menu .mn-slip, body.reduced-motion #menu.on .mn-pane.on { animation: none; }
-@media (prefers-reduced-motion: reduce) { #menu .mn-card, #menu .mn-slip, #menu.on .mn-pane.on { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #menu .mn-card, #menu.bye .mn-card, #menu .mn-slip, #menu.on .mn-pane.on { animation: none; } }
 
 .mn-lbl {
   font-family: var(--f-mono);

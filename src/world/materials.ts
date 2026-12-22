@@ -30,7 +30,7 @@ import type { Textures } from './textures';
 import { smooth } from '../core/util';
 import { loadKtx } from '../core/ktx';
 import { FACADE } from './textures';
-import { URB, loadUrbanDetail, urbanHook, urbanLowHook, type UrbOpts } from './urbanDetail';
+import { URB, loadUrbanDetail, paintWear, urbanHook, urbanLowHook, type UrbOpts } from './urbanDetail';
 
 /** Either kind of city material. Standard on medium and high, Lambert on low. */
 export type Surface = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
@@ -170,6 +170,8 @@ export class CityMaterials {
     this.asphalt = this.mat(tex.asphalt);
     // Snow on the roads is slush the traffic keeps thin (world/snowCover.ts).
     for (const r of [this.street, this.avenue, this.asphalt]) r.userData.snowRoad = true;
+    // How wide each road is and how far its lanes' centres lie from the middle: where the wheels run.
+    this.street.userData.snowLanes = [12, 1.75]; this.avenue.userData.snowLanes = [20, 1.8, 5.2];
     this.sidewalk = this.mat(tex.sidewalk);
     this.grass = this.mat(tex.grass, { env: 0.8 });
     this.sand = this.mat(tex.sand);
@@ -212,7 +214,7 @@ export class CityMaterials {
     URB.lite = low;
     if (!this.urb && !low) URB.on.value = 0;
     const roadUrb: UrbOpts | undefined = (this.urb || low) && sw('urbroad') ? { fine: 0.6, macro: low ? 0.6 : 0.55, relief: 0.7, slab: 0.09, hi } : undefined;
-    for (const road of [this.street, this.avenue, this.asphalt]) this.soaks(road, 0.5, 0.3, this.urb ? 0.68 : low ? 0.72 : this.pbr ? 0.84 : 1, true, roadUrb);
+    for (const road of [this.street, this.avenue, this.asphalt]) this.soaks(road, 0.5, 0.3, this.urb ? 0.68 : low ? 0.72 : this.pbr ? 0.84 : 1, true, roadUrb && { ...roadUrb, width: (road.userData.snowLanes as number[] | undefined)?.[0] ?? 0 });
     this.soaks(this.sidewalk, 0.42, 0.27, this.urb ? 0.86 : low ? 0.92 : 1); this.soaks(this.cobble, 0.36, 0.3); this.soaks(this.wood, 0.5, 0.25);
     this.soaks(this.marks, 0.36, 0.12); this.soaks(this.decal, 0.45, 0.2); this.soaks(this.ramp, 0.5, 0.15);
     if (low) {
@@ -225,6 +227,8 @@ export class CityMaterials {
     }
     if (this.urb) {
       loadUrbanDetail();
+      // Arrows, crosswalks and stop lines wear off in chips under the wheels, as the lane lines on the road's own sheet do.
+      if (sw('urbmark')) this.marks.onBeforeCompile = paintWear;
       // One closure text per kind: programs are shared by the hook's text, and every number is a uniform.
       const walk = (m: Surface, o: UrbOpts): void => { m.onBeforeCompile = (sh) => urbanHook(sh, 'walk', o); };
       if (sw('urbwalk')) {

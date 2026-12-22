@@ -235,10 +235,13 @@ export class Menu {
     this.open = false;
     this.rbPanel.reset();
     // The game is already running again under it: the sheet only fades off (menu.css), and takes no taps while it does.
-    this.root.classList.remove('on', 'wd');
-    this.root.classList.toggle('bye', !this.game.frozen);
+    // The Wardrobe's docked layout stays until it is gone, or the card would jump to the middle and fade there.
+    const fade = !this.game.frozen;
+    this.root.classList.remove('on');
+    this.root.classList.toggle('bye', fade);
+    if (!fade) this.root.classList.remove('wd');
     clearTimeout(this.bye);
-    this.bye = window.setTimeout(() => this.root.classList.remove('bye'), 170);
+    this.bye = window.setTimeout(() => this.root.classList.remove('bye', 'wd'), 170);
     this.wardrobe.hide();
     cancelAnimationFrame(this.raf);
   }

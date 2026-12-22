@@ -31,6 +31,7 @@ const freePort = () => new Promise((resolve, reject) => {
  * @param {object} [o]
  * @param {string}  [o.page='index.html']  Page to open, relative to the repo root (a scratch harness page works too).
  * @param {boolean} [o.dist=false]        Serve the production build in dist/ instead of the source.
+ * @param {string}  [o.root]              With dist: another checkout whose dist/ to serve instead (a before and an after, side by side).
  * @param {boolean} [o.mobile=false]      Phone-sized touch context (landscape 844x390, device scale 2).
  * @param {number}  [o.width=1280] @param {number} [o.height=720]
  * @param {string}  [o.query='']          Extra query string, e.g. 'q=low'.
@@ -44,7 +45,7 @@ export async function boot(o = {}) {
   const port = await freePort();
   let server;
   if (dist) {
-    server = await preview({ root: ROOT, logLevel: 'error', preview: { port, strictPort: true, host: '127.0.0.1' } });
+    server = await preview({ root: o.root ? path.resolve(o.root) : ROOT, ...(o.root ? { configFile: false } : {}), logLevel: 'error', preview: { port, strictPort: true, host: '127.0.0.1' } });
   } else {
     server = await createServer({
       root: ROOT, logLevel: 'error', clearScreen: false,
@@ -52,7 +53,7 @@ export async function boot(o = {}) {
       // the optimizer means parallel servers never fight over a shared cache.
       optimizeDeps: { noDiscovery: true, include: [] },
       cacheDir: path.join(os.tmpdir(), 'pc-vite-' + process.pid),
-      server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null },
+      server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null, fs: { strict: false } },
     });
     await server.listen();
   }
@@ -89,7 +90,7 @@ export async function boot(o = {}) {
   const unbundled = (ws) => new Proxy(ws, { get: (t, k) => { if (k === 'on' || k === 'addListener') return (ev, cb) => t.on(ev, ev === 'framesent' ? parts(cb) : cb); const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } });
   const hand = (fn) => (ws) => fn(unbundled(ws));
   page.on = (ev, fn) => { if (ev !== 'websocket') return pageOn(ev, fn); const h = hand(fn); const r = pageOn(ev, h); for (const ws of early) { try { h(ws); } catch { /* a listener's own trouble */ } } return r; };
-  const file = dist && !fs.existsSync(path.join(ROOT, 'dist', pagePath)) ? '' : pagePath;
+  const file = dist && !fs.existsSync(path.join(o.root ?? ROOT, 'dist', pagePath)) ? '' : pagePath;
   // PW_QUERY adds settings to every page a check opens, under whatever the check asks for itself (tools/test.mjs pins the
   // season with it: a check written in summer must not fail in December because the roads have ice on them).
   const asked = new URLSearchParams(query), more = [...new URLSearchParams(process.env.PW_QUERY ?? '')].filter(([k]) => !asked.has(k)).map(([k, v]) => `${k}=${v}`);

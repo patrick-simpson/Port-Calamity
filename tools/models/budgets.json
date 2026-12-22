@@ -142,8 +142,8 @@
       "maxTriangles": 28602
     },
     "props.glb": {
-      "maxBytes": 555096,
-      "maxTriangles": 21908
+      "maxBytes": 717391,
+      "maxTriangles": 26662
     },
     "riverfront.glb": {
       "maxBytes": 6852100,
@@ -156,6 +156,10 @@
     "sedan.glb": {
       "maxBytes": 1409378,
       "maxTriangles": 30197
+    },
+    "snowbank.glb": {
+      "maxBytes": 30208,
+      "maxTriangles": 1682
     },
     "speedscan.glb": {
       "maxBytes": 1111350,

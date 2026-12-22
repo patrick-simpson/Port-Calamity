@@ -18,7 +18,7 @@ import { obbSlices } from './obbSlices';
 import { assets } from '../core/assets';
 import { progress } from './progress';
 import { BRIDGE_SPANS } from './plan';
-import { loadTexture } from './mainStreetAssets';
+import { loadTexture, wallMaps } from './mainStreetAssets';
 import { URBM_ON, urbanModelHook, windowUV, glassHouse } from './urbanDetail';
 
 export const HOUSES_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('houses') !== '0';
@@ -98,7 +98,7 @@ function mirrorGeometry(src: THREE.BufferGeometry, w: number): THREE.BufferGeome
 /** The buildings' material (vertex colour, windows lit at night from the alpha), with the siding maps laid only over alpha-1 faces. */
 function houseMaterial(level: number, bc: THREE.Texture | null, bn: THREE.Texture | null, q: string): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
-  if (level < 2 && bc && bn) { m.map = bc; m.normalMap = bn; m.normalScale.set(0.9, 0.9); }
+  if (level < 2 && bc && bn) { wallMaps(m, bc, bn); }
   // Fixes U4: weathered siding and rooms behind the panes (urbanDetail.ts); the panes' coordinates are in uv.
   if (URBM_ON && !m.map) m.defines = { ...m.defines, USE_UV: '' };
   m.onBeforeCompile = (sh) => {

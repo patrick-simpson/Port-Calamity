@@ -27,6 +27,7 @@ import type { Game } from '../core/game';
 import type { WorldPart } from '../core/api';
 import type { CityMaterials } from './materials';
 import { Batch, CONTACT } from './batch';
+import { plantExtra } from './floraAssets';
 
 /** Width (m) of the contact shadow on the ground round a building, and its darkness at the wall. */
 const AO_W = 1.8, AO_DARK = 0.5;
@@ -982,8 +983,8 @@ class Builder {
       for (const [a, c] of runs) this.fence('picket', f, a, c, -0.3);
       this.fence('picket', sideF, 0.3, sideF.len - 0.3, -0.25);
     } else if (edge < 0.66) {
-      for (const [a, c] of runs) if (c - a > 1) lbox(b, f, (a + c) / 2, -0.7, CURB, c - a, 0.8, 1.05, HEDGE, 5, rng.range(0.85, 1.05));
-      lbox(b, sideF, sideF.len / 2, -0.55, CURB, sideF.len - 1, 0.7, 1.2, HEDGE, 5, 0.92);
+      for (const [a, c] of runs) if (c - a > 1) this.hedge(b, f, (a + c) / 2, -0.7, c - a, 0.8, 1.05, rng.range(0.85, 1.05));
+      this.hedge(b, sideF, sideF.len / 2, -0.55, sideF.len - 1, 0.7, 1.2, 0.92);
     }
     // Back yard.
     const yard = depth - fs - hd;
@@ -1003,6 +1004,18 @@ class Builder {
     b.cyl(x, CURB, z, 2.38, 2.38, 1.05, 0x4fb3b0, 16, true);
     b.box(x + 2.75, CURB, z, 0.5, 1.2, 0.7, 0xd9d2c0, 0, 5);
     this.game.col.addBoxC(x, z, 4.4, 4.4, CURB + 1.2);
+  }
+
+  /** A clipped hedge `ls` long centred `s` along a frame: the modelled runs (floraAssets) round a plain core; on phones the core alone, full size. */
+  private hedge(b: Batch, f: Frame, s: number, out: number, ls: number, w: number, h: number, shade: number): void {
+    const leafy = this.game.quality.name !== 'low';
+    lbox(b, f, s, out, CURB, leafy ? ls - 0.3 : ls, leafy ? w * 0.5 : w, leafy ? h * 0.78 : h, HEDGE, 5, leafy ? shade * 0.6 : shade);
+    if (!leafy) return;
+    const n = Math.max(1, Math.round(ls / 2)), k = ls / (2 * n);
+    for (let i = 0; i < n; i++) {
+      const at = s - ls / 2 + (i + 0.5) * 2 * k;
+      plantExtra('hedge', PX(f, at, out), CURB, PZ(f, at, out), Math.atan2(-f.tz, f.tx), k, 0x5d7f42, 1.2 * shade, h / 1.15);
+    }
   }
 
   /** A lot too small or too hidden for a house: vegetable beds, a shed, perhaps a pool. */

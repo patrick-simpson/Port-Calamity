@@ -32,7 +32,7 @@
 #                       cards of foliage (L0), or flat cards (L1); a palm frond with every
 #                       leaflet (L0) or as a folded strip (L1); a fan leaf on its petiole
 #   asset.extras.kinds  per kind: its impostor cells and size, and how the middle level of
-#                       detail thins the tips
+#                       detail thins the tips; `wt`: only the first so many tips grow from a branch (the rest fill the crown)
 # COLOR_0 alpha on a mesh vertex says what it is: 0 bark (never tinted), 255 a leaf that
 # takes the tree's tint, 128 foliage that keeps its own colour (dead palm fans).
 # After an export, check the files: node tools/models/check.mjs <the .glb files written> (glTF rules + size/triangle budgets in tools/models/budgets.json; must print OK).
@@ -62,6 +62,8 @@ ROWS = [
 for r, row in enumerate(ROWS):
     for c, n in enumerate(row): CELLS[n] = (c, r + 2, 1, 1)
 CELLS['frond'] = (0, 5, 3, 1)
+# A bare spray, the same size and stalk as a leafy one: in winter the game reads it in place of a deciduous leaf cell.
+CELLS['twig'] = (3, 5, 1, 1)
 
 
 def rect(name, pad=5):
@@ -202,7 +204,7 @@ PALE = lin((0.68, 0.73, 0.56))
 TWIG = lin((0.36, 0.3, 0.24))
 
 
-def tone(rng, base, f, lo=0.62):
+def tone(rng, base, f, lo=0.5):
     """Leaves laid first are underneath: darker, as if shaded by the ones on top."""
     v = (lo + (1 - lo) * f) * rng.uniform(0.9, 1.08)
     return (base[0] * v * rng.uniform(0.94, 1.06), base[1] * v, base[2] * v * rng.uniform(0.85, 1.1))
@@ -234,17 +236,61 @@ def leafy(S, cell, shape, n, L, rng, base=PALE, jit=0.55, oval=None, tw=True):
         put(S, shape, ox + p[0] - cos(a) * l * 0.5, oy + p[1] - sin(a) * l * 0.5, a, l, tone(rng, base, i / n), rng, 0.01 + 0.0015 * i)
 
 
+def spray(S, cell, shape, L, rng, shoots=9, base=PALE, gap=0.62):
+    """A branch tip as it grows: a leader and side shoots, leaves set along each in turn, air between the shoots. The
+    outline is ragged and the sky shows through, so a crown made of these never looks like a pile of discs."""
+    c, r, _, _ = CELLS[cell]; ox, oy = c, AH / Q - r - 1
+    S.curve([(ox + 0.5, oy + 0.0), (ox + 0.505, oy + 0.3), (ox + 0.5, oy + 0.72)], 0.024, 0.008, TWIG if 'TWIG' in globals() else lin((0.3, 0.24, 0.18)), 0.0)
+    todo = []
+    for k in range(shoots):
+        f = k / (shoots - 1); side = 1 if k % 2 else -1
+        y0 = 0.1 + 0.52 * f; a = pi / 2 - side * (1.25 - 0.75 * f + rng.uniform(-0.14, 0.14)) if k < shoots - 1 else pi / 2 + rng.uniform(-0.15, 0.15)
+        ln = (0.42 - 0.12 * abs(f - 0.35) * 2) * rng.uniform(0.82, 1.08) if k < shoots - 1 else 0.24
+        todo.append((rng.random() * 0.5 + 0.5 * f, 0.5, y0, a, ln))
+    todo.sort()
+    for i, (_, x0, y0, a, ln) in enumerate(todo):
+        z = 0.01 + 0.02 * i; lit = i / (len(todo) - 1); pts = [(x0, y0)]; b = a
+        for _ in range(4): b += (pi / 2 - b) * 0.09; pts.append((pts[-1][0] + cos(b) * ln / 4, pts[-1][1] + sin(b) * ln / 4))
+        S.curve([(ox + q[0], oy + q[1]) for q in pts], 0.011, 0.005, tuple(v * (0.5 + 0.5 * lit) for v in lin((0.38, 0.31, 0.22))), z)
+        n = max(3, int(ln / (L * gap)) * 2)
+        for j in range(n + 1):
+            t = 0.16 + 0.84 * j / n; u = min(3.999, t * 4); q0, q1 = pts[int(u)], pts[int(u) + 1]; w = u - int(u)
+            x = q0[0] + (q1[0] - q0[0]) * w; y = q0[1] + (q1[1] - q0[1]) * w
+            la = b if j == n else b + (1 if j % 2 else -1) * rng.uniform(0.55, 1.15); l = L * rng.uniform(0.72, 1.12) * (1.05 - 0.2 * t)
+            ex, ey = x + cos(la) * l, y + sin(la) * l
+            if ex < 0.03 or ex > 0.97 or ey > 0.97 or ey < 0.03: continue
+            put(S, shape, ox + x, oy + y, la, l, tone(rng, base, 0.25 + 0.75 * lit * (0.55 + 0.45 * t)), rng, z + 0.002 + 0.0006 * j)
+
+
 def paint_cells(S):
     rng = random.Random(77)
     org = lambda cell: (CELLS[cell][0], AH / Q - CELLS[cell][1] - 1)
-    leafy(S, 'plane', 'plane', 26, 0.25, rng)
-    leafy(S, 'maple', 'maple', 30, 0.23, rng)
-    leafy(S, 'oak', 'oak', 34, 0.27, rng)
-    leafy(S, 'redoak', 'redoak', 30, 0.3, rng)
-    leafy(S, 'birch', 'birch', 60, 0.14, rng)
-    leafy(S, 'elm', 'elm', 44, 0.2, rng)
-    leafy(S, 'shrub', 'small', 110, 0.1, rng)
+    spray(S, 'plane', 'plane', 0.15, rng, 10)
+    spray(S, 'maple', 'maple', 0.145, rng, 10)
+    spray(S, 'oak', 'oak', 0.17, rng, 10)
+    spray(S, 'redoak', 'redoak', 0.19, rng, 9)
+    spray(S, 'birch', 'birch', 0.115, rng, 11)
+    spray(S, 'elm', 'elm', 0.115, rng, 11)
+    spray(S, 'shrub', 'small', 0.11, rng, 11)
     leafy(S, 'ivy', 'ivy', 30, 0.2, rng, base=lin((0.2, 0.36, 0.17)), jit=1.6, oval=(0.36, 0.38))
+
+    # The bare spray: a leader and side shoots, each forking twice, straight and reaching forward as winter wood does. It has
+    # its own dice, so the cells after it do not depend on it.
+    ox, oy = org('twig'); col = lin((0.47, 0.41, 0.36)); tr = random.Random(23)
+    def shoot(x, y, a, L, w, d):
+        pts = [(x, y)]; b = a
+        for _ in range(4):
+            b += tr.uniform(-0.09, 0.09) + (pi / 2 - b) * 0.05; x += cos(b) * L / 4; y += sin(b) * L / 4
+            if not (0.04 < x < 0.96 and y < 0.96): break
+            pts.append((x, y))
+        if len(pts) < 2: return
+        k = tr.uniform(0.8, 1.15); n = len(pts) - 1
+        S.curve([(ox + p[0], oy + p[1]) for p in pts], w, w * 0.5, tuple(q * k for q in col), 0.001 * d)
+        if d >= 3: return
+        for i, f in enumerate((0.25, 0.45, 0.65, 0.85, 1.0) if d == 0 else (0.35, 0.6, 0.85)):
+            u = min(f * n, n - 1e-6); q0, q1 = pts[int(u)], pts[int(u) + 1]; g = u - int(u); s = 1 if (i + d) % 2 else -1
+            shoot(q0[0] + (q1[0] - q0[0]) * g, q0[1] + (q1[1] - q0[1]) * g, b + s * tr.uniform(0.4, 0.75), L * tr.uniform(0.5, 0.66) * (1.1 - 0.3 * f), w * 0.62, d + 1)
+    shoot(0.5, 0.01, pi / 2, 0.86, 0.026, 0)
 
     # Cherry in blossom: clusters of five-petalled flowers, a few bronze leaves just breaking.
     ox, oy = org('cherry'); twigs(S, ox, oy, rng, 5, 0.8)
@@ -505,8 +551,12 @@ def ramp(h, stops):
     return np.stack([np.interp(h, xs, [s[1][k] for s in stops]) for k in range(3)], -1)
 
 
+BPAD = 8
+
+
 def barks():
-    W, H = Q, 2 * Q; out = {}
+    # Eight pixels narrower than the cell each side, so a trunk can wrap once round the tile without a seam or a mirror.
+    W, H = Q - 2 * BPAD, 2 * Q; out = {}
     rs = np.random.RandomState(5)
     yy, xx = np.mgrid[0:H, 0:W]
     ridge = lambda n, p=0.7: 1 - np.abs(2 * n - 1) ** p
@@ -514,10 +564,13 @@ def barks():
     h = ridge(fbm(W, H, 9, 3, rs)) * 0.8 + fbm(W, H, 32, 24, rs, 3) * 0.2
     out['bk_furrow'] = (h, ramp(h, [(0.15, (58, 50, 44)), (0.5, (150, 140, 128)), (0.9, (206, 198, 186))]), 5.0)
     # London plane: smooth, and shed in patches of cream, olive and grey.
-    a = fbm(W, H, 4, 6, rs, 3); b = fbm(W, H, 5, 7, rs, 3)
-    h = 0.5 + 0.25 * (a > 0.54) - 0.2 * (b > 0.58) + fbm(W, H, 40, 60, rs, 2) * 0.08
-    col = np.where((a > 0.54)[..., None], np.array([226, 220, 190.0]), np.where((b > 0.58)[..., None], np.array([150, 152, 120.0]), np.array([182, 176, 160.0])))
-    col *= (0.9 + 0.2 * fbm(W, H, 24, 30, rs, 3))[..., None]
+    # Plates a hand across, their edges soft and close in tone: at street distance it reads as a mottled grey-olive stem.
+    a = fbm(W, H, 9, 8, rs, 4); b = fbm(W, H, 11, 9, rs, 4); st = lambda n, e: np.clip((n - e) / 0.035 + 0.5, 0, 1)
+    fresh, old = st(a, 0.585), st(b, 0.56) * (1 - st(a, 0.585)); fine = fbm(W, H, 40, 40, rs, 3)
+    h = 0.5 - 0.22 * fresh + 0.16 * old + fine * 0.16
+    col = np.array([150, 144, 126.0]) * np.ones((H, W, 1))
+    col += (np.array([184, 176, 150.0]) - col) * fresh[..., None]; col += (np.array([118, 116, 98.0]) - col) * (old * 0.85)[..., None]
+    col *= (0.74 + 0.5 * fine)[..., None]
     out['bk_plane'] = (h, col, 2.0)
     # Paper birch: white, with dark lenticels across it, a few black scars, tan where it has peeled.
     h = np.full((H, W), 0.6); col = np.full((H, W, 3), (236, 233, 224.0))
@@ -535,7 +588,7 @@ def barks():
     col *= (0.93 + 0.14 * fbm(W, H, 20, 40, rs, 3))[..., None]
     out['bk_birch'] = (h, col, 3.0)
     # White pine: broad plates between deep furrows.
-    h = ridge(fbm(W, H, 5, 3, rs, 2), 0.5) * 0.7 + ridge(fbm(W, H, 6, 9, rs, 2), 0.8) * 0.3
+    h = ridge(fbm(W, H, 7, 4, rs, 3), 1.1) * 0.6 + ridge(fbm(W, H, 9, 9, rs, 2), 1.0) * 0.2 + fbm(W, H, 40, 30, rs, 2) * 0.2
     out['bk_pine'] = (h, ramp(h, [(0.2, (46, 40, 38)), (0.55, (122, 106, 96)), (0.9, (172, 150, 132))]), 6.0)
     # Cypress and spruce: thin fibrous strips.
     h = fbm(W, H, 44, 3, rs, 3) * 0.7 + fbm(W, H, 12, 12, rs, 3) * 0.3
@@ -596,13 +649,14 @@ def build_atlas(sc):
     nm = nrm[..., :3].copy(); nm[alpha < 128] = (128, 128, 255)
     for name, (h, c, strength) in barks().items():
         bc = CELLS[name][0] * Q
+        wrap = np.arange(-BPAD, Q - BPAD) % (Q - 2 * BPAD); h = h[:, wrap]; c = c[:, wrap]
         rgb[0:2 * Q, bc:bc + Q] = np.clip(c, 0, 255)
         dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * strength; dy = np.gradient(h, axis=0) * 2 * strength
         n = np.stack([-dx, -dy, np.ones_like(h)], -1); n /= np.linalg.norm(n, axis=2, keepdims=True)
         nm[0:2 * Q, bc:bc + Q] = np.clip(n * 127.5 + 127.5, 0, 255)
     alpha[0:2 * Q, :] = 255
     save_img(rgb, os.path.join(MODELS, 'flora_atlas.webp'), 88)
-    save_img(np.repeat(alpha[..., None], 3, 2), os.path.join(MODELS, 'flora_mask.webp'), 92)
+    save_img(np.repeat(alpha[..., None], 3, 2), os.path.join(MODELS, 'flora_mask.webp'), 86)
     small = nm.reshape(AH // 2, 2, AW // 2, 2, 3).mean((1, 3)).astype(np.uint8)
     save_img(small, os.path.join(MODELS, 'flora_nrm.webp'), 90)
     rgba = np.concatenate([rgb, alpha[..., None]], 2)
@@ -643,7 +697,7 @@ def tube(m, pts, rad, sides, bark, tint, shade=None, vrep=0.5, flare=None, cap=F
         for j in range(sides + 1):
             a = tau * j / sides; d = nrm * cos(a) + b * sin(a)
             r = rad[i] * (flare(i, a) if flare else 1.0)
-            m.vert(p + d * r, d, (u0 + (u1 - u0) * (1 - abs(2 * j / sides - 1)), vv), (tint[0] * s, tint[1] * s, tint[2] * s))
+            m.vert(p + d * r, d, (u0 + (u1 - u0) * j / sides, vv), (tint[0] * s, tint[1] * s, tint[2] * s))
     for i in range(len(pts) - 1):
         for j in range(sides):
             a0 = rings[i] + j; b0 = rings[i + 1] + j
@@ -795,7 +849,7 @@ def build_templates():
 
 # ── Trees ─────────────────────────────────────────────────────────────────────
 class Tree:
-    def __init__(self): self.w0 = Mesh(); self.w1 = Mesh(); self.tips = []; self.midstep = 2; self.midscale = 1.42; self.far = True
+    def __init__(self): self.w0 = Mesh(); self.w1 = Mesh(); self.tips = []; self.midstep = 2; self.midscale = 1.36; self.far = True; self.wooded = None
 
     def tip(self, pos, d, scale, roll, ao, tpl):
         self.tips.append((tuple(pos), tuple(d.normalized()), scale, roll, ao, TPLI[tpl]))
@@ -803,6 +857,11 @@ class Tree:
 
 def trunk_flare(n_lobes, amt, ph, ys):
     return lambda i, a: 1 + amt * exp(-max(ys[i], 0) / 0.42) * (0.6 + 0.4 * cos(n_lobes * a + ph)) + (0.25 * amt if ys[i] < 0 else 0)
+
+
+def crown_shade(depth, up):
+    """How much of the sky a spray sees: deep inside and underneath it is dark, on the top and the shoulders full light."""
+    return (0.36 + 0.64 * min(1, depth) ** 1.7) * (0.56 + 0.44 * min(1, max(0, up * 0.62 + 0.6)))
 
 
 def broadleaf(sp, seed):
@@ -851,21 +910,22 @@ def broadleaf(sp, seed):
         if crownTop: d0 = UP.copy()
         pts = bez(S, d0, Tg, 6, rng, sp['gnarl'])
         rs = max(rt * (0.62 if not crownTop else 0.75), 0.04)
-        rad = [rs * (1 - 0.6 * q / 6) for q in range(7)]
+        # Drawn out to a finger's width: bare in winter, a limb that ends as thick as a wrist looks sawn off.
+        rad = [rs * (1 - 0.86 * q / 6) + 0.006 for q in range(7)]
         tube(T.w0, pts, rad, 7, bark, tint, [0.74] + [0.62] * 6)
         tube(T.w1, pts[::3], rad[::3], 4, bark, tint, [0.66] * 3)
         out = (Tg - C).normalized()
         puff = R * sp.get('puff', 0.5)
         for j in range(nsec):
             t0 = 0.3 + 0.7 * (j + rng.random()) / nsec
-            S2, tan = along(pts, t0); r2 = max(rs * (1 - 0.6 * t0) * 0.6, 0.022)
+            S2, tan = along(pts, t0); r2 = max(rs * (1 - 0.8 * t0) * 0.66, 0.02)
             v = (rand_unit(rng) + out * 0.7 + UP * 0.25).normalized()
             T2 = Tg + Vector((v.x * puff.x, v.y * puff.y, v.z * puff.z)) * rng.uniform(0.7, 1.0)
             e = env(T2)
             if e > 1: T2 = C + (T2 - C) / e
             d2 = (tan * 0.5 + (T2 - S2).normalized() * 0.6 + rand_unit(rng) * 0.25).normalized()
             p2 = bez(S2, d2, T2, 4, rng, sp['gnarl'] * 0.8)
-            rad2 = [r2 * (1 - 0.7 * q / 4) + 0.008 for q in range(5)]
+            rad2 = [r2 * (1 - 0.78 * q / 4) + 0.005 for q in range(5)]
             tube(T.w0, p2, rad2, 5, bark, tint, [0.6] * 5)
             tube(T.w1, [p2[0], p2[2], p2[4]], [rad2[0], rad2[2], rad2[4]], 3, bark, tint, [0.55] * 3)
             for q in range(ntw):
@@ -877,8 +937,20 @@ def broadleaf(sp, seed):
                 s = sp['tip'] * rng.uniform(0.82, 1.2)
                 qv = base + d * (0.6 * s) - C
                 ee = min(1.0, sqrt((qv.x / R.x) ** 2 + (qv.y / R.y) ** 2 + (qv.z / R.z) ** 2))
-                ao = (0.4 + 0.6 * ee ** 1.6) * (0.74 + 0.26 * min(1, max(0, qv.y / R.y * 0.5 + 0.5)))
-                T.tip(base, d, s, rng.uniform(-0.7, 0.7), ao, cell)
+                T.tip(base, d, s, rng.uniform(-0.7, 0.7), crown_shade(ee, qv.y / R.y), cell)
+    # Fill: the branches leave holes and stray clumps, and a crown grown in the open is a full round head. Sprays set
+    # evenly over the envelope wherever the branches put none near, leaning out and a little up.
+    # Nothing joins them to a limb, so they are for leaves only: the game leaves them out of a bare crown (extras `wt`).
+    T.wooded = len(T.tips)
+    have = [Vector(t[0]) for t in T.tips]; n = 90
+    for i in range(n):
+        y = 1 - 1.72 * (i + 0.5) / n; a = i * 2.39996 + az0; hh = sqrt(max(0, 1 - y * y))
+        q = Vector((hh * cos(a) * R.x, y * R.y, hh * sin(a) * R.z)) * rng.uniform(0.62, 0.78)
+        P = C + q; s = sp['tip'] * rng.uniform(0.95, 1.25)
+        if min((P - h).length for h in have) < s * 0.62: continue
+        have.append(P)
+        d = (q.normalized() + UP * 0.25 + rand_unit(rng) * 0.35).normalized()
+        T.tip(P - d * 0.3 * s, d, s, rng.uniform(-0.7, 0.7), crown_shade(0.85, q.y / R.y), cell)
     return T
 
 
@@ -915,7 +987,7 @@ def conifer(sp, seed):
             rad = [rb * (1 - 0.8 * q / 4) + 0.006 for q in range(5)]
             tube(T.w0, pts, rad, 5, bark, tint, [0.6] * 5)
             if b % 2 == 0: tube(T.w1, [pts[0], pts[2], pts[4]], [rad[0], rad[2], rad[4]], 3, bark, tint, [0.55] * 3)
-            nt = max(2, int(Lb * sp['dens']))
+            nt = max(2, int(Lb * sp['dens'] * (1 if spruce else 1.7)))
             for q in range(nt):
                 t = 0.28 + 0.72 * (q + 0.5) / nt if q < nt - 1 else 1.0
                 base, tg = along(pts, t)
@@ -923,7 +995,7 @@ def conifer(sp, seed):
                 if q == nt - 1: d = (tg + UP * 0.15).normalized()
                 elif spruce: d = (tg * 0.55 + side * 0.8 - UP * 0.12).normalized()
                 else: d = (tg * 0.55 + side * 0.7 + UP * 0.38).normalized()
-                s = sp['tip'] * rng.uniform(0.85, 1.2) * (0.75 + 0.35 * (1 - f) if spruce else 1)
+                s = sp['tip'] * rng.uniform(0.85, 1.2) * (0.75 + 0.35 * (1 - f) if spruce else 1.15)
                 ao = (0.5 + 0.5 * t ** 1.3) * (0.7 + 0.3 * f)
                 T.tip(base, d, s, rng.uniform(-0.5, 0.5), ao, cell)
         y += sp['dy'] * rng.uniform(0.85, 1.15) * (1 - 0.3 * f); w += 1
@@ -966,7 +1038,7 @@ def cypress(seed):
         s = (0.75 + 0.6 * pr) * rng.uniform(0.85, 1.15)
         ao = (0.55 if deep else rng.uniform(0.82, 1.0)) * (0.7 + 0.3 * f)
         T.tip(Vector((cos(a) * rr, y, sin(a) * rr)), d, s, rng.uniform(0, tau), ao, 'cypress')
-    T.midstep = 3; T.midscale = 1.5
+    T.midstep = 2; T.midscale = 1.36
     return T
 
 
@@ -996,18 +1068,32 @@ def hedge(seed, loose):
     L, Hh, D = 1.0, (1.0 if loose else 1.15), (0.26 if loose else 0.36)
     u0, v0, u1, v1 = rect('hedge', 10)
     sh = 0.4 if loose else 1.0
-    for m in (T.w0, T.w1):
-        def face(pts, n, cols):
+    # A clipped hedge is never a box: the sides bow, the shoulders are round and the top undulates. The profile runs from
+    # the ground up the front, over and down the back; the leafy face maps once a metre, turned about on alternate metres.
+    prof = [(1.0, 0.0), (1.06, 0.42), (1.0, 0.8), (0.72, 0.965), (0.0, 1.0), (-0.72, 0.965), (-1.0, 0.8), (-1.06, 0.42), (-1.0, 0.0)]
+    for m, P, NX in ((T.w0, prof, 4), (T.w1, [prof[k] for k in (0, 2, 4, 6, 8)], 2)):
+        arc = [0.0]
+        for q in range(1, len(P)): arc.append(arc[-1] + math.hypot((P[q][0] - P[q - 1][0]) * D, (P[q][1] - P[q - 1][1]) * Hh))
+        base = len(m.p); w = len(P)
+        for i in range(NX + 1):
+            x = -L + 2 * L * i / NX; wob = 0.03 * sin(x * pi) if 0 < i < NX else 0.0
+            for q, (pz, py) in enumerate(P):
+                a = P[max(q - 1, 0)]; b = P[min(q + 1, w - 1)]
+                nn = Vector((0, -(b[0] - a[0]) * D, (b[1] - a[1]) * Hh))
+                nn = Vector((0, abs(nn.y) + 0.12, nn.z)).normalized()
+                c = (0.34 + 0.66 * min(1, py) ** 0.8) * sh
+                m.vert((x, py * Hh * (1 + wob), pz * D * (1 + wob)), nn, (u0 + (u1 - u0) * tri_wave((x + L) + 1), v0 + (v1 - v0) * tri_wave(arc[q] + 1)), (c, c, c), 1.0)
+        for i in range(NX):
+            for q in range(w - 1):
+                a = base + i * w + q; b = a + w
+                m.t += [(a, a + 1, b + 1), (a, b + 1, b)]
+        for sx in (-1, 1):
             b = len(m.p)
-            for p, uv, c in zip(pts, ((u0, v1), (u1, v1), (u1, v0), (u0, v0)), cols): m.vert(p, n, uv, (c, c, c), 1.0)
-            m.t += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
-        lo, hi = 0.5 * sh, 0.95 * sh
-        face([(-L, 0, D), (L, 0, D), (L, Hh, D), (-L, Hh, D)], (0, 0.2, 1), (lo, lo, hi, hi))
-        face([(L, 0, -D), (-L, 0, -D), (-L, Hh, -D), (L, Hh, -D)], (0, 0.2, -1), (lo, lo, hi, hi))
-        face([(L, 0, D), (L, 0, -D), (L, Hh, -D), (L, Hh, D)], (1, 0.2, 0), (lo, lo, hi, hi))
-        face([(-L, 0, -D), (-L, 0, D), (-L, Hh, D), (-L, Hh, -D)], (-1, 0.2, 0), (lo, lo, hi, hi))
-        face([(-L, Hh, D), (L, Hh, D), (L, Hh, -D), (-L, Hh, -D)], (0, 1, 0), (hi, hi, hi, hi))
-    n = 44 if loose else 56
+            for pz, py in P:
+                c = (0.34 + 0.6 * min(1, py)) * sh
+                m.vert((sx * L, py * Hh, pz * D), (sx, 0.2, 0), (u0 + (u1 - u0) * (0.5 + 0.45 * pz), v1 - (v1 - v0) * 0.95 * py), (c, c, c), 1.0)
+            for q in range(1, w - 1): m.t.append((b, b + q, b + q + 1))
+    n = 44 if loose else 72
     for i in range(n):
         x = -L + 2 * L * (i + rng.random()) / n; f = rng.random()
         if f < 0.4: P = Vector((x, Hh - 0.05, rng.uniform(-D, D))); d = Vector((rng.uniform(-0.4, 0.4), 1, rng.uniform(-0.5, 0.5)))
@@ -1016,7 +1102,7 @@ def hedge(seed, loose):
             P = Vector((x, y, D * sg * 0.9)); d = Vector((rng.uniform(-0.4, 0.4), rng.uniform(0.2, 1.0), sg * 0.9))
         ao = 0.62 + 0.38 * P.y / Hh
         if loose: T.tip(P - d.normalized() * 0.12, d, rng.uniform(0.45, 0.72), rng.uniform(0, tau), ao, 'shrub')
-        else: T.tip(P - d.normalized() * 0.1, d, rng.uniform(0.2, 0.3), rng.uniform(0, tau), ao, 'sprig')
+        else: T.tip(P - d.normalized() * 0.1, d, rng.uniform(0.18, 0.3), rng.uniform(0, tau), ao, 'sprig')
     T.midstep = 2; T.midscale = 1.3
     return T
 
@@ -1106,6 +1192,19 @@ def expand(tips, lod, step=1, scale=1.0):
         for p, n, uv, c, lf in zip(tm.p, tm.n, tm.uv, tm.c, tm.leaf):
             m.vert(P + (sx * p[0] + d * p[1] + uz * p[2]) * s, sx * n[0] + d * n[1] + uz * n[2], uv, (c[0] * ao, c[1] * ao, c[2] * ao), lf)
         m.t += [(a + b, c + b, e + b) for a, c, e in tm.t]
+    return m
+
+
+def winter(tips):
+    """The same tips bare: the twig and two crossing cards of each. src/world/floraAssets.ts picks the same ones (`comps`)."""
+    m = Mesh()
+    for i, t in enumerate(tips):
+        one = expand([t], 0); hi = -1; part = -1
+        for tri in one.t:
+            if min(tri) > hi: part += 1
+            hi = max(hi, *tri)
+            if part in (0, 1, 2 + i % 2): m.t.append(tuple(v + len(m.p) for v in tri))
+        m.p += one.p; m.n += one.n; m.uv += one.uv; m.c += one.c; m.leaf += one.leaf
     return m
 
 
@@ -1302,20 +1401,41 @@ def bake_far(sc, atlas_png, near):
             obs[name].matrix_world = M
         path = os.path.join(TMP, 'far%d.png' % view6)
         render_to(sc, path, FW, FH); passes.append(read_png(path))
-    out = np.zeros((FH, FW, 4), np.uint8); lfm = np.zeros((FH, FW), np.uint8)
+    # The same two side views with every deciduous spray bare: the winter outline, for the mask's blue channel.
+    for i, name in enumerate(names):
+        if name.rstrip('0123456789') not in BROAD: continue
+        old = obs[name]; M = old.matrix_world.copy(); me = old.data; bpy.data.objects.remove(old); bpy.data.meshes.remove(me)
+        T = near[name][1]; m = join(T.w0, winter(T.tips[:T.wooded])); b = Mesh(); b.p, b.n, b.c, b.leaf, b.t = m.p, m.n, m.c, m.leaf, m.t
+        tx, ty = CELLS['twig'][0] * Q / AW, CELLS['twig'][1] * Q / AH
+        b.uv = [(tx + (u * AW / Q % 1) * Q / AW, ty + (v * AH / Q % 1) * Q / AH) if lf > 0.75 else (u, v) for (u, v), lf in zip(m.uv, m.leaf)]
+        obs[name] = to_blender('bare_' + name, b, mat)
+    bare = []
+    for view in range(2):
+        for i, name in enumerate(names):
+            hw, H = info[name]['hw'], info[name]['h']
+            slot = i * 2 + view; ox = (slot % 16) * 0.5 + 0.25; oy = 7 - (slot // 16) + 4 / 256
+            sx = (120 / 256) / (2 * hw); sy = (248 / 256) / H
+            obs[name].matrix_world = Matrix(((sx, 0, 0, ox), (0, sy, 0, oy), (0, 0, sx, 0), (0, 0, 0, 1))) if view == 0 else Matrix(((0, 0, -sx, ox), (0, sy, 0, oy), (sx, 0, 0, 0), (0, 0, 0, 1)))
+        path = os.path.join(TMP, 'bare%d.png' % view)
+        render_to(sc, path, FW, FH); bare.append(read_png(path)[..., 3])
+    out = np.zeros((FH, FW, 4), np.uint8); lfm = np.zeros((FH, FW), np.uint8); brm = np.zeros((FH, FW), np.uint8)
     for i in range(len(names)):
         for view in range(2):
             slot = i * 2 + view; x0 = (slot % 16) * 128; y0 = (slot // 16) * 256
             out[y0:y0 + 256, x0:x0 + 128] = passes[view][y0:y0 + 256, x0:x0 + 128]
             lfm[y0:y0 + 256, x0:x0 + 128] = passes[3 + view][y0:y0 + 256, x0:x0 + 128, 0]
+            brm[y0:y0 + 256, x0:x0 + 128] = bare[view][y0:y0 + 256, x0:x0 + 128]
         x0 = (i % 16) * 128; y0 = 1536 + (i // 16) * 128
         out[y0:y0 + 128, x0:x0 + 128] = passes[2][y0:y0 + 128, x0:x0 + 128]
         lfm[y0:y0 + 128, x0:x0 + 128] = passes[5][y0:y0 + 128, x0:x0 + 128, 0]
+    # The foot of every tree goes on a little under the ground, over the edge of its cell and into the top of the cell below,
+    # where it showed as a brown speck in the sky over the tree there. Nothing of a tree's own is that near the top.
+    for y0 in range(0, 1536, 256): out[y0:y0 + 8, :, 3] = 0; brm[y0:y0 + 8] = 0
     alpha = out[..., 3]
     lfm = dilate(np.repeat(lfm[..., None], 3, 2), alpha, 12)[..., 0]
     save_img(dilate(out[..., :3], alpha, 12), os.path.join(MODELS, 'flora_far.webp'), 86)
-    # Red: coverage. Green: how much of the texel is leaf.
-    save_img(np.stack([alpha, lfm, np.zeros_like(alpha)], -1), os.path.join(MODELS, 'flora_far_mask.webp'), 90)
+    # Red: coverage. Green: how much of the texel is leaf. Blue: the coverage of the same tree bare.
+    save_img(np.stack([alpha, lfm, brm], -1), os.path.join(MODELS, 'flora_far_mask.webp'), 76)
     for o in obs.values():
         me = o.data; bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
     return info
@@ -1377,7 +1497,7 @@ def main():
         mid[name] = (join(T.w1, expand(T.tips, 1, T.midstep, T.midscale)), T)
         print('  %-14s near %5d  mid %5d tris, %3d tips' % (name, near[name][0].tris(), mid[name][0].tris(), len(T.tips)))
     info = bake_far(sc, atlas_png, near)
-    extras = {'kinds': {n: dict(info.get(n, {'cell': -1}), ms=T.midstep, mk=T.midscale) for n, T in kinds.items()}, 'templates': [t[0] for t in TPL]}
+    extras = {'kinds': {n: dict(info.get(n, {'cell': -1}), ms=T.midstep, mk=T.midscale, **({} if T.wooded is None else {'wt': T.wooded})) for n, T in kinds.items()}, 'templates': [t[0] for t in TPL]}
     out = os.path.join(MODELS, 'flora2.glb')
     g.write(out, extras)
     if 'sheets' in ARGS: sheets(sc, atlas_png, near, mid)

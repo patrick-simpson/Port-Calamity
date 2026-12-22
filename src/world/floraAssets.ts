@@ -15,11 +15,15 @@
 //     when the sun is behind them;
 //   * owns TreeField, which draws every tree from three things: the full model near the camera,
 //     the middle model out to shadow range, and beyond that ONE instanced mesh of impostors
-//     (crossed cards and a cap, baked from the full models) for every kind at once. Where two
+//     (one card turned to the camera, and a cap for an eye above) for every kind at once. Where two
 //     levels meet both are drawn for a few meters and dithered against each other in the
 //     shader, from the true distance, so nothing pops and nothing waits on the CPU. The middle
 //     model is also the only shadow caster: near trees stay in its mesh, thrown off screen in
 //     the colour pass and drawn in the shadow pass, which costs a tenth of casting the full model.
+//
+// In winter a tree that drops its leaves is its wood alone, and its twigs are a second mesh over the same buffers: blended,
+// not cut out. A twig is a pixel wide or less from across a street, and two samples a pixel can only show it, half show it or
+// lose it, which sparkles as you drive by; the picture's own mip levels, blended, are smooth at any size.
 //
 // Nothing here runs on the `low` preset: phones keep the shapes ground.ts draws.
 
@@ -90,7 +94,8 @@ const TEX = {
 
 // ── The material ─────────────────────────────────────────────────────────────
 
-const made: { m: THREE.MeshStandardMaterial; far: boolean }[] = [];
+type FloraMat = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
+const made: { m: FloraMat; far: boolean; twig: boolean; matt: boolean }[] = [];
 export const FAR_GAIN = { value: 0.6 };
 /**
  * The season on the deciduous trees (src/world/season.ts; the sky sets it). value.x: 0..1 autumn colours on the leaves;
@@ -102,45 +107,61 @@ export const treeSeason = { u: { value: new THREE.Vector2(0, 0) }, nearLeafy: 0 
 const DECIDUOUS = /^(plane|maple|oak|cherry|birch|sugarmaple|redoak|elm)\d*$/;
 /** Added to an impostor's cell number for a deciduous kind (the shader takes it off again). */
 const DEC_CELL = 1000;
+/** x: seconds of wind so far (stands still while the game does), y: how hard it blows, 0.4 a fair day to 1.6 a storm. The sky moves it on. */
+export const floraWind = { value: new THREE.Vector2(0, 0.4) };
+/** The atlas cell with a bare spray in it (flora.py `twig`): what a deciduous leaf card shows in winter. */
+const TWIG = 'vec2( 3.0, 5.0 )';
+/** After the water, the road's paint and the light pools, which write no depth and would be painted over a twig in front of them. */
+const TWIG_ORDER = 3.5;
+/** Leaves are read this much softer than a pixel: at one to one every leaf edge glints as the eye moves. */
+const LEAF_SOFT = 2, TWIG_SOFT = 1.6;
+/** How far two levels of detail melt into each other, in metres: short, because the melting itself shows as a stipple. */
+const BAND_N = 3, BAND_M = 5;
 const NO_FADE = new THREE.Vector4(-2, -1, 1e8, 2e8);
 
 /**
  * A flora material. `fade` is the distance band it is drawn in (starts to appear, fully there,
  * starts to go, gone), measured from the camera to the instance's foot. `far` makes it the
- * impostor's: the card is built in the vertex shader from the instance's cell and size.
+ * impostor's: the card is built in the vertex shader from the instance's cell and size. `twig`: the bare
+ * sprays of winter (with `far`, a whole bare tree), blended.
  */
-function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({
+function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = false, twig = false): FloraMat {
+  // Leaves, bark and grass are matt, so they are lit the cheap way: no shine, no reflections. Twigs lie over one another by the dozen;
+  // dark as they are, they do without snow and shadow too. (The far cards keep the full model of light: FAR_GAIN is measured with it.)
+  const matt = twig || !far;
+  const m: FloraMat = matt ? new THREE.MeshLambertMaterial({ map: far ? TEX.far : TEX.map, vertexColors: !far, side: THREE.DoubleSide, alphaTest: twig ? 0 : 0.36, fog: true }) : new THREE.MeshStandardMaterial({
     map: far ? TEX.far : TEX.map, vertexColors: !far, side: THREE.DoubleSide, alphaTest: far ? 0.4 : 0.36, roughness: 0.75, metalness: 0,
     envMapIntensity: 0.2, fog: true,
   });
-  if (!far) { m.normalMap = TEX.nrm; m.normalScale.set(1, 1); }
-  m.alphaToCoverage = true;
+  if (!far && !twig) { m.normalMap = TEX.nrm; m.normalScale.set(1, 1); }
+  if (twig) { m.transparent = true; m.depthWrite = false; m.forceSinglePass = true; m.userData.noSnow = true; } else m.alphaToCoverage = true;
   const farMask = { get value(): THREE.Texture { return TEX.farMask; } };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFade = { value: fade };
     sh.uniforms.uFarMask = farMask;
     sh.uniforms.uFarGain = FAR_GAIN;
     sh.uniforms.uSeason = treeSeason.u;
+    sh.uniforms.uWind = floraWind;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform vec4 uFade; varying float vFade; varying float vTreeH; varying float vDec;
-        ${far ? 'attribute vec4 aImp; attribute float aFade; attribute float aKind;' : 'attribute float leaf;'}`)
+        uniform vec4 uFade; varying float vTreeH; varying float vDec; uniform vec2 uSeason, uWind;
+        ${far ? 'attribute vec4 aImp; attribute float aFade; attribute float aKind; varying vec3 vView2; flat varying float vCapOff;' : 'attribute float leaf, aTip;'}${cover ? ' attribute float aSink;' : ''}${twig ? ' varying float vTwigK;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         #ifdef USE_INSTANCING
           {
             vec4 foot = modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 );
             float dc = distance( foot.xz, cameraPosition.xz );
-            ${far ? 'float fin = smoothstep( aFade - 10.0, aFade, dc ), fout = 1.0;' : 'float fin = smoothstep( uFade.x, uFade.y, dc ), fout = 1.0 - smoothstep( uFade.z, uFade.w, dc );'}
-            // Negative on the way out. The level coming in keeps the pixels its dither value is under and the one going
-            // out keeps the rest, so between them every pixel is drawn once: two dithers of the same sign leave holes.
-            vFade = fout < 1.0 ? - fout : fin;
+            ${far ? `float fin = smoothstep( aFade - ${BAND_M.toFixed(1)}, aFade, dc ), fout = 1.0;` : 'float fin = smoothstep( uFade.x, uFade.y, dc ), fout = 1.0 - smoothstep( uFade.z, uFade.w, dc );'}
             vTreeH = fract( sin( dot( floor( foot.xz ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
             // Out of its band: off the screen, so it costs no pixels (the shadow pass has its own shader and still draws it).
-            if ( fin * fout <= 0.0 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+            // Inside a band a tree changes level one spray at a time, each at its own distance (aTip): never a stipple, and
+            // no fragment has to ask. The wood of both levels stands through the whole band; they lie on one another.
+            // (Twigs are blended, so they simply fade.)
+            if ( fin * fout <= ${far || twig ? '0.0' : 'aTip'} ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+            ${twig ? 'vTwigK = fin * fout;' : ''}
           }
         #else
-          vFade = 1.0; vTreeH = 0.5;
+          vTreeH = 0.5; ${twig ? 'vTwigK = 1.0;' : ''}
         #endif
         vDec = ${far ? `step( ${(DEC_CELL - 0.5).toFixed(1)}, aImp.x )` : dec ? '1.0' : '0.0'};`);
     if (far) {
@@ -149,43 +170,98 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false): THREE.Mes
           {
             // Two side views a kind in a 128 x 256 cell, sixteen cells a row; the views from above are below them.
             float cellIx = mod( aImp.x, ${DEC_CELL.toFixed(1)} );
-            float slot = cellIx * 2.0 + aKind;
-            vec2 px = aKind > 1.5
-              ? vec2( mod( cellIx, 16.0 ) * 128.0 + 64.0 + position.x * 60.0, 1536.0 + floor( cellIx / 16.0 ) * 128.0 + 64.0 + position.z * 60.0 )
-              : vec2( mod( slot, 16.0 ) * 128.0 + 64.0 + ( aKind > 0.5 ? - position.z : position.x ) * 60.0, floor( slot / 16.0 ) * 256.0 + 252.0 - position.y * 248.0 );
+            impAt = cameraPosition - ( modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
+            float steep = impAt.y / max( length( impAt ), 1.0 );
+            impD = normalize( ( transpose( mat3( instanceMatrix ) ) * vec3( impAt.x, 0.0, impAt.z ) ).xz + 1e-5 );
+            vec2 px;
+            vView2 = vec3( 0.0 );
+            if ( aKind > 1.5 ) px = vec2( mod( cellIx, 16.0 ) * 128.0 + 64.0 + position.x * 60.0, 1536.0 + floor( cellIx / 16.0 ) * 128.0 + 64.0 + position.z * 60.0 );
+            else {
+              // The one card turns to face the camera and shows whichever side view is nearer that way, melting into the
+              // other over a few degrees half way round, so a tree never flips as you drive past it.
+              float w = smoothstep( -0.16, 0.16, abs( impD.x ) - abs( impD.y ) ), v = floor( w + 0.5 );
+              vec2 a = vec2( position.x * ( impD.y < 0.0 ? -60.0 : 60.0 ), 0.0 ), b = vec2( position.x * ( impD.x < 0.0 ? -60.0 : 60.0 ), 1.0 );
+              vec2 one = v > 0.5 ? b : a, two = v > 0.5 ? a : b;
+              float y = floor( cellIx * 2.0 / 16.0 ) * 256.0 + 252.0 - position.y * 248.0;
+              px = vec2( mod( cellIx * 2.0 + one.y, 16.0 ) * 128.0 + 64.0 + one.x, y );
+              vView2 = vec3( vec2( mod( cellIx * 2.0 + two.y, 16.0 ) * 128.0 + 64.0 + two.x, y ) / ${FAR_PX.toFixed(1)}, v > 0.5 ? 1.0 - w : w );
+            }
             vMapUv = px / ${FAR_PX.toFixed(1)};
+            // The view from above only for an eye that is above: from the street it was a thin line across the crown.
+            vCapOff = aKind > 1.5 ? 1.0 - smoothstep( 0.3, 0.5, steep ) : 0.0;
           }`)
-        .replace('#include <beginnormal_vertex>', `vec3 objectNormal = aKind > 1.5 ? vec3( 0.0, 1.0, 0.0 ) : normalize( vec3( position.x * 0.8, position.y * 1.4 - 0.45, position.z * 0.8 ) );`)
-        .replace('#include <begin_vertex>', `vec3 transformed = vec3( position.x * aImp.y, aKind > 1.5 ? aImp.w : position.y * aImp.z, position.z * aImp.y );`);
+        .replace('#include <uv_pars_vertex>', `#include <uv_pars_vertex>
+          vec3 impAt; vec2 impD;`)
+        // The card is lit as the round crown it stands for: its edges turn away from the eye, its top toward the sky.
+        .replace('#include <beginnormal_vertex>', `vec3 objectNormal = aKind > 1.5 ? vec3( 0.0, 1.0, 0.0 )
+          : normalize( vec3( impD.y, 0.0, - impD.x ) * position.x * 0.95 + vec3( 0.0, position.y * 1.5 - 0.5, 0.0 ) + vec3( impD.x, 0.0, impD.y ) * 0.5 );`)
+        .replace('#include <begin_vertex>', `vec3 transformed = aKind > 1.5 ? vec3( position.x * aImp.y, aImp.w, position.z * aImp.y )
+          : vec3( impD.y * position.x * aImp.y, position.y * aImp.z, - impD.x * position.x * aImp.y );
+          if ( vCapOff > 0.99 ) transformed = vec3( 0.0 );`);
     } else {
       sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
         #ifdef USE_INSTANCING_COLOR
-          if ( leaf < 0.75 ) vColor.xyz = color.xyz;
-        #endif`);
+          ${twig ? '// Nothing shades a twig deep in a crown that has no leaves.\n vColor.xyz = mix( vec3( 1.0 ), color.xyz, 0.35 );' : 'if ( leaf < 0.75 ) vColor.xyz = color.xyz;'}
+        #endif`)
+        // A light wind in the leaves: a slow lean that crosses the town as one, and each spray's own quicker flutter.
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+          if ( leaf > 0.2 ) {
+            vec2 wq = instanceMatrix[ 3 ].xz + transformed.xz;
+            float ph = dot( wq, vec2( 0.11, 0.07 ) ) - uWind.x * 0.9, fl = uWind.x * 3.1 + dot( transformed, vec3( 2.1, 1.7, 2.6 ) ) + wq.x;
+            float amp = uWind.y * leaf * smoothstep( 0.2, 3.5, transformed.y );
+            transformed.x += amp * ( 0.06 * sin( ph ) + 0.022 * sin( fl ) );
+            transformed.z += amp * ( 0.04 * sin( ph * 1.3 + 1.0 ) + 0.02 * cos( fl * 0.9 ) );
+            transformed.y += amp * 0.015 * sin( fl * 1.17 );
+          }
+          #endif
+          ${cover ? `// Rough grass goes down into the lawn with distance: a tuft a few pixels high is only a pale speck that flickers.
+          transformed.y -= aSink * smoothstep( 26.0, 46.0, distance( transformed.xz, cameraPosition.xz ) );` : ''}`);
+      if (cover) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        {
+          // Winter: the flowers and fallen leaves are under the snow; what stands up through it is straw. A card lies inside one
+          // cell of the picture, so all its corners go together and it costs no pixels.
+          vec2 cc = floor( uv * vec2( 8.0, 6.0 ) );
+          if ( uSeason.y > 0.5 && ( cc.y < 3.5 ? cc.x > 6.5 : cc.x > 1.5 ) ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+        }`);
     }
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying float vFade; varying float vTreeH; varying float vDec; uniform sampler2D uFarMask; uniform float uFarGain; uniform vec2 uSeason;
+        varying float vTreeH; ${twig ? 'varying float vTwigK;' : ''} varying float vDec; ${far ? 'varying vec3 vView2; flat varying float vCapOff;' : ''} uniform sampler2D uFarMask; uniform float uFarGain; uniform vec2 uSeason;
         float ign( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }`)
       .replace('#include <map_fragment>', `
-        {
-          float dn = ign( gl_FragCoord.xy ), df = abs( vFade );
-          if ( df < 0.999 && df <= ( vFade < 0.0 ? 1.0 - dn : dn ) ) discard;
+        ${far ? 'if ( vCapOff > 0.0 && ign( gl_FragCoord.xy ) < vCapOff ) discard;' : ''}
+        ${far ? `vec4 far1 = texture2D( map, vMapUv ), farM = texture2D( uFarMask, vMapUv );
+        if ( vView2.z > 0.004 ) {
+          vec2 gx = dFdx( vMapUv ), gy = dFdy( vMapUv );
+          far1 = mix( far1, textureGrad( map, vView2.xy, gx, gy ), vView2.z ); farM = mix( farM, textureGrad( uFarMask, vView2.xy, gx, gy ), vView2.z );
         }
-        #include <map_fragment>
-        float isLeaf = ${far ? 'texture2D( uFarMask, vMapUv ).g' : `step( ${BARK_V.toFixed(4)}, vMapUv.y )`};
+        float isLeaf = farM.g;
+        ${twig ? `// Bare: the outline of the same tree without its leaves, in the colour of twigs.
+        // Twigs too fine to draw one by one at this range are a haze: paler where fewer of them cross.
+        far1 = vec4( mix( far1.rgb, mix( vec3( 0.46, 0.41, 0.39 ), vec3( 0.2, 0.17, 0.15 ), smoothstep( 0.35, 0.95, farM.b ) ), isLeaf ), farM.b ); isLeaf = 0.0;` : ''}
+        diffuseColor *= far1;` : `float isLeaf = step( ${BARK_V.toFixed(4)}, vMapUv.y );
+        vec2 floraUv = vMapUv;
+        ${cover ? `
+        ` : ''}
+        ${twig ? `// A leaf card shows a bare spray of the same size instead.
+        if ( isLeaf > 0.5 ) floraUv = ( ${TWIG} + fract( vMapUv * vec2( 8.0, 6.0 ) ) ) / vec2( 8.0, 6.0 );` : ''}
+        float soft = ${twig ? TWIG_SOFT.toFixed(2) : cover ? 'uSeason.y < 0.5 && floor( vMapUv.y * 6.0 ) == 4.0 && vMapUv.x > 0.25 && vMapUv.x < 0.625 ? 2.6 : 1.0' : `isLeaf > 0.5 ? ${LEAF_SOFT.toFixed(2)} : 1.0`};
+        diffuseColor *= textureGrad( map, floraUv, dFdx( vMapUv ) * soft, dFdy( vMapUv ) * soft );`}
+        ${twig ? `if ( diffuseColor.a < 0.02 ) discard;
+        diffuseColor.a = min( 1.0, diffuseColor.a * ${far ? '1.0' : '1.15'} ) * vTwigK;` : `
         {
           // A leaf's alpha averages away as the mip level climbs; give it back, or far crowns go thin and sparkle.
           vec2 tx = vMapUv * ${far ? `vec2( ${FAR_PX.toFixed(1)} )` : `vec2( ${AW.toFixed(1)}, ${AH.toFixed(1)} )`};
           vec2 ddx = dFdx( tx ), ddy = dFdy( tx );
           float lod = max( 0.0, 0.5 * log2( max( dot( ddx, ddx ), dot( ddy, ddy ) ) ) );
           diffuseColor.a *= 1.0 + 0.25 * lod;
-        }`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix( 0.94, 0.7, isLeaf );
+        }`}
+        ${twig && !far ? 'if ( isLeaf > 0.5 ) { diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.165, 0.14 ), 0.5 ); isLeaf = 0.0; }' : ''}`)
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        ${cover ? 'if ( uSeason.y > 0.5 ) diffuseColor.rgb = vec3( 0.62, 0.47, 0.27 ) * ( 0.25 + 1.5 * dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );' : ''}
         if ( vDec > 0.5 && isLeaf > 0.5 ) {
-          // Winter: bare. Autumn: each tree its own red, orange or yellow, kept at the leaf texture's light and shade.
-          if ( uSeason.y > 0.5 ) discard;
+          // Autumn: each tree its own red, orange or yellow, kept at the leaf texture's light and shade.
           if ( uSeason.x > 0.0 ) {
             float lum = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
             float hh = fract( vTreeH + lum * 1.7 );
@@ -195,7 +271,13 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false): THREE.Mes
             diffuseColor.rgb = mix( diffuseColor.rgb, fall * clamp( lum * 3.0, 0.25, 1.2 ), uSeason.x );
           }
         }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix( 0.94, 0.7, isLeaf );`)
+      // Leaves are matte from across a park: with the sun low behind it a whole crown's top went pale with its glint.
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        { float glint = ${far || cover || twig ? '0.12' : 'mix( 1.0, 0.45, isLeaf )'}; material.specularColor *= glint; material.specularF90 *= glint; }`)
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/float faceDirection = [^;]+;/, 'float faceDirection = 1.0;'))
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(/vNormalMapUv/g, 'floraUv'))
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if NUM_DIR_LIGHTS > 0
           {
@@ -206,6 +288,8 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false): THREE.Mes
             reflectedLight.directDiffuse += directionalLights[ 0 ].color * diffuseColor.rgb * vec3( 1.0, 1.0, 0.42 ) * ( RECIPROCAL_PI * 1.5 * thru * isLeaf );
           }
         #endif`);
+    // Snow lies along the tops of twigs and needles; it does not bury a crown (snowCover.ts reads this per pixel).
+    sh.fragmentShader = (cover ? '#define SNOW_SCALE 0.0\n' : twig ? '' : '#define SNOW_SCALE ( 0.74 - 0.40 * step( 0.5, uSeason.y ) * step( 0.5, vDec ) )\n') + sh.fragmentShader;
     if (far) {
       // Only the leaves take the tree's tint; the mask's green channel says which texels they are.
       sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `
@@ -217,17 +301,32 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false): THREE.Mes
         diffuseColor.rgb *= uFarGain;`);
     }
   };
-  m.customProgramCacheKey = () => (far ? 'flora-far' : dec ? 'flora-dec' : 'flora');
-  made.push({ m, far });
+  m.customProgramCacheKey = () => (far ? 'flora-far' : cover ? 'flora-cover' : dec ? 'flora-dec' : 'flora') + (twig ? '-bare' : '');
+  made.push({ m, far, twig, matt });
   return m;
 }
 
-let shared: THREE.MeshStandardMaterial | null = null;
+/** The shadow of the bare sprays (three's own shadow material knows only the leafy cells). */
+let bareShadow: THREE.MeshDepthMaterial | null = null;
+function twigShadow(): THREE.MeshDepthMaterial {
+  if (bareShadow) return bareShadow;
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: TEX.map, alphaTest: 0.36, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+      vec2 floraUv = vMapUv.y > ${BARK_V.toFixed(4)} ? ( ${TWIG} + fract( vMapUv * vec2( 8.0, 6.0 ) ) ) / vec2( 8.0, 6.0 ) : vMapUv;
+      // One plain read, at the size of the shadow map's own texels: sharper cannot show, and the twigs' shadows cost more than the twigs.
+      if ( textureLod( map, floraUv, 3.0 ).a < 0.22 ) discard;`);   // (here, as three copies the drawn material's own alphaTest over this one's: 0)
+  };
+  m.customProgramCacheKey = () => 'flora-bare-shadow';
+  return (bareShadow = m);
+}
+
+let shared: FloraMat | null = null;
 
 /** The plain flora material (ground cover uses it). Vertex colours on; an instance colour tints the leaves and leaves the bark alone. */
-export function floraMaterial(): THREE.MeshStandardMaterial {
+export function floraMaterial(): FloraMat {
   if (!shared) {
-    shared = makeMaterial(NO_FADE, false);
+    shared = makeMaterial(NO_FADE, false, false, true);
     void loadPictures();
   }
   return shared;
@@ -235,7 +334,7 @@ export function floraMaterial(): THREE.MeshStandardMaterial {
 
 /** Every flora material reflects the same sky. */
 export function floraEnv(env: THREE.Texture | null): void {
-  for (const v of made) if (v.m.envMap !== env) v.m.envMap = env;
+  for (const v of made) if (!v.matt && v.m.envMap !== env) v.m.envMap = env;
 }
 
 let picturesAsked: Promise<boolean> | null = null;
@@ -253,8 +352,9 @@ function loadPictures(): Promise<boolean> {
       if (far && farMask && far.w === farMask.w) { TEX.far = picture(far, farMask, true); TEX.farMask = picture(farMask, null, false); }
       for (const v of made) {
         v.m.map = v.far ? TEX.far : TEX.map;
-        if (!v.far) v.m.normalMap = TEX.nrm;
+        if (!v.far && !v.twig) v.m.normalMap = TEX.nrm;
       }
+      if (bareShadow) bareShadow.map = TEX.map;
       return true;
     } catch (e) {
       console.warn('the flora pictures did not load', e);
@@ -279,8 +379,9 @@ async function compressedPictures(): Promise<boolean> {
   TEX.map = map; TEX.nrm = nrm; TEX.far = far; TEX.farMask = farMask;
   for (const v of made) {
     v.m.map = v.far ? TEX.far : TEX.map;
-    if (!v.far) v.m.normalMap = TEX.nrm;
+    if (!v.far && !v.twig) v.m.normalMap = TEX.nrm;
   }
+  if (bareShadow) bareShadow.map = TEX.map;
   return true;
 }
 /** Every flora picture the game reads has a .ktx2 in this build (and they are on). */
@@ -290,7 +391,7 @@ const KTX_FLORA = (): boolean => ['flora_atlas', 'flora_nrm', 'flora_far', 'flor
 
 /** Plain arrays: 3 position, 3 normal, 2 uv, 4 colour (r, g, b, leaf) a vertex. */
 interface Raw { n: number; p: Float32Array; nr: Float32Array; uv: Float32Array; c: Float32Array; idx: Uint32Array }
-interface KindInfo { cell: number; hw?: number; h?: number; cb?: number; yc?: number; ms: number; mk: number }
+interface KindInfo { cell: number; hw?: number; h?: number; cb?: number; yc?: number; ms: number; mk: number; /** Only the first so many tips grow from a branch; the rest close the crown with leaves and hang in the air without. */ wt?: number }
 export interface FloraFile {
   wood: Map<string, Raw>;
   /** Per kind, ten numbers a tip: where, which way, scale, roll, occlusion, template. */
@@ -362,14 +463,26 @@ export async function loadFlora(): Promise<FloraFile | null> {
   }
 }
 
+/** Which piece of a template each index belongs to: its twig (near model only), then its cards in order. */
+function comps(t: Raw): Uint8Array {
+  const out = new Uint8Array(t.idx.length);
+  for (let k = 0, hi = -1, part = -1; k < t.idx.length; k += 3) {
+    const a = t.idx[k], b = t.idx[k + 1], c = t.idx[k + 2];
+    if (Math.min(a, b, c) > hi) part++;
+    hi = Math.max(hi, a, b, c);
+    out[k] = out[k + 1] = out[k + 2] = part;
+  }
+  return out;
+}
+
 /** One kind at one level of detail, whole: its wood, and its template set at every tip. flora.py's expand() is the same sum. */
-function assemble(file: FloraFile, kind: string, lod: 0 | 1): THREE.BufferGeometry | null {
+function assemble(file: FloraFile, kind: string, lod: 0 | 1, dec: boolean): { full: THREE.BufferGeometry; wood: number; twigs: THREE.BufferGeometry | null; /** The first so many of twigs' indices: one card of every other spray, enough for the shadow. */ thrown: number } | null {
   const wood = file.wood.get(`${kind}_w${lod}`), tips = file.tips.get(kind), info = file.kinds[kind];
   if (!wood || !info) return null;
   const step = lod ? info.ms : 1, scale = lod ? info.mk : 1, nt = tips ? tips.length / 10 : 0;
   let nv = wood.n, ni = wood.idx.length;
   for (let i = 0; i < nt; i += step) { const t = file.tpl[tips![i * 10 + 9] | 0]?.[lod]; if (t) { nv += t.n; ni += t.idx.length; } }
-  const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 3), uv = new Uint16Array(nv * 2), col = new Uint8Array(nv * 3), leaf = new Uint8Array(nv);
+  const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 3), uv = new Uint16Array(nv * 2), col = new Uint8Array(nv * 3), leaf = new Uint8Array(nv), tipH = new Uint8Array(nv);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   const put = (v: number, x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, w: number, r: number, g: number, b: number, lf: number): void => {
     pos[v * 3] = x; pos[v * 3 + 1] = y; pos[v * 3 + 2] = z;
@@ -384,6 +497,7 @@ function assemble(file: FloraFile, kind: string, lod: 0 | 1): THREE.BufferGeomet
   }
   idx.set(wood.idx, 0);
   let v0 = wood.n, i0 = wood.idx.length;
+  const bare: number[] = [], bare2: number[] = [];
   if (tips && nt) {
     // The crown, as the box its tips fill: a leaf's normal leans out from the middle of it.
     let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
@@ -397,6 +511,8 @@ function assemble(file: FloraFile, kind: string, lod: 0 | 1): THREE.BufferGeomet
     for (let i = 0; i < nt; i += step) {
       const o = i * 10, t = file.tpl[tips[o + 9] | 0]?.[lod];
       if (!t) continue;
+      // Never 0, which is the wood's: it goes only when the whole level does.
+      const when = 6 + Math.round(((i * 0.618034) % 1) * 243);
       const px = tips[o], py = tips[o + 1], pz = tips[o + 2], dx = tips[o + 3], dy = tips[o + 4], dz = tips[o + 5];
       const s = tips[o + 6] * scale, roll = tips[o + 7], ao = tips[o + 8];
       // side = d x up, or +x when the tip points straight up; up = side x d.
@@ -421,9 +537,15 @@ function assemble(file: FloraFile, kind: string, lod: 0 | 1): THREE.BufferGeomet
           const flip = (palm ? ny : nx * ox + ny * oy + nz * oz) < 0 ? -1 : 1, own = palm ? 0.8 : 0.45, crown = palm ? 0.35 : 0.8;
           nx = nx * flip * own + (palm ? 0 : ox) * crown; ny = ny * flip * own + (palm ? 1 : oy) * crown; nz = nz * flip * own + (palm ? 0 : oz) * crown;
         }
+        tipH[v0 + k] = when;
         put(v0 + k, x, y, z, nx, ny, nz, t.uv[k * 2], t.uv[k * 2 + 1], t.c[k * 4] * ao, t.c[k * 4 + 1] * ao, t.c[k * 4 + 2] * ao, lf);
       }
       for (let k = 0; k < t.idx.length; k++) idx[i0 + k] = t.idx[k] + v0;
+      if (dec && i < (info.wt ?? nt)) {
+        // Bare: the twig and two crossing cards. With all of a leafy spray's cards a crown is a thicket (flora.py, winter()).
+        const part = comps(t), other = (lod ? 1 : 2) + ((i / step) % 2);
+        for (let k = 0; k < t.idx.length; k++) if (part[k] <= 1 - lod && (i / step) % 2 < 1) bare.push(t.idx[k] + v0); else if (part[k] <= 1 - lod || part[k] === other) bare2.push(t.idx[k] + v0);
+      }
       v0 += t.n; i0 += t.idx.length;
     }
   }
@@ -433,11 +555,20 @@ function assemble(file: FloraFile, kind: string, lod: 0 | 1): THREE.BufferGeomet
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
   g.setAttribute('leaf', new THREE.BufferAttribute(leaf, 1, true));
+  g.setAttribute('aTip', new THREE.BufferAttribute(tipH, 1, true));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
-  return g;
+  let twigs: THREE.BufferGeometry | null = null;
+  const thrown = bare.length;
+  if (thrown) {
+    for (const i of bare2) bare.push(i);
+    twigs = new THREE.BufferGeometry();
+    for (const k in g.attributes) twigs.setAttribute(k, g.attributes[k]);
+    twigs.setIndex(new THREE.BufferAttribute(nv > 65535 ? new Uint32Array(bare) : new Uint16Array(bare), 1));
+  }
+  return { full: g, wood: wood.idx.length, twigs, thrown };
 }
 
-/** Two upright cards crossed and one lying flat, all of unit size: the impostor's shader gives them their tree. */
+/** An upright card (the shader turns it to the camera) and one lying flat, of unit size: the impostor's shader gives them their tree. */
 function impostorGeo(): THREE.BufferGeometry {
   const p: number[] = [], k: number[] = [], idx: number[] = [];
   const quad = (kind: number, v: number[][]): void => {
@@ -446,7 +577,6 @@ function impostorGeo(): THREE.BufferGeometry {
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   };
   quad(0, [[-1, 0, 0], [1, 0, 0], [1, 1, 0], [-1, 1, 0]]);
-  quad(1, [[0, 0, -1], [0, 0, 1], [0, 1, 1], [0, 1, -1]]);
   quad(2, [[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
@@ -461,14 +591,21 @@ function impostorGeo(): THREE.BufferGeometry {
 /** Everything planted: a kind per entry (`oak`, `palmtrunk`, or one variant by name, `oak2`), 16 matrix numbers and 3 colour numbers each. */
 export interface Planting { kind: string[]; m: number[]; c: number[] }
 
+/** One level of detail of one kind. `twigs`, over the same buffers, is drawn with the wood alone (the first `wood` indices) while the tree is bare. */
+interface Level { mesh: THREE.InstancedMesh; wood: number; twigs: THREE.InstancedMesh | null }
+/** The far trees: one instanced card a tree, for every kind at once (the bare ones apart: they are blended). */
+interface Far { mesh: THREE.InstancedMesh; imp: THREE.InstancedBufferAttribute; fade: THREE.InstancedBufferAttribute; n: number; ch: number }
+
 interface Kind {
   n: number; m: Float32Array; c: Float32Array;
-  near: THREE.InstancedMesh | null; mid: THREE.InstancedMesh | null;
+  near: Level; mid: Level;
   /** Impostor cell, half width, height, height of the cap; null if the kind has none and simply stops at `cut`. */
   imp: [number, number, number, number] | null;
   N: number; M: number; cut: number;
   /** The middle model stays in its mesh out to here, for its shadow. */
   cast: number;
+  /** Whether the middle model throws a shadow (then it is kept even where it is not seen). */
+  casts: boolean;
   /** Turns in autumn, bare in winter. */
   dec: boolean;
 }
@@ -480,7 +617,7 @@ interface Kind {
  * and from there to the edge of the shadow it is in the shadow pass only.
  */
 const RANGE = { tree: [26, 60, 78], small: [13, 40, 46] } as const;
-const BAND_N = 5, BAND_M = 10, PAD = 3.5;
+const PAD = 3.5;
 const _p = new THREE.Vector3(), _d = new THREE.Vector3();
 
 function upload(a: THREE.BufferAttribute, count: number): void {
@@ -489,9 +626,9 @@ function upload(a: THREE.BufferAttribute, count: number): void {
 
 export class TreeField {
   private kinds: Kind[] = [];
-  private far: THREE.InstancedMesh | null = null;
-  private farImp: THREE.InstancedBufferAttribute | null = null;
-  private farFade: THREE.InstancedBufferAttribute | null = null;
+  private far: Far | null = null;
+  private farBare: Far | null = null;
+  private bare = false;
   private last = new THREE.Vector3(1e9, 0, 0);
   private lastDir = new THREE.Vector3();
 
@@ -510,81 +647,102 @@ export class TreeField {
       if (!g) groups.set(name, (g = []));
       g.push(i);
     });
-    const mats = new Map<string, THREE.MeshStandardMaterial>();
-    const mat = (key: string, f: [number, number, number, number], dec: boolean): THREE.MeshStandardMaterial => {
-      let m = mats.get(key + (dec ? 'd' : ''));
-      if (!m) mats.set(key + (dec ? 'd' : ''), (m = makeMaterial(new THREE.Vector4(f[0], f[1], f[2], f[3]), false, dec)));
+    const mats = new Map<string, FloraMat>();
+    const mat = (key: string, f: [number, number, number, number], dec: boolean, twig = false): FloraMat => {
+      const id = key + (dec ? 'd' : '') + (twig ? 'b' : '');
+      let m = mats.get(id);
+      if (!m) mats.set(id, (m = makeMaterial(new THREE.Vector4(f[0], f[1], f[2], f[3]), false, dec, false, twig)));
       return m;
     };
-    let farCount = 0;
+    let farCount = 0, decCount = 0;
     for (const [name, idx] of groups) {
       const info = file.kinds[name];
       const small = /^(shrub|hedge)/.test(name);
       const [N, M, S] = small ? RANGE.small : RANGE.tree;
-      const g0 = assemble(file, name, 0), g1 = assemble(file, name, 1);
+      const dec = DECIDUOUS.test(name);
+      const g0 = assemble(file, name, 0, dec), g1 = assemble(file, name, 1, dec);
       if (!g0 || !g1) continue;
       const n = idx.length, m = new Float32Array(n * 16), c = new Float32Array(n * 3);
       idx.forEach((src, i) => {
         for (let k = 0; k < 16; k++) m[i * 16 + k] = plan.m[src * 16 + k];
         for (let k = 0; k < 3; k++) c[i * 3 + k] = plan.c[src * 3 + k];
       });
-      const dec = DECIDUOUS.test(name);
       const imp: Kind['imp'] = info.cell >= 0 && info.hw && info.h ? [info.cell + (dec ? DEC_CELL : 0), info.hw, info.h, (info.yc ?? 0.6) * info.h] : null;
       // A hedge has no impostor: its middle model carries on to where a hedge is a line a pixel high.
-      const cut = imp ? M : 130;
+      // Nor does it throw a shadow of its own: the plain core or planter it stands round throws the same one for nothing.
+      const cut = imp ? M : 100, casts = !!imp;
       const tag = small ? 's' : 't';
-      const mk = (g: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, cast: boolean): THREE.InstancedMesh => {
-        const mesh = new THREE.InstancedMesh(g, material, n);
-        mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
-        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-        flip.mesh(mesh, true);
-        mesh.castShadow = cast; mesh.receiveShadow = true;
-        mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
-        mesh.count = 0; mesh.visible = false;
-        parent.add(mesh);
-        return mesh;
+      const mk = (g: NonNullable<typeof g0>, key: string, band: [number, number, number, number], cast: boolean): Level => {
+        const mesh = new THREE.InstancedMesh(g.full, mat(key, band, dec), n);
+        const mx = mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage), cl = (mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+        const twigs = g.twigs ? new THREE.InstancedMesh(g.twigs, mat(key, band, dec, true), 0) : null;
+        flip.add(mx, (x) => { mesh.instanceMatrix = x as THREE.InstancedBufferAttribute; if (twigs) twigs.instanceMatrix = mesh.instanceMatrix; });
+        flip.add(cl, (x) => { mesh.instanceColor = x as THREE.InstancedBufferAttribute; if (twigs) twigs.instanceColor = mesh.instanceColor; });
+        if (twigs) {
+          twigs.instanceMatrix = mx; twigs.instanceColor = cl;
+          twigs.renderOrder = TWIG_ORDER;
+          if (cast) {
+            twigs.customDepthMaterial = twigShadow();
+            const tg = g.twigs!, part = g.thrown;
+            twigs.onBeforeShadow = () => { tg.setDrawRange(0, part); };
+            twigs.onAfterShadow = () => { tg.setDrawRange(0, Infinity); };
+          }
+        }
+        for (const m of [mesh, twigs]) {
+          if (!m) continue;
+          m.castShadow = cast; m.receiveShadow = m !== twigs;
+          m.frustumCulled = false; m.matrixAutoUpdate = false;
+          m.count = 0; m.visible = false;
+          parent.add(m);
+        }
+        return { mesh, wood: g.wood, twigs };
       };
-      const near = mk(g0, mat('n' + tag, [-2, -1, N - BAND_N, N], dec), false);
-      const mid = mk(g1, mat('m' + tag + (imp ? '' : 'x'), [N - BAND_N, N, cut - BAND_M, cut], dec), true);
-      this.kinds.push({ n, m, c, near, mid, imp, N, M, cut, cast: Math.max(cut, S), dec });
-      if (imp) farCount += n;
+      const near = mk(g0, 'n' + tag, [-2, -1, N - BAND_N, N], false);
+      const mid = mk(g1, 'm' + tag + (imp ? '' : 'x'), [N - BAND_N, N, cut - BAND_M, cut], casts);
+      this.kinds.push({ n, m, c, near, mid, imp, N, M, cut, cast: casts ? Math.max(cut, S) : cut, casts, dec });
+      if (imp) { farCount += n; if (dec) decCount += n; }
     }
-    if (farCount) {
+    const farMesh = (count: number, twig: boolean): Far => {
       const g = impostorGeo();
-      this.farImp = new THREE.InstancedBufferAttribute(new Float32Array(farCount * 4), 4).setUsage(THREE.DynamicDrawUsage);
-      this.farFade = new THREE.InstancedBufferAttribute(new Float32Array(farCount), 1).setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute('aImp', this.farImp); g.setAttribute('aFade', this.farFade);
-      const mesh = new THREE.InstancedMesh(g, makeMaterial(NO_FADE, true), farCount);
-      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(farCount * 3), 3);
+      const imp = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      const fade = new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('aImp', imp); g.setAttribute('aFade', fade);
+      const mesh = new THREE.InstancedMesh(g, makeMaterial(NO_FADE, true, false, false, twig), count);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
       flip.mesh(mesh, true); flip.geo(g, 'aImp'); flip.geo(g, 'aFade');
       mesh.castShadow = false; mesh.receiveShadow = false;
       mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
       mesh.count = 0; mesh.visible = false;
+      if (twig) mesh.renderOrder = TWIG_ORDER - 0.1;
       parent.add(mesh);
-      this.far = mesh;
-    }
+      return { mesh, imp, fade, n: 0, ch: 0 };
+    };
+    if (farCount) this.far = farMesh(farCount, false);
+    if (decCount) this.farBare = farMesh(decCount, true);
   }
 
   /** Sort every tree into its levels for this camera. Does nothing until the camera has moved or turned enough to matter. */
   update(cam: THREE.PerspectiveCamera): void {
     cam.getWorldPosition(_p); cam.getWorldDirection(_d);
-    if (_p.distanceToSquared(this.last) < 9 && _d.dot(this.lastDir) > 0.995) return;
+    const bare = treeSeason.u.value.y > 0.5;
+    if (_p.distanceToSquared(this.last) < 9 && _d.dot(this.lastDir) > 0.995 && bare === this.bare) return;
+    this.bare = bare;
     this.last.copy(_p); this.lastDir.copy(_d);
     const hl = Math.hypot(_d.x, _d.z), cone = hl > 0.55;
     const fx = _d.x / (hl || 1), fz = _d.z / (hl || 1);
     // Half the horizontal view, plus the turn allowed before the next refill and the width of a crown.
     const half = Math.min(1.5, Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect) + 0.22);
     const cos2 = Math.cos(half) ** 2, F2 = this.drawDist * this.drawDist;
-    const far = this.far, fm = far ? (far.instanceMatrix.array as Float32Array) : null, fc = far ? (far.instanceColor!.array as Float32Array) : null;
-    const fi = this.farImp ? (this.farImp.array as Float32Array) : null, ff = this.farFade ? (this.farFade.array as Float32Array) : null;
     // Each buffer is sent only if this refill changed it (bit 1 the matrices, 2 the colours, 4 and 8 the impostor's own).
-    let nf = 0, chF = 0, leafy = 0;
+    for (const f of [this.far, this.farBare]) if (f) f.n = f.ch = 0;
+    let leafy = 0;
     for (const k of this.kinds) {
       let nn = 0, nm = 0, chN = 0, chM = 0;
-      const nearM = k.near ? (k.near.instanceMatrix.array as Float32Array) : null, nearC = k.near ? (k.near.instanceColor!.array as Float32Array) : null;
-      const midM = k.mid ? (k.mid.instanceMatrix.array as Float32Array) : null, midC = k.mid ? (k.mid.instanceColor!.array as Float32Array) : null;
-      const N2 = (k.N + PAD) ** 2, M2 = (k.cast + PAD) ** 2, I2 = k.imp ? Math.max(0, k.M - BAND_M - PAD) ** 2 : Infinity;
+      const nearM = k.near.mesh.instanceMatrix.array as Float32Array, nearC = k.near.mesh.instanceColor!.array as Float32Array;
+      const midM = k.mid.mesh.instanceMatrix.array as Float32Array, midC = k.mid.mesh.instanceColor!.array as Float32Array;
+      const far = bare && k.dec ? this.farBare : this.far;
+      const N2 = (k.N + PAD) ** 2, O2 = Math.max(0, k.N - BAND_N - PAD) ** 2, M2 = (k.cast + PAD) ** 2, I2 = k.imp ? Math.max(0, k.M - BAND_M - PAD) ** 2 : Infinity;
       for (let i = 0; i < k.n; i++) {
         const dx = k.m[i * 16 + 12] - _p.x, dz = k.m[i * 16 + 14] - _p.z, d2 = dx * dx + dz * dz;
         if (d2 > M2 && (d2 < I2 || d2 > F2)) continue;
@@ -593,31 +751,35 @@ export class TreeField {
         if (cone && d2 > 196) { const dot = dx * fx + dz * fz; seen = dot > 0 && dot * dot > cos2 * d2; }
         const mo = i * 16, co = i * 3;
         // The full model casts no shadow, so it need not be drawn unseen. The middle one does, so it must.
-        if (d2 < N2 && seen && nearM) { if (putChanged(nearM, nn * 16, k.m, mo, 16)) chN |= 1; if (putChanged(nearC!, nn * 3, k.c, co, 3)) chN |= 2; nn++; }
-        if (d2 < M2 && midM) { if (putChanged(midM, nm * 16, k.m, mo, 16)) chM |= 1; if (putChanged(midC!, nm * 3, k.c, co, 3)) chM |= 2; nm++; }
-        if (d2 > I2 && d2 <= F2 && seen && fm && k.imp) {
-          if (putChanged(fm, nf * 16, k.m, mo, 16)) chF |= 1;
-          if (putChanged(fc!, nf * 3, k.c, co, 3)) chF |= 2;
-          for (let j = 0; j < 4; j++) { const at = nf * 4 + j, was = fi![at]; fi![at] = k.imp[j]; if (fi![at] !== was) chF |= 4; }
-          if (ff![nf] !== k.M) { ff![nf] = k.M; chF |= 8; }
-          nf++;
+        if (d2 < N2 && seen) { if (putChanged(nearM, nn * 16, k.m, mo, 16)) chN |= 1; if (putChanged(nearC, nn * 3, k.c, co, 3)) chN |= 2; nn++; }
+        if (d2 < M2 && (k.casts || (seen && d2 > O2))) { if (putChanged(midM, nm * 16, k.m, mo, 16)) chM |= 1; if (putChanged(midC, nm * 3, k.c, co, 3)) chM |= 2; nm++; }
+        if (d2 > I2 && d2 <= F2 && seen && far && k.imp) {
+          const f = far.n++, fi = far.imp.array as Float32Array, ff = far.fade.array as Float32Array;
+          if (putChanged(far.mesh.instanceMatrix.array as Float32Array, f * 16, k.m, mo, 16)) far.ch |= 1;
+          if (putChanged(far.mesh.instanceColor!.array as Float32Array, f * 3, k.c, co, 3)) far.ch |= 2;
+          for (let j = 0; j < 4; j++) { const at = f * 4 + j, was = fi[at]; fi[at] = k.imp[j]; if (fi[at] !== was) far.ch |= 4; }
+          if (ff[f] !== k.M) { ff[f] = k.M; far.ch |= 8; }
         }
       }
       if (k.dec) leafy += nn;
-      for (const [mesh, cnt, ch] of [[k.near, nn, chN], [k.mid, nm, chM]] as const) {
-        if (!mesh) continue;
+      for (const [lv, cnt, ch] of [[k.near, nn, chN], [k.mid, nm, chM]] as const) {
+        const { mesh, twigs } = lv;
         mesh.count = cnt; mesh.visible = cnt > 0;
+        mesh.geometry.setDrawRange(0, bare && k.dec ? lv.wood : Infinity);
+        if (twigs) { twigs.count = cnt; twigs.visible = bare && cnt > 0; }
         if (cnt && ch & 1) upload(mesh.instanceMatrix, cnt);
         if (cnt && ch & 2) upload(mesh.instanceColor!, cnt);
       }
     }
     treeSeason.nearLeafy = leafy;
-    if (far) {
-      far.count = nf; far.visible = nf > 0;
-      if (nf && chF & 1) upload(far.instanceMatrix, nf);
-      if (nf && chF & 2) upload(far.instanceColor!, nf);
-      if (nf && chF & 4) upload(this.farImp!, nf);
-      if (nf && chF & 8) upload(this.farFade!, nf);
+    for (const f of [this.far, this.farBare]) {
+      if (!f) continue;
+      f.mesh.count = f.n; f.mesh.visible = f.n > 0;
+      if (!f.n) continue;
+      if (f.ch & 1) upload(f.mesh.instanceMatrix, f.n);
+      if (f.ch & 2) upload(f.mesh.instanceColor!, f.n);
+      if (f.ch & 4) upload(f.imp, f.n);
+      if (f.ch & 8) upload(f.fade, f.n);
     }
   }
 }
@@ -643,20 +805,21 @@ export function plantExtra(kind: string, x: number, y: number, z: number, headin
 
 /** Ground cover: crossed cards from the atlas (grass, dune grass, flowers), merged into one mesh per map region. */
 export class Cover {
-  private buckets = new Map<number, { p: number[]; u: number[]; c: number[] }>();
+  private buckets = new Map<number, { p: number[]; u: number[]; c: number[]; s: number[] }>();
   constructor(private region: number) {}
 
   /** `blades` cards of w by h crossed at (x, y, z). Lit as the ground they stand on, darker at the root. */
   tuft(x: number, y: number, z: number, cell: Rect4, w: number, h: number, heading: number, shade = 1, blades = 2): void {
     const R = this.region, key = (Math.floor(x / R) + 64) * 256 + Math.floor(z / R) + 64;
     let b = this.buckets.get(key);
-    if (!b) this.buckets.set(key, (b = { p: [], u: [], c: [] }));
-    const lo = shade * 0.62;
+    if (!b) this.buckets.set(key, (b = { p: [], u: [], c: [], s: [] }));
+    const lo = shade * 0.72, sink = cell === CELL.grass ? h : 0;
     for (let k = 0; k < blades; k++) {
       const a = heading + (k * Math.PI) / blades, dx = (Math.cos(a) * w) / 2, dz = (Math.sin(a) * w) / 2;
       b.p.push(x - dx, y, z - dz, x + dx, y, z + dz, x + dx, y + h, z + dz, x - dx, y + h, z - dz);
       b.u.push(cell[0], cell[3], cell[2], cell[3], cell[2], cell[1], cell[0], cell[1]);
       b.c.push(lo, lo, lo, lo, lo, lo, shade, shade, shade, shade, shade, shade);
+      b.s.push(0, 0, sink, sink);
     }
   }
 
@@ -664,11 +827,12 @@ export class Cover {
   flat(x: number, y: number, z: number, cell: Rect4, size: number, heading: number, shade = 1): void {
     const R = this.region, key = (Math.floor(x / R) + 64) * 256 + Math.floor(z / R) + 64;
     let b = this.buckets.get(key);
-    if (!b) this.buckets.set(key, (b = { p: [], u: [], c: [] }));
+    if (!b) this.buckets.set(key, (b = { p: [], u: [], c: [], s: [] }));
     const c = (Math.cos(heading) * size) / 2, s = (Math.sin(heading) * size) / 2;
     b.p.push(x - c + s, y, z - s - c, x + c + s, y, z + s - c, x + c - s, y, z + s + c, x - c - s, y, z - s + c);
     b.u.push(cell[0], cell[3], cell[2], cell[3], cell[2], cell[1], cell[0], cell[1]);
     for (let k = 0; k < 12; k++) b.c.push(shade);
+    b.s.push(0, 0, 0, 0);
   }
 
   build(parent: THREE.Object3D): THREE.Mesh[] {
@@ -682,6 +846,7 @@ export class Cover {
       g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
       g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+      g.setAttribute('aSink', new THREE.Float32BufferAttribute(b.s, 1));
       g.setIndex(idx);
       const mesh = new THREE.Mesh(g, floraMaterial());
       mesh.receiveShadow = true;

@@ -103,13 +103,24 @@ export function loadTexture(url: string, flip: boolean, srgb: boolean): Promise<
 }
 
 /**
+ * A wall's colour and relief. The build's compressed copies are turned over by a texture transform (core/ktx.ts), which also turns
+ * the relief upside down and moves the coordinates the panes are read from: windows blazed white and clapboards were lit from below,
+ * in the built game only.
+ */
+export function wallMaps(m: THREE.MeshStandardMaterial, bc: THREE.Texture, bn: THREE.Texture): void {
+  m.map = bc; m.normalMap = bn;
+  m.normalScale.set(0.9, bn.repeat.y < 0 ? -0.9 : 0.9);
+  if (bc.repeat.y < 0) m.defines = { ...m.defines, FLIPPED_MAP: '' };
+}
+
+/**
  * The material of every buildings.py model at one level of detail: vertex colour, the brick maps on levels 0 and 1, the
  * baked occlusion (second UV) on level 0, and windows that light at night from the vertex alpha (the contract in
  * buildings.py). `night.value` is 0 by day, 1 at night.
  */
 export function buildingMaterial(level: number, maps: BrickMaps, night: { value: number }, key: string): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
-  if (level < 2 && maps.bc && maps.bn) { m.map = maps.bc; m.normalMap = maps.bn; m.normalScale.set(0.9, 0.9); }
+  if (level < 2 && maps.bc && maps.bn) { wallMaps(m, maps.bc, maps.bn); }
   if (level === 0 && maps.ao) { maps.ao.wrapS = maps.ao.wrapT = THREE.ClampToEdgeWrapping; maps.ao.channel = 1; m.aoMap = maps.ao; }
   // Night. Every window used to burn at one level, bright enough for the bloom to wash each shopfront to a flat cream
   // panel. Now a shopfront (the ground floor) is lit as a room: its glow is its own painted interior, under the bloom's
