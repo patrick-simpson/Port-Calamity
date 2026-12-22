@@ -58,7 +58,7 @@ async function one(dir) {
         const sm = G.renderer.shadowMap, sr = sm.render; sm.render = function (...a) { const t = now(); sr.apply(sm, a); add('shadow', now() - t); };
       }
       const long = [];
-      try { new PerformanceObserver((l) => { for (const e of l.getEntries()) long.push({ t: e.startTime, d: Math.round(e.duration), s: e.scripts.map((s) => `${s.invokerType}|${s.invoker}|${s.sourceFunctionName}|${Math.round(s.duration)}${window.__locs ? "@" + s.sourceURL.split("/").pop() + ":" + s.sourceCharPosition : ""}`.slice(0, 220)) }); }).observe({ type: "long-animation-frame", buffered: !!window.__locs }); } catch { /* not this browser */ }
+      try { new PerformanceObserver((l) => { for (const e of l.getEntries()) long.push({ t: e.startTime, b: Math.round(e.scripts.reduce((a, s) => a + s.duration, 0)), d: Math.round(e.duration), s: e.scripts.map((s) => `${s.invokerType}|${s.invoker}|${s.sourceFunctionName}|${Math.round(s.duration)}${window.__locs ? "@" + s.sourceURL.split("/").pop() + ":" + s.sourceCharPosition : ""}`.slice(0, 220)) }); }).observe({ type: "long-animation-frame", buffered: !!window.__locs }); } catch { /* not this browser */ }
 
       // The line, on the right-hand side of the road.
       const P = [[-210, 294], [-60, 294], [-34, 288], [-26, 262], [-25.5, -400], [-25.5, -560]];
@@ -69,8 +69,10 @@ async function one(dir) {
       G.vehicles.list.filter((c) => c !== v && c.driver === null && Math.abs(c.x - v.x) < 5 && Math.abs(c.z - v.z) < 5).forEach((c) => G.vehicles.remove?.(c));
       await new Promise((r) => setTimeout(r, 2500)); // the start's own swoop
       let k = 1, stuck = 0, hops = 0, crashed = 0;
+      const outs = window.__outs = []; let was = true; const look = () => { const on = G.player.vehicle === v; if (was && !on) outs.push([Math.round(now()), G.player.mode, G.player.vehicle?.kind ?? null, Math.round(v.x), v.dead ?? null, Math.round(v.health), G.state, G.player.health, document.querySelector('#hud')?.innerText.slice(0, 200)]); was = on; };
       const frames = [], marks = [], vu = G.vehicles.update;
-      G.vehicles.update = function (dt) {
+      G.player.exit = G.player.eject = () => {}; // (thrown out by a crash, the rest of the run would be a parked view)
+      G.vehicles.update = function (dt) { look();
         if (G.player.vehicle === v) {
           const [ax, az] = P[k - 1], [bx, bz] = P[Math.min(k, P.length - 1)];
           const L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L;
@@ -95,12 +97,12 @@ async function one(dir) {
       const cams = [];
       await new Promise((done) => {
         const t0 = now();
-        performance.mark('drive-start');
+        window.__t0 = t0; performance.mark('drive-start');
         const loop = (t) => {
           // Ours was asked for after the game's own, so it runs straight after the game's frame.
           const n = now(), hp = performance.memory?.usedJSHeapSize ?? 0;
           if (lastT) {
-            const f = { t: +(t - t0).toFixed(1), dt: +(t - lastT).toFixed(2), cpu: +(n - t).toFixed(1), prog: pr.programs?.length ?? 0, tex: pr.memory.textures, calls: pr.render.calls, heap: +((hp - heap) / 1e6).toFixed(2), z: Math.round(v.z), sp: +v.speed.toFixed(1), step: G.gov.step };
+            const f = { t: +(t - t0).toFixed(1), dt: +(t - lastT).toFixed(2), cpu: +(n - t).toFixed(1), prog: pr.programs?.length ?? 0, tex: pr.memory.textures, calls: pr.render.calls, heap: +((hp - heap) / 1e6).toFixed(2), x: Math.round(v.x), z: Math.round(v.z), hp: Math.round(v.health), st: G.state + (G.player.vehicle === v ? "" : "-out"), sp: +v.speed.toFixed(1), step: G.gov.step };
             f.parts = Object.fromEntries(Object.entries(cur).filter(([, x]) => typeof x === 'string' || x > 0.8).map(([a, x]) => [a, typeof x === 'string' ? x : +x.toFixed(1)]));
             frames.push(f);
             cams.push([t, G.camera.position.x, G.camera.position.z, v.x, v.z]);
@@ -113,7 +115,7 @@ async function one(dir) {
       });
       // Off the end of what was asked: how even the picture's own motion was (the camera's speed, frame to frame).
       const e = gl.getExtension('WEBGL_debug_renderer_info');
-      return { playable: Math.round(H.boot?.playableAt ?? 0), started, gpu: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?', frames, long, hops, crashedAt: crashed ? Math.round(crashed) : 0, z: v.z, x: v.x, origin: performance.timeOrigin, warm: G.warmup ? { asked: G.warmup.asked, ms: Math.round(G.warmup.ms) } : null, cams: cams.length };
+      return { outs: window.__outs, t0: window.__t0, playable: Math.round(H.boot?.playableAt ?? 0), started, gpu: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?', frames, long, hops, crashedAt: crashed ? Math.round(crashed) : 0, z: v.z, x: v.x, origin: performance.timeOrigin, warm: G.warmup ? { asked: G.warmup.asked, ms: Math.round(G.warmup.ms) } : null, cams: cams.length };
     }, { secs, light: !!opt.light });
     if (opt.trace) {
       const buf = JSON.parse((await browser.stopTracing()).toString()), ev = buf.traceEvents;
@@ -131,13 +133,17 @@ export const stats = (frames) => {
   const d = frames.map((f) => f.dt).sort((a, b) => a - b), c = frames.map((f) => f.cpu).sort((a, b) => a - b), w = d.slice(-Math.max(1, Math.round(d.length / 100)));
   return { frames: d.length, median: +pct(d, 0.5).toFixed(1), p95: +pct(d, 0.95).toFixed(1), worst1: +(w.reduce((a, b) => a + b, 0) / w.length).toFixed(1), max: +d[d.length - 1].toFixed(0), over25: d.filter((x) => x > 25).length, over50: d.filter((x) => x > 50).length, over100: d.filter((x) => x > 100).length, lost: Math.round(d.reduce((a, x) => a + Math.max(0, x - 25), 0)), cpuMed: +pct(c, 0.5).toFixed(1), cpuP99: +pct(c, 0.99).toFixed(1) };
 };
+// The main thread's own share, which a busy graphics card does not blur: every stretch of script over 100 ms while driving (in the frame or
+// between frames), from the moment the player has the car.
+const block = (x) => { const b = x.long.filter((l) => l.t >= x.t0 - 2500 && l.b > 100).map((l) => l.b); return { blocks: b.length, blockMs: b.reduce((a, y) => a + y, 0), blockMax: Math.max(0, ...b) }; };
 const all = {};
 for (let r = 0; r < runs; r++) for (const dir of dirs) {
   const x = await one(dir);
   (all[dir] ??= []).push(x);
-  console.log(`\n== ${dir} ${q}${mobile ? ' phone' : ''} run ${r + 1}: ${JSON.stringify(stats(x.frames))} hops ${x.hops} crash@${x.crashedAt} end ${x.x.toFixed(0)},${x.z.toFixed(0)} warm ${JSON.stringify(x.warm)}`);
+  console.log(`\n== ${dir} ${q}${mobile ? ' phone' : ''} run ${r + 1}: ${JSON.stringify({ ...stats(x.frames), ...block(x) })} hops ${x.hops} crash@${x.crashedAt} end ${x.x.toFixed(0)},${x.z.toFixed(0)} warm ${JSON.stringify(x.warm)}`);
   if (r === 0) console.log(x.gpu);
   if (opt.load) console.log("  playable at", x.playable, "ms, started at", x.started, "ms");
+  if (x.outs.length) console.log('  LEFT THE CAR', JSON.stringify(x.outs));
   if (x.errors.length) console.log('errors', x.errors.slice(0, 5));
   // On a busy machine most frames are over 25 ms: --over 60 (or 2.2 times the median, --over x2.2) keeps the list to the hitches.
   const med = stats(x.frames).median, over = opt.over ? (String(opt.over).startsWith('x') ? Math.max(25, med * Number(String(opt.over).slice(1))) : Number(opt.over)) : 25;
@@ -150,4 +156,4 @@ for (let r = 0; r < runs; r++) for (const dir of dirs) {
   if (!opt.quiet) for (const l of x.long.slice(0, 400)) if (l.s.some((s) => !s.includes('FrameRequestCallback'))) console.log('  loaf', Math.round(l.t), l.d, l.s.join(' ; '));
 }
 if (opt.out) fs.writeFileSync(String(opt.out), JSON.stringify(all));
-for (const dir of dirs) { const s = all[dir].map((x) => stats(x.frames)), med = (k) => s.map((y) => y[k]).sort((a, b) => a - b)[s.length >> 1]; console.log(`MEDIAN OF ${runs} ${dir}:`, JSON.stringify(Object.fromEntries(Object.keys(s[0]).map((k) => [k, med(k)])))); }
+for (const dir of dirs) { const s = all[dir].map((x) => ({ ...stats(x.frames), ...block(x) })), med = (k) => s.map((y) => y[k]).sort((a, b) => a - b)[s.length >> 1]; console.log(`MEDIAN OF ${runs} ${dir}:`, JSON.stringify(Object.fromEntries(Object.keys(s[0]).map((k) => [k, med(k)])))); }

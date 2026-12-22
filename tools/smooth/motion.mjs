@@ -1,6 +1,6 @@
 // State changes, watched: the jump detector and its dissolve, the menu's fades under fast repeated taps, the gate that keeps
 // first appearances back, and the same drive at 60, 90, 120 and 144 frames a second. Pictures with --shots <folder>.
-//   node tools/smooth/motion.mjs [--shots dir] [--dir dist-before] [--mobile]
+//   node tools/smooth/motion.mjs [--shots dir] [--mobile]
 import { boot } from '../pw.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -39,7 +39,7 @@ for (const n of [7, 8]) {
 await sleep(400);
 
 // A jump: once, and not for driving fast or looking behind.
-const count = () => pg.evaluate(() => window.__game.game.cut.count);
+const count = () => pg.evaluate(() => window.__game.game.cut?.count ?? 0);
 let c0 = await count();
 await strip('jump', () => pg.evaluate(() => window.__game.teleport(140, -110, 1.57)));
 await sleep(500);

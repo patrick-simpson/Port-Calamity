@@ -38,7 +38,8 @@ export class Dissolve {
     if (!f || g.state !== 'play' || g.frozen || g.view || g.photo.open || g.cam.replay.playing || (g.spectate as { on?: boolean } | null)?.on) { this.known = false; return; }
     const cam = g.camera;
     if (this.known && this.at.distanceToSquared(f) > JUMP * JUMP) {
-      // The canvas is empty between frames, so the picture before the jump is drawn once more, from where the lens was.
+      // The canvas is empty between frames. With post the picture before the jump is still in its targets; without, the
+      // place is drawn once more, from where the lens was.
       this.eye1.copy(cam.position); this.turn1.copy(cam.quaternion);
       cam.position.copy(this.eye); cam.quaternion.copy(this.turn);
       this.hold(DOOR);
@@ -65,7 +66,7 @@ export class Dissolve {
     if (!x) return;
     const k = Math.min(1, MOST / Math.max(1, src.width)), w = Math.max(1, Math.round(src.width * k)), h = Math.max(1, Math.round(src.height * k));
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    g.render();
+    if (g.post?.enabled) g.post.again(); else g.render();
     x.drawImage(src, 0, 0, w, h);
     c.style.filter = src.style.filter;
     c.style.display = 'block';

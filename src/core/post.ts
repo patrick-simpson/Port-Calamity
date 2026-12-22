@@ -688,6 +688,14 @@ export class Post {
     r.autoClear = auto;
   }
 
+  /** The last picture once more, from the targets it was made in: the canvas itself is empty between frames (ui/dissolve.ts). */
+  again(): void {
+    const r = this.game.renderer, auto = r.autoClear;
+    r.autoClear = false;
+    this.draw(this.compMat, null);
+    r.autoClear = auto;
+  }
+
   dispose(): void {
     this.sceneRT.depthTexture?.dispose();
     this.sceneRT.dispose();

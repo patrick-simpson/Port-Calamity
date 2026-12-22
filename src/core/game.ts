@@ -334,7 +334,7 @@ export class Game {
   /** Leave the title card and hand the controls over. */
   start(): void {
     if (this.state !== 'title') return;
-    this.cut.hold(620);
+    this.cut.hold(200); // only the light changes (evening card, morning town): the camera flies down from the card's view by itself, and a long fade would show two of everything
     sliceFromNow();
     this.state = 'play';
     this.input.setEnabled(true);
