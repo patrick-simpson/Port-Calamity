@@ -45,26 +45,38 @@ pause card shows it already).
 
 Aim: a still from normal play looks clean, solid and rich, in winter (the default now) and in summer. Judged from
 `node tools/photo/picture.mjs <dir>` (the same places, hours and cameras every time; `seq-*` are consecutive frames of a slow glide
-with a map of what flickers; `--glide 0.004` and `--ss 2` say how much of that is real shimmer).
+with a map of what flickers; `--glide 0.004` and `--ss 2` say how much of that is real shimmer; `--dist <folder>` takes them from a
+built game: judge that one, the source shows no compressed picture).
 What was built:
 1. Trees (tools/blender/flora.py, src/world/floraAssets.ts): sprays of leaves on twigs in place of discs of leaves, crowns shaded
-   by depth, softer bark, a wind. In winter each leaf card shows a bare spray and half the sprays are left out (BARE_THIN); the
-   shadow does the same. Levels of detail change one spray at a time (`aTip`), so there is no stipple. Far trees are one card
-   that turns to the camera. Hedges and the park's flower beds are models on medium and high; phones keep the blocks.
+   by depth, softer bark, a wind. In winter a tree that drops its leaves is its wood alone plus a second mesh of twigs over the
+   same buffers, blended and never cut out (hair-thin things sparkle under 2 samples a pixel). Only sprays that grow from a limb
+   have twigs (`wt` in the model's extras): the crown's filler hung in the air. One card of every other spray throws the shadow. Levels of
+   detail change one spray at a time (`aTip`). Far trees are one card that turns to the camera; the top rows of each cell in its
+   picture are cleared, as the foot of the tree above used to show as a speck in the sky. Hedges and the park's flower beds are
+   models on medium and high. All of it near by is lit as matt (Lambert), as are the snowbanks; phones keep the blocks.
 2. Winter ground (src/world/snowCover.ts, src/fx/snow.ts, tools/blender/snowbank.py -> models/snowbank.glb): wheel tracks down to
    wet asphalt from each road's lanes (`userData.snowLanes`), slush between, modelled banks along the kerbs. The mainland's
    streets are drawn with the plain asphalt material and have no lanes to go by: thin old snow in broad patches there.
 3. Streets (urbanDetail.ts, materials.ts, ground.ts): cracks that wander, paint worn off in chips (`?urbmark=0` is off), gutter dirt,
    calmer lawns. Traffic signals from Blender (props.py `signal`), near the camera only.
 4. Light (sky.ts, post.ts): shadows firm by the player and softer to 70 m, faded at the map's edge; lighter corners.
-Cost, old and new build open together with batches taken in turn (RTX 4050, 1080p, high, 24 rounds, median of the paired
-differences): Gull Heights +0.13 ms summer, +0.25 winter; downtown +0.03, +0.45; Mercy Park +0.76, +0.41. Low has no shadow maps, the
-same draw calls and slightly fewer triangles. Separate runs drift by 2 ms and more here and are no use for this. Modelled hedges
-throw no shadow: the box they stand round does.
-Owed: the mainland's signals (streetSignals.ts, arms of any length) are still boxes; bare twigs flicker more in motion than the
-stumps they replace (2 samples a pixel is few for them); far bare trees go dark against the sun; summer crowns are still a
-little clumpy close to; blank walls and plain cream kerbs downtown; the snow in shade on a sidewalk is flat; far cypresses wear a
-white cap; the first visit to some places still stalls while a shader compiles (it did before this too).
+5. The mainland's windows and siding (mainStreetAssets.ts `wallMaps`): the built game's compressed wall pictures are turned over by a
+   transform, which turned the relief upside down and moved the panes' coordinates, so windows blazed white by day. Older than this
+   pass, and invisible from the source.
+Flicker, before -> now, percent of pixels, high: a 2 cm glide in winter: downtown 0.15 -> 0.26 (people passing; 0.08 without), Mercy
+Park 0.81 -> 0.82, Gull Heights 0.93 -> 1.41 (the nearest tree's twigs, which there were none of before); in summer 0.23 -> 0.25, 0.46
+-> 0.79 (the nearest flowers, plain blocks before), 0.50 -> 0.42. A 4 mm glide, which is shimmer alone, is better or level everywhere:
+winter 0.018 -> 0.008, 0.084 -> 0.047, 0.104 -> 0.086; summer 0.005 -> 0.004, 0.015 -> 0.013, 0.037 -> 0.032.
+Cost: graphics card time, new build less old, both open together with batches taken in turn and which is opened first swapped (RTX 4050,
+1080p, high; the same build against itself reads 0.1 to 0.35 apart). Winter: Gull Heights +0.3 to +0.9, middle +0.55; downtown -0.2 to
++1.0, middle +0.5; Mercy Park -0.6 to +0.6, middle 0. Summer: level in all three (-0.3 to +0.3). Low: level (within 0.07). So Gull Heights
+and downtown in winter sit at the edge of the 0.5 ms allowed. What is left there is the twigs; their shadows were most of it (a plain
+read at a coarse level and half the sprays took the total from +1.2). Cheaper lighting alone made no difference that could be measured.
+Do not write snowCover.ts's noise as a one-pass loop to save the walls from it: the road lost its broken edges.
+Owed: the twigs of the tree nearest the camera still move more than bare stumps did; the mainland's signals (streetSignals.ts, arms of any length) are still boxes; summer crowns are still a little clumpy close to;
+blank walls and plain cream kerbs downtown; the snow in shade on a sidewalk is flat; far cypresses wear a white cap; the first visit
+to some places still stalls while a shader compiles (it did before this too).
 
 ### Open items, V6: faces, hands and walks: Dec 11, ET
 
