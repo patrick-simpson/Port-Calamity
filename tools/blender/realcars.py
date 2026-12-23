@@ -116,6 +116,9 @@ def bake(kind):
     sc = cars._bake_setup(.6)
     imgs = {}
     for k, c in (('n', (.5, .5, 1., 1.)), ('o', (1., 1., 1., 1.))): im = bpy.data.images.new(f'{kind}_{k}', 1024, 1024, alpha=False); im.generated_color = c; im.colorspace_settings.name = 'Non-Color'; imgs[k] = im
+    # BAKE_STAGE splits the slow occlusion over turns of the machine: ao1 (first group), ao2 (the rest and the lone parts), n (normals); the occlusion picture is saved between them. Default: all in one go.
+    ST = os.environ.get('BAKE_STAGE', 'all')
+    if ST in ('ao2', 'n'): im = bpy.data.images.load(work(kind, f'{kind}_o.png')); im.colorspace_settings.name = 'Non-Color'; imgs['o'] = im
     b = sc.render.bake; b.use_selected_to_active = True; b.use_cage = False; b.margin = 3
     nt = plain.node_tree; tex = nt.nodes.new('ShaderNodeTexImage'); nt.nodes.active = tex; tex.select = True
 
@@ -141,8 +144,9 @@ def bake(kind):
     for s, _ in slots: s.material = solid
     groups = {}
     for p in left: groups.setdefault(next(((e, f) for names, e, f in m['reach'] if p['name'].startswith(tuple(names))), None), []).append(p)
-    for q, ps in groups.items(): a = low('occlusion', ps); run(a, obs, imgs['o'], 'AO', 192, *(q or (.014, .045))); bpy.data.objects.remove(a)
-    if lone: a = low('occlusion_lone', lone); b.use_selected_to_active = False; [o.select_set(False) for o in bpy.context.selected_objects]; a.select_set(True); bpy.context.view_layer.objects.active = a; tex.image = imgs['o']; bpy.ops.object.bake(type='AO', use_clear=False, margin=3, use_selected_to_active=False); bpy.data.objects.remove(a); b.use_selected_to_active = True
+    for gi, (q, ps) in enumerate(groups.items()):
+        if ST == 'all' or (ST == 'ao1' and gi == 0) or (ST == 'ao2' and gi > 0): a = low('occlusion', ps); run(a, obs, imgs['o'], 'AO', int(os.environ.get('BAKE_AO', 192)), *(q or (.014, .045))); bpy.data.objects.remove(a)
+    if lone and ST in ('all', 'ao2'): a = low('occlusion_lone', lone); b.use_selected_to_active = False; [o.select_set(False) for o in bpy.context.selected_objects]; a.select_set(True); bpy.context.view_layer.objects.active = a; tex.image = imgs['o']; bpy.ops.object.bake(type='AO', use_clear=False, margin=3, use_selected_to_active=False); bpy.data.objects.remove(a); b.use_selected_to_active = True
     for s, q in slots: s.material = q
     for o in wh + [ground]: bpy.data.objects.remove(o)
     cell = {}; used = []
@@ -151,8 +155,9 @@ def bake(kind):
         for s in twins[p['name']]:
             for o in high.get(s, []): q = o.copy(); sc.collection.objects.link(q); q.matrix_world.translation = o.matrix_world.translation + Vector(cell[p['name']]); used.append(q)
     for o in obs: o.hide_render = True
-    for q, ps in groups.items(): a = low('normals', ps, cell); run(a, used, imgs['n'], 'NORMAL', 16, *(q or (.014, .05))); bpy.data.objects.remove(a)
-    for k, im in imgs.items(): im.filepath_raw = work(kind, f'{kind}_{k}.png'); im.file_format = 'PNG'; im.save()
+    for q, ps in (groups.items() if ST in ('all', 'n') else ()): a = low('normals', ps, cell); run(a, used, imgs['n'], 'NORMAL', 16, *(q or (.014, .05))); bpy.data.objects.remove(a)
+    for k, im in imgs.items():
+        if (k == 'o' and ST != 'n') or (k == 'n' and ST in ('all', 'n')): im.filepath_raw = work(kind, f'{kind}_{k}.png'); im.file_format = 'PNG'; im.save()
     print(f'BAKED {time.time() - t0:.0f} s', flush=True)
 
 
