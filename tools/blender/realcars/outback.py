@@ -13,14 +13,16 @@ BLEND = 'outback/frozen/outback_v07.blend'
 BACK, TRACK, RADIUS, TIRE, RIM = 1.373, 1.575, .362, .225, .226
 # ── what the bake needs to know (realcars.py) ──
 CLEAR = {'glass', 'glass_dark', 'screen', 'lens', 'barclear', 'amberclear', 'amberbulb', 'drl_clear', 'glassball', 'foglens', 'redlens', 'frit', 'tarmac', 'backwall'}      # see-through or not the car's
-TWIN = {'Headlamp_Mask': ('HL_Lens', 'HL_Mask', 'HL_Border'), 'Grille_Mesh': ('Grille_Wall', 'Grille_Back_Upper', 'Slat0_Back', 'Slat1_Back'), 'Rev': ('Tail_Clear_B',), 'Turn_Rear': ('Tail_Clear_H',), 'Refl_Red': ('Reflector',),
+TWIN = {'Headlamp_Mask': ('HL_Lens', 'HL_Mask', 'HL_Border'), 'Rev': ('Tail_Chamber_H_Floor', 'Tail_Chamber_H_Wall', 'Tail_Frame_H'), 'Turn_Rear': ('Tail_Chamber_B_Floor', 'Tail_Chamber_B_Wall', 'Tail_Frame_B', 'Tail_Bulb'), 'Refl_Red': ('Reflector',),
         'Rear_Headrest_C': ('Rear_Headrest.2',), 'Tail_Lens_B': (), 'Tail_Lens_H': (), 'Badge_Front_Rim': (), 'Badge_Front_Face': (), 'Badge_Rear_Rim': (), 'Badge_Rear_Face': (), 'Plate': ('Plate',)}
-SKIP = r'.*_(FL|FR|RL|RR)$|Wheel_(FL|FR|RL|RR)$|(Heater|Frit|Tarmac|Backwall|Name_|Side_Name_|Badge_(Front|Rear)_(Blue|Ring|Stars)|Badge_Pod|Cap_Emblem|Wheel_Badge|Sensor).*'        # objects the bake does not load (the lettering is real geometry here; baked as well it showed again, mirrored, on the other half)
+SKIP = r'.*_(FL|FR|RL|RR)$|Wheel_(FL|FR|RL|RR)$|(Heater|Frit|Tarmac|Backwall|Name_|Side_Name_|Badge_(Front|Rear)_(Blue|Ring|Stars)|Badge_Pod|Cap_Emblem|Wheel_Badge|Sensor|Tow_Ring|Fuel_Ring).*'        # objects the bake does not load (the lettering is real geometry here; baked as well it showed again, mirrored, on the other half)
 # Soft and coarse parts lie further from the big car's than the skin does: how far out the bake starts and how deep it looks, in m.
 REACH = [(('Seat_Base', 'Seat_Back', 'Headrest', 'Rear_', 'Armrest', 'Console', 'Room_Mirror'), .040, .100),
-         (('Tailgate', 'Quarter', 'Bumper_Rear'), .030, .080)]      # the coarse tail lies up to a centimeter under the big car's skin: start the rays further out, or the paint shades itself
+         (('Tailgate', 'Quarter', 'Bumper_Rear', 'Clad_Rear', 'Nose'), .022, .060),      # the coarse ends lie up to a centimeter or two under the big car's skin: start the rays further out, or the paint shades itself
+         (('Rev', 'Turn_Rear'), .012, .070)]      # the clear panes: down to the reflectors behind them
 # Not baked at all: one flat shade (the big car has nothing there that a small sheet could follow).
-PLAIN = {'Headlining': .62, 'Side_Lining': .50, 'Pillar_B_Lining': .50, 'Carpet': .35, 'Floor': .5, 'Load_Cover': .35, 'Inner_Door': .08, 'Inner_Wing': .08, 'Engine_Lid': .08}
+PLAIN = {'HL_Cheek': .95, 'HL_Bar': .85, 'HL_Refl_U_Floor': .8, 'HL_Refl_L_Floor': .8, 'HL_Refl_U_Wall': .8, 'HL_Refl_L_Wall': .8, 'Fog_Refl': .85, 'Fog_Lens': .9, 'Fog_Tunnel': .5, 'Fog_Case': .5, 'Rib': .7, 'Intake_Back': .5, 'Intake_Floor': .5, 'Intake_Roof': .5, 'Intake_Side': .5, 'Intake_End': .5,
+         'Badge_Front_Face': .95, 'Badge_Rear_Face': .95, 'Lid_Handle': .8, 'Spoiler_Under': .6, 'Spoiler_Corner': .6, 'Headlining': .62, 'Side_Lining': .50, 'Pillar_B_Lining': .50, 'Carpet': .35, 'Floor': .5, 'Load_Cover': .35, 'Inner_Door': .08, 'Inner_Wing': .08, 'Engine_Lid': .08}
 # Where the driver's hips are, in the game's frame (across, up, forward from the middle of the wheels). The game reads across and
 # forward; the height is CUSHION in src/ent/vehicleSpecs.ts. The front seats go back a little behind them after the bake.
 DRIVER = (.375, .46, .10)
@@ -39,11 +41,57 @@ def source(p):
     return (n,)
 
 
+def facing(V, F, N):
+    """the faces, each wound so that it looks the way its points' normals do"""
+    V, N = np.asarray(V, float), np.asarray(N, float); return [tuple(f) if np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]]) @ N[list(f)].mean(0) > 0 else tuple(f)[::-1] for f in F]
+
+
+def touch(ao, D):
+    """after the bake: the shade of the inside-out parts, and the blots where a ray missed the skin and met something behind it"""
+    import kit
+    from scipy.ndimage import binary_dilation, distance_transform_edt, find_objects, label
+    from sheet import raster
+    near = D['levels'][0]; size = len(ao)
+
+    def cover(p, val):
+        r, c, v = raster(p, val, size)
+        for i, j in ((-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)): ao[np.clip(r + i, 0, size - 1), np.clip(c + j, 0, size - 1)] = v
+
+    def split(p):
+        V, N, U, F = p['V'], p['N'], p['UV01'], p['F']; most = max(.030, np.ptp(V, axis=0).max() / 9)
+        while np.linalg.norm(V[F] - V[np.roll(F, 1, 1)], axis=2).max() > most:
+            k = len(F); a, b, c = F.T; m = [len(V) + i * k + np.arange(k) for i in range(3)]; mid = lambda X: np.r_[X, (X[a] + X[b]) / 2, (X[b] + X[c]) / 2, (X[c] + X[a]) / 2]; V, N, U = mid(V), unit(mid(N)), mid(U); F = np.concatenate([np.c_[a, m[0], m[2]], np.c_[m[0], b, m[1]], np.c_[m[2], m[1], c], np.c_[m[0], m[1], m[2]]])
+            _, first, inv = np.unique(np.round(np.c_[V * 1e4, N * 50, U * 8192]).astype(np.int64), axis=0, return_index=True, return_inverse=True); V, N, U, F = V[first], N[first], U[first], inv.ravel()[F]
+        return dict(p, V=V, N=N, UV01=U, F=F, occ=np.ones(len(V)))
+    for p in [split(p) for p in near if not p.get('side') and p['name'].startswith(INSIDE_OUT)]:
+        lo, hi = p['V'].min(0) - .3, p['V'].max(0) + .3; kit.shade_points([p], [q for q in near if (q['V'].max(0) > lo).all() and (q['V'].min(0) < hi).all()], reach=.3); cover(p, p['occ'])
+    for p in near:
+        if p.get('side') or p['name'].startswith(INSIDE_OUT): continue
+        if p['name'].startswith(('Chrome_Window', 'HL_Proj_Lens', 'HL_Proj_Ring')): cover(p, np.full(len(p['V']), .95)); continue
+        if p['mat'] != 'paint': continue
+        r, c, z = raster(p, p['V'][:, 2], size); m = np.zeros((size, size), bool); m[r, c] = True; dark = m & (ao < .3); q, n = label(dark, np.ones((3, 3))); small = [i + 1 for i, s_ in enumerate(find_objects(q)) if max(x.stop - x.start for x in s_) < 64]; bad = binary_dilation(np.isin(q, small), np.ones((3, 3)), iterations=2) & m
+        if p['name'] == 'Tailgate':       # its upper edge lies under the glass: no dark line there, it showed in short pieces. The strip under the badge is one even shade.
+            k = z > 1.115; ao[r[k], c[k]] = 1.; bad[r[k], c[k]] = False; ao[m] = 1 - .7 * (1 - ao[m])
+        i, j = distance_transform_edt(bad | ~m, return_distances=False, return_indices=True); ao[bad] = ao[i, j][bad]
+    return ao
+
+
+def eased(p):
+    """The big car's last step (build/all.py, fine): its bumpers were eased 13 mm toward the middle and its flanks 13 mm out, to the
+    published length and width. It comes after everything the recorder sees, so the recorded surfaces lack it: without it every
+    side panel, handle and mirror lay a centimeter off the car it is baked from, and the bake shaded it as if it were buried."""
+    st = lambda t: (lambda u: u * u * (3 - 2 * u))(np.clip(t, 0, 1)); e = 1e-3; V, N = p['V'].copy(), p['N'].copy()
+    fx = lambda x: x - .0130 * st((x - .62) / .38) + .0132 * st((-3.30 - x) / .54); fy = lambda y: y + np.sign(y) * .0132 * st((np.abs(y) - .66) / .25)
+    N[:, 0] /= (fx(V[:, 0] + e) - fx(V[:, 0] - e)) / (2 * e); N[:, 1] /= (fy(V[:, 1] + e) - fy(V[:, 1] - e)) / (2 * e); V[:, 0] = fx(V[:, 0]); V[:, 1] = fy(V[:, 1]); p['V'], p['N'] = V, unit(N); return p
+
+
 def weight(chart):
     """how sharp each panel is on the picture sheet, 1 = as the painted skin"""
     c = chart
     if c.startswith(('Name_', 'Side_Name', 'Plate_No')): return .8
-    if c.startswith(('Grille', 'Slat')): return 2.2
+    if c.startswith('Grille_Dark'): return .5
+    if c.startswith(('Grille', 'Slat', 'Wing_')): return 2.2
+    if c.startswith(('Rib', 'Intake', 'Fog_Tunnel', 'Fog_Case', 'Spoiler_Under', 'Spoiler_Corner')): return .4
     if c.startswith(('HL_', 'Headlamp', 'Tail_', 'Rev', 'Turn', 'Refl', 'Badge_', 'Fog', 'Brake')): return 1.9
     if c.startswith(('Glass', 'Windscreen')): return .06
     if c.startswith(('Floor', 'Inner_', 'Engine_Lid', 'Carpet', 'Headlining', 'Side_Lining', 'Pillar_B', 'Load_Cover', 'Arch_Liner')): return .13
@@ -77,8 +125,7 @@ def run():
 
 def recipe(sp, g):
     LOW, L, s_of = g['LOW'], g['L'], g['s_of']
-    GRILLE = (.185, .19, .205)
-    CLAD, GLOSS, DARK, CHROME, RUBBER = .024, .010, .004, .85, .012
+    CLAD, GLOSS, DARK, CHROME, RUBBER, SLAT, MOUTH, FIN = .024, .010, .004, .85, .012, .030, .010, .014
 
     SILVER = (.62, .63, .64); LIGHT = (.30, .29, .27); SEAT = (.40, .385, .355)
     AMBER = (1., .36, .03); RED = (.42, .010, .008); REDHOT = (.80, .022, .016); REDDARK = (.075, .003, .003)
@@ -108,9 +155,13 @@ def recipe(sp, g):
         if (np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0]) @ N[0]).sum() < 0: F = F[:, ::-1]
         P.append(raw(name + '_Face', 'grille', q, F, N=np.repeat(N[:1], n + 1, 0), UV=np.r_[uv(k - .04), [[a, b]]], mirror=mirror, tint=.34, flat=False)); return P
 
-    def liner(q, nu, nv, tint, k=1.05, y=0.):
+    xs = np.linspace(.8, -3.6, 400); ss = np.array([float(s_of(x)) for x in xs])
+
+    def liner(q, nu, nv, tint, k=1.05, y=0., back=.010):
         c = np.array([0. if q == 'F' else -2.746, 0, RADIUS]); k = np.array([k, k, k, k, k - .01, k - .01, 1., 1.])[None, :, None]
-        return grid(sp['Arch_Liner_' + q], nu, nv, mat='trim', tint=tint, out='in:%f,.7,.36' % c[0], xf=lambda G: np.where([True, False, True], c + (G - c) * k, np.where(G > .81, G + y, G)))
+        def xf(G):
+            G = np.where([True, False, True], c + (G - c) * k, np.where(G > .81, G + y, G)); s = np.interp(G[..., 0], xs[::-1], ss[::-1]); G[..., 1] = np.minimum(G[..., 1], LOW.ev(s.ravel(), np.maximum(G[..., 2], .42).ravel())[:, 1].reshape(s.shape) - back); return G       # the fender is narrower at the top of the arch than beside the wheel: its rim stays behind the skin everywhere
+        return grid(sp['Arch_Liner_' + q], nu, nv, mat='trim', tint=tint, out='in:%f,.7,.36' % c[0], xf=xf)
 
     def floor(far=False):
         r = [(.94, .35), (.80, .60), (.55, .78), (.45, .47), (-.45, .47), (-.50, .80), (-2.25, .80), (-2.30, .62), (-3.20, .62), (-3.25, .82), (-3.58, .80), (-3.78, .45)]      # narrow beside the wheels, as wide as the skin elsewhere
@@ -120,7 +171,7 @@ def recipe(sp, g):
         return grid(np.array([[(x, 0., zf(x)), (x, y, zf(x))] for x, y in r]), len(r) if far else 10, 2, name='Floor', mat='trim', tint=.006, out=(0, 0, 3))
 
     def level(lod):
-        near = lod == 0; out = []; add = lambda p: (out.extend(p) if isinstance(p, list) else out.append(p), p)[1]
+        near = lod == 0; ribs = []; out = []; add = lambda p: (out.extend(p) if isinstance(p, list) else out.append(p), p)[1]
         tol, tolf = (.0016, .0024) if near else (.0026, .0034); edge = ROUND if near else FOLD; gapmin = .0044 if near else .0060
         fine = dict(tol=tol, h=.084, emax=.088, rings=edge); rest = dict(tol=.0026 if near else .003, h=.125 if near else .15, emax=.14 if near else .17, rings=FOLD)
 
@@ -134,59 +185,82 @@ def recipe(sp, g):
         P('Door_Front', base=dict(fine, rings=FOLD), creases=crease, mark=DOOR_L, hrings=FLAT, hgap=-.004); P('Door_Rear', base=dict(fine, rings=FOLD), creases=crease, hrings=FLAT, hgap=-.004)
         P('Hood', base=dict(fine, rings=FOLD), mark=HOOD, wide=.004)
         P('Nose', emax=.26, h=.2 if near else .2, wide=.004, blur=.035, blurall=True)
-        P('Quarter', emax=.18, h=.09 if near else .13, wide=.004, blur=.04, blurall=True, calm=True, creases=crease if near else None)
+        P('Quarter', emax=.18, h=.09 if near else .13, wide=.004, blur=.07, blurall=True, calm=True, creases=crease if near else None)
         P('Side_Upper', h=.22 if near else .3, emax=.26 if near else .34); P('Roof', h=.32, emax=.34)
-        P('Tailgate', emax=.2, h=.10 if near else .14, wide=.004, blur=.04, blurall=True, calm=True); P('Bumper_Rear', emax=.2, h=.10 if near else .14, wide=.003, blur=.055, blurall=True, calm=True)
+        # The tailgate has a sharp ledge under the badge (3 cm deep, 1 cm high) and the bumper a shelf that comes 5 cm out: without rows of points there the faces ran straight through them, up to 3 cm off, and the tail looked dented.
+        ledge = np.array([(L - .37, .966), (L - .325, .983), (L - .01, .983)]); shelf = np.array([(L - .52, .640), (L - .44, .622), (L - .01, .616)])
+        P('Tailgate', emax=.24, h=.115 if near else .19, wide=.004, blur=.09, blurall=True, creases=[(ledge, (-.0115, .0095)), (np.array([(L - .42, 1.055), (L - .01, 1.060)]), (0.,))], calm=True); P('Bumper_Rear', emax=.24, h=.120 if near else .19, wide=.003, blur=.09, blurall=True, creases=[(shelf, (0.,))], calm=True)
         # ── black plastic ──
         cl = dict(tint=CLAD, mat='trim', rings=FLAT, base=dict(rest, h=.28, tol=.005, emax=.3))
-        P('Clad_Front_0', **dict(cl, base=dict(rest, h=.26, tol=.0034, emax=.3)), gap=-.004, off=-.002, wide=.005, blur=.03, blurall=True); P('Lip_Front', **dict(cl, base=dict(rest, h=.2, tol=.0028), tint=.014), gap=-.003)
-        P('Clad_Door_F', **cl, mark=DOOR_L); P('Clad_Door_R', **cl); P('Clad_Foot', **cl); P('Sill', **dict(cl, base=dict(rest, h=.22, tol=.004)))
-        P('Clad_Rear', **dict(cl, base=dict(rest, h=.26, tol=.0034, emax=.3)), gap=-.004, off=-.002, wide=.004, blur=.04, blurall=True)
+        # The fog lamp sits in a dish. On the big car the dish runs on behind the lamp's collar; here it ends at the collar's front ring, at
+        # that ring's own twelve corners, and the collar starts at the very same points.
+        ring_ = sp['Fog_Tunnel']['G']; ring_ = ring_[0 if np.ptp(ring_[0, :, 2]) > np.ptp(ring_[-1, :, 2]) else -1, ::8]; fh = LOW.inv(ring_); fc = fh.mean(0); deep = float(((LOW.ev(fh[:, 0], fh[:, 1]) - ring_) * LOW.normal(fh[:, 0], fh[:, 1])).sum(1).mean()); dish = sp['Clad_Front_0']['bump']; n_ = 12 if near else 8; t = np.arange(n_) * 2 * np.pi / n_
+        fogs = dict(sp['Clad_Front_0'], bump=lambda u, v: np.maximum(dish(u, v), -deep), holes=[fh], gap=0.); add(panel(fogs, mat='trim', tint=CLAD, name='Clad_Front_0', hrings=FLAT, gap=-.014, hgap=0, off=-.0035, wide=.005, blur=.03, blurall=True, rings=FLAT, h=.26, tol=.0034, emax=.3, pts=fc + .118 * np.c_[np.cos(t), np.sin(t)])); front = evaluator(fogs, -.0035)[0](fh)
+        P('Lip_Front', **dict(cl, base=dict(rest, h=.2, tol=.0028), tint=.014, rings=((0, 0, 0, 1.), (0, .055, .9, .2))), gap=-.003)
+        P('Clad_Door_F', **cl, mark=DOOR_L, gap=-.006); P('Clad_Door_R', **cl, gap=-.006); P('Clad_Foot', **cl, gap=-.006); P('Sill', **dict(cl, base=dict(rest, h=.22, tol=.004)))
+        P('Clad_Rear', **dict(cl, base=dict(rest, h=.26, tol=.0034, emax=.3)), gap=-.014, hgap=0, off=-.0035, wide=.004, blur=.04, blurall=True)
         # ── windows ──
-        fr = dict(mat='gloss', tint=GLOSS, tol=.006 if near else .008, h=.3, rings=FOLD if near else FLAT, hrings=FLAT)
-        P('Pillar_F', **fr, mark=DOOR_L, emax=.1); P('Pillar_R', **fr); P('Pillar_Q', **fr)
+        fr = dict(mat='gloss', tint=GLOSS, tol=.004 if near else .008, h=.3, rings=FOLD if near else FLAT, hrings=FLAT)
+        P('Pillar_F', **fr, mark=DOOR_L); P('Pillar_R', **fr); P('Pillar_Q', **fr)
         gl = dict(mat='glass', rings=FLAT, h=.28, emax=.32, tol=.003, gap=-.02, off=-.0045)
         P('Glass_Front', **gl, mark=DOOR_L); P('Glass_Front_Vent', **gl, mark=DOOR_L); a = P('Glass_Rear', **gl); a['alpha'] = 1.3; P('Glass_Rear_Fixed', **gl); a = P('Glass_Quarter', **gl); a['alpha'] = 1.3
-        P('Windscreen', **gl); a = P('Glass_Tailgate', **gl); a['alpha'] = 1.3
-        ch = dict(mat='chrome', tint=CHROME, h=.5, emax=.5, tol=.006, rings=((.0022, .0, .25, 1.), (.0, .004, .9, .7)) if near else ((0, 0, .15, 1.),))
-        for i in range(4): P(f'Chrome_Window_{i}', **ch, mark=DOOR_L if i == 0 else 0)
+        P('Windscreen', **gl); a = P('Glass_Tailgate', **dict(gl, off=-.0085)); a['alpha'] = 1.3; tuck(next(p for p in out if p['name'] == 'Tailgate'), [a], .003, .05)       # its foot goes in behind the tailgate, which is a little hollow there
+        ch = dict(mat='chrome', tint=CHROME, h=.5, emax=.26 if near else .5, tol=.0022 if near else .005, off=.0048 if near else .0055, rings=((.0022, .0, .25, 1.), (.0, .0060, .9, .7)) if near else ((0, 0, .15, 1.),))      # well proud of the black under it: both follow the curve in straight steps, and where the strip's dipped under the black's it broke up into dashes
+        for i in range(4): P(f'Chrome_Window_{i}', **dict(ch, tol=.0013 if near and i == 3 else ch['tol']), mark=DOOR_L if i == 0 else 0)
 
         # ── lettering and badges: the model name in plain letters, a blank oval where the maker's mark would be ──
-        flipped = lambda k: k.startswith('Side_Name_R')
-        def letter(k, t_, o_=.003):
-            p = panel(sp[k], mat='chrome', tint=SILVER, tol=t_, h=.2, emax=.2, rings=FLAT, off=o_, min_edge=.0015, deg=40, gap=0, hgap=0); return add(dict(mirrored(p), side=0) if flipped(k) else p)
-        for k in [k for k in sp if k.startswith('Name_Outback_')]: letter(k, .0009 if near else .002, .0030)
-        if near:
-            for k in [k for k in sp if k.startswith('Side_Name_')]: letter(k, .0007, .0030)
+        # The big car stamps both of these on the left and mirrors them over (flipy): the word on the right doors, and the tailgate's, which stands right of the plate.
+        flipped = lambda k: k.startswith(('Side_Name_R', 'Name_Outback'))
+        def letter(k, t_):
+            p = panel(sp[k], mat='chrome', tint=SILVER, tol=t_, h=.2, emax=.2, rings=FLAT, off=sp[k]['off'] + .0004, min_edge=.0015, deg=40, gap=0, hgap=0); return add(dict(mirrored(p), side=0) if flipped(k) else p)
+        gate = next(p for p in out if p['name'] == 'Tailgate'); T = gate['V'][gate['F']]
+
+        def lay(V, d):          # points moved back to d behind the tailgate as it is: its few corners cut across its curves, and what sits on it sank in
+            y, z = np.abs(V[:, 1]), V[:, 2]; a, b, c = T[:, 0], T[:, 1], T[:, 2]; q = (b[:, 1] - a[:, 1]) * (c[:, 2] - a[:, 2]) - (b[:, 2] - a[:, 2]) * (c[:, 1] - a[:, 1])
+            with np.errstate(all='ignore'): u = ((y[:, None] - a[:, 1]) * (c[:, 2] - a[:, 2]) - (z[:, None] - a[:, 2]) * (c[:, 1] - a[:, 1])) / q; v = ((b[:, 1] - a[:, 1]) * (z[:, None] - a[:, 2]) - (b[:, 2] - a[:, 2]) * (y[:, None] - a[:, 1])) / q
+            x = np.where((u > -.001) & (v > -.001) & (u + v < 1.001), a[:, 0] + u * (b[:, 0] - a[:, 0]) + v * (c[:, 0] - a[:, 0]), 9.).min(1); V[:, 0] = np.where(x < 0, x - d, V[:, 0])
+        for k in [k for k in sp if k.startswith('Name_Outback_')]: lay(letter(k, .0009 if near else .002)['V'], .0022)
+        for k in [k for k in sp if k.startswith('Side_Name_')]: letter(k, .0007 if near else .0025)
         add(oval('Badge_Rear', TailS(), (0., 1.0635), .075, .036, .006, near))
         add(oval('Badge_Front', sp['Grille_Frame']['S'], (0., .79), .080, .040, .008, near))
         pt = sp['Plate']; add(panel(dict(pt, holes=[], off=.004), mat='trim', tint=(.72, .73, .74), tol=.002, h=.4, emax=.5, rings=FLAT, name='Plate'))
         for k in [k for k in sp if k.startswith('Plate_No_')]: add(panel(sp[k], mat='trim', tint=(.02, .03, .10), tol=.0012 if near else .003, h=.2, emax=.2, rings=FLAT, off=.0065, min_edge=.002, deg=40, gap=0, hgap=0))
         # ── face: grille, intake, fog lamp ──
-        prow = []
         fr_ = sp['Grille_Frame']; inn = np.asarray(fr_['holes'][0])
         add(panel(fr_, mat='chrome', tint=CHROME, tol=.002 if near else .004, h=.16, emax=.2, rings=FOLD, gap=0, hgap=0, name='Grille_Frame'))
-        add(panel(dict(fr_, poly=np.array(biggest(Polygon(inn).buffer(.014)).exterior.coords)[:-1], holes=[]), mat='grille', tint=GRILLE, tol=.003, h=.16, emax=.2, rings=FLAT, off=-.030, gap=0, name='Grille_Mesh'))
-        for i in (0, 1): G(f'Slat{i}_Bar', 8 if near else 5, 4, 'chrome', CHROME, out='in:3,.3,.7')
-        G('Intake_Back', 2, 8, 'trim', DARK, out='dir:1,0,0')
-        for i in (0, 1): G(f'Intake_Slat{i}', 8 if near else 5, 3, 'trim', .02, out='dir:1,0,0')
+        add(panel(dict(fr_, poly=np.array(biggest(Polygon(fr_['poly']).buffer(.006)).exterior.coords)[:-1], holes=[]), mat='trim', tint=DARK, tol=.004, h=.16, emax=.2, rings=FLAT, off=-.030, gap=0, name='Grille_Dark'))
+        # two dark slats, and the chrome wing with its slot on either side of the badge
+        for i in (0, 1): G(f'Slat{i}_Bar', 8 if near else 5, 4 if near else 3, 'trim', SLAT, out='in:3,.3,.7')
+        w_ = dict(tol=.0014 if near else .003, h=.2, emax=.2, gap=0, deg=24)
+        add(panel(sp['Wing_Chrome'], mat='chrome', tint=CHROME, rings=((0, 0, 0, 1.), (0, .016, .8, .5)), hrings=((0, 0, 0, 1.), (0, .006, .8, .5)), hgap=0, **w_)); add(panel(sp['Wing_Slot'], mat='trim', tint=DARK, rings=FLAT, off=-.0045, **w_))
         if near:
-            G('Fog_Tunnel', 2, 10, 'trim', CLAD, out='in:2,.7,.42'); G('Fog_Case', 2, 10, 'trim', DARK, out='in:2,.7,.42'); G('Fog_Refl', 3, 10, 'chrome', .55, out='in:2,.7,.42'); G('Fog_Lens', 3, 10, 'glass', None, out='in:2,.7,.42', name='Fog_Lens')
-        else:
-            G('Fog_Tunnel', 2, 8, 'trim', CLAD, out='in:2,.7,.42'); G('Fog_Case', 2, 8, 'trim', DARK, out='in:2,.7,.42'); G('Fog_Lens', 2, 8, 'chrome', .5, out='in:2,.7,.42', name='Fog_Lens')
+            for k in ('Grille_Rib_01', 'Grille_Rib_11', 'Grille_Rib_21', 'Grille_Rib_00', 'Grille_Rib_10', 'Grille_Rib_20'): V = sp[k]['G']; a_ = V[0, 0] if V[0, 0][0] > V[0, -1][0] else V[0, -1]; e_ = V[-1, 0] if V[-1, 0][0] > V[-1, -1][0] else V[-1, -1]; ribs.append((a_, e_))
+        # the mouth: floor, roof and ends close it back to the dark at its rear, or the road shows between the bars and over the lip
+        G('Intake_Back', 2, 8, 'trim', DARK, out='dir:1,0,0'); G('Intake_Floor', 5, 2, 'trim', MOUTH, out='up'); G('Intake_Roof', 5, 2, 'trim', MOUTH, out='dir:0,0,-1'); G('Intake_Side', 4, 2, 'trim', MOUTH, out='in:1.5,-1,.44')
+        q = np.array([(.800, .330, .345), (.775, .580, .345), (.775, .580, .465), (.800, .330, .465)]); add(raw('Intake_End', 'trim', q, facing(q, [(0, 1, 2), (0, 2, 3)], np.tile([1., 0, 0], (4, 1))), N=np.tile([1., 0, 0], (4, 1)), tint=.004, flat=False))      # behind the sharp lower corners of the mouth
+        for i in (0, 1): G(f'Intake_Slat{i}', 8 if near else 5, 3, 'trim', .02, out='dir:1,0,0')
+        for i in range(6 if near else 0): ribs.append((sp[f'Intake_Up{i}']['G'][0, 0], sp[f'Intake_Up{i}']['G'][-1, 0]))
+        if ribs:
+            V = np.concatenate([[a_ - [.004, .0022, 0], a_ + [-.004, .0022, 0], e_ + [-.004, .0022, 0], e_ - [.004, .0022, 0]] for a_, e_ in ribs]); add(raw('Rib', 'trim', V, facing(V, [(4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 3) for i in range(len(ribs))], np.tile([1., 0, 0], (len(V), 1))), N=np.tile([1., 0, 0], (len(V), 1)), tint=.012, flat=False))
+        # fog lamp: every ring on the same twelve corners as the hole in the bumper
+        fk = dict(iv=np.arange(0, 96, 8), out='in:2,2.4,.42'); case = sp['Fog_Case']['G']; case = case[-1 if np.ptp(case[-1, :, 2]) > np.ptp(case[0, :, 2]) else 0, ::8]; add(grid(np.stack([np.r_[front, front[:1]], np.r_[case, case[:1]]]), 2, 13, name='Fog_Tunnel', mat='trim', tint=MOUTH, out='in:%f,%f,%f' % tuple(front.mean(0) * 2 - case.mean(0)))); G('Fog_Case', 2, 0, 'trim', MOUTH, **fk)
+        if near: G('Fog_Refl', 3, 0, 'chrome', .85, **dict(fk, iv=np.arange(0, 360, 30))); G('Fog_Lens', 3, 0, 'glass', None, **fk)
+        else: G('Fog_Lens', 2, 0, 'chrome', .7, **dict(fk, xf=lambda G: G.mean((0, 1)) + (G - G.mean((0, 1))) * 1.08))
         # ── headlamp ──
         lens = sp['HL_Lens']; mask = sp['HL_Mask']; pr = LOW.inv(sp['HL_Proj_Lens']['G'].reshape(-1, 3).mean(0)[None])[0]
-        add(panel(lens, holes=[np.asarray(h) for h in mask['holes']] if near else [], mat='gloss', tint=.012, tol=.0032 if near else tol, h=.26, emax=.3, rings=((0, 0, 0., 1.), (0, .016, .9, .3)), hrings=((0, 0, 0., 1.), (0, .026, .9, .4)), off=-.0045, gap=.006, hgap=0, chart='Headlamp', name='Headlamp_Mask'))
+        add(panel(lens, holes=[np.asarray(h) for h in mask['holes']] if near else [], mat='gloss', tint=.012, tol=.0032 if near else tol, h=.26, emax=.3, rings=((0, 0, 0., 1.), (0, .016, .9, .3)), hrings=((0, 0, 0., 1.), (0, .026, .9, .4)), off=-.0045, gap=-.002, hgap=0, chart='Headlamp', name='Headlamp_Mask'))
         lf = dict(tol=.0014 if near else .0018, h=.2, emax=.12, rings=FLAT); lo = -.0012
         for k in ('HL_DRL_Bar', 'HL_DRL2_Bar'):
             bar = Polygon(ribbon(k, 1, -2)).buffer(0)
             if bar.area > 1e-6: add(panel(on(np.array(biggest(bar).exterior.coords)[:-1]), mat='lamp_drl', tint=(.93, .96, 1.), off=lo, name=k, **lf))
         add(panel(on(sp['HL_Amber']['poly']), mat='lamp_ind', tint=AMBER, off=lo, name='HL_Amber', **lf))
+        ck = sp['HL_Cheek']; add(panel(on(LOW.inv(ck['S'].ev(ck['poly'][:, 0], ck['poly'][:, 1]))), mat='trim', tint=(.80, .81, .82), off=lo, name='HL_Cheek', **lf))      # the white upright beside the lamp
         if near:
-            for k in ('HL_Refl_U_Wall', 'HL_Refl_L_Wall'): G(k, 2, 16, 'chrome', .6, out='in:3,1.2,.8')
+            for k in ('HL_Refl_U_Wall', 'HL_Refl_L_Wall'): G(k, 2, 16, 'chrome', .85, out='in:3,1.2,.8')
             G('HL_Shell_Wall', 2, 24, 'gloss', .010, out='in:3,1.2,.8')
             for k in ('HL_Shell_Floor',): add(panel(sp[k], mat='gloss', tint=.008, tol=.004, h=.2, emax=.2, rings=FLAT, gap=0))
-            for k in ('HL_Refl_U_Floor', 'HL_Refl_L_Floor'): add(panel(sp[k], mat='chrome', tint=.6, tol=.002, h=.2, emax=.1, rings=FLAT, gap=0))
+            for k in ('HL_Refl_U_Floor', 'HL_Refl_L_Floor'): add(panel(sp[k], mat='chrome', tint=.9, tol=.002, h=.2, emax=.1, rings=FLAT, gap=0))
+            G('HL_Bar', 4, 4, 'trim', (.50, .51, .52), out='in:3,1.2,1.2')
             G('HL_Proj_Shroud', 2, 12, 'gloss', .016, out='in:3,1.2,.8'); G('HL_Proj_Ring1', 2, 12, 'chrome', .55, out='in:3,1.2,.8'); G('HL_Proj_Lens', 3, 8, 'lamp_head', (.80, .84, .88), sv=None, out=(.2, .55, .78))
         else:
             t = np.linspace(0, 2 * np.pi, 10, endpoint=False); add(panel(on(np.c_[pr[0] + .034 * np.cos(t), pr[1] + .031 * np.sin(t)]), mat='lamp_head', tint=(.62, .66, .7), off=lo, name='HL_Proj', tol=.002, h=.2, emax=.1, rings=FLAT, deg=80))
@@ -195,10 +269,14 @@ def recipe(sp, g):
         P('Tail_Lens_B', **tk); P('Tail_Lens_H', **tk); lt = dict(tol=.0018, h=.2, emax=.11, rings=FLAT)
         for k, m_, t_ in (('Tail_Stop', 'lamp_brake', REDHOT), ('Tail_Blade', 'lamp_tail', RED), ('Tail_C_Floor', 'lamp_tail', RED), ('Tail_C2_Floor', 'lamp_tail', RED)):
             add(panel(on(sp[k]['poly']), mat=m_, tint=t_, off=.0085, name=k, **lt))
-        add(panel(on(sp['Tail_Clear_B']['poly']), mat='lamp_rev', tint=(.50, .51, .52), off=.0030, name='Rev', **lt)); add(panel(on(sp['Tail_Clear_H']['poly']), mat='lamp_ind', tint=(.95, .55, .25), off=.0030, name='Turn_Rear', **lt))
-        add(panel(on(sp['Reflector']['poly']), mat='trim', tint=RED, off=-.0025, name='Refl_Red', tol=.0016 if near else .003, h=.2, emax=.14, rings=FLAT, gap=.002))
+        add(panel(on(sp['Tail_Clear_H']['poly']), mat='lamp_rev', tint=(.62, .63, .64), off=.0030, name='Rev', **lt)); add(panel(on(sp['Tail_Clear_B']['poly']), mat='lamp_ind', tint=(.62, .60, .57), off=.0030, name='Turn_Rear', **lt))        # both clear, as on the real one: the amber is in the bulb
+        add(panel(on(sp['Reflector']['poly'], bump=sp['Clad_Rear']['bump']), mat='trim', tint=RED, off=.0010, name='Refl_Red', tol=.0016 if near else .003, h=.2, emax=.14, rings=((0, 0, 0, 1.), (0, .016, .8, .6)), gap=-.002, hgap=0))      # over the edge of its hole, with a rim that runs back through it
         for k in ('Tail_Back_B_Floor', 'Tail_Back_H_Floor'): add(panel(sp[k], mat='trim', tint=DARK, off=-.03, tol=.006, h=.25, emax=.3, rings=FLAT, gap=0))
-        G('Brake_Lamp_High', 3, 7, 'lamp_brake', REDHOT, out=(-2.0, 0, 1.45))
+        G('Brake_Lamp_High', 3, 5, 'lamp_brake', REDHOT, out=(-3.36, .05, 1.52), name='Brake_Lamp_High')
+        # ── spoiler: painted top out of the back edge of the roof, its joint, the black lip, the hollow under it and the fins at its ends ──
+        su_ = dict(iu=(0, 14, 28, 42, 55, 66, 74, 80, 85, 89) if near else (0, 24, 48, 66, 78, 89))       # paint and lip on the same columns, or the black stood out over the paint between them
+        G('Spoiler_Top', 0, 4 if near else 3, 'paint', out='up', **su_); G('Spoiler_Seam', 7 if near else 5, 3 if near else 2, 'paint', out=(-3.0, .3, 1.3)); G('Spoiler_Edge2', 0, 2, 'trim', FIN, out='dir:-1,0,0', **su_)
+        G('Spoiler_Under', 8 if near else 5, 4 if near else 3, 'trim', FIN, out='dir:-1,0,-.4'); G('Spoiler_Blade', 7 if near else 5, 3, 'trim', FIN, out=(-3.1, .3, 1.35)); G('Spoiler_Corner', 7 if near else 5, 4 if near else 3, 'trim', FIN, out='dir:-1,0,-.3')
         # ── handles, mirrors, wipers, rails ──
         for q, m_, xq in (('F', DOOR_L, -1.44), ('R', 0, -2.44)):
             G('Handle_Cup_' + q, 3, 10 if near else 7, 'paint', mark=m_, occ=.8, out='in:%f,3,1.2' % xq); G('Handle_Bar_' + q, 6 if near else 4, 5 if near else 4, 'paint', mark=m_, out=(xq, .6, .9))
@@ -213,9 +291,9 @@ def recipe(sp, g):
             if near: G(f'Wiper{q}_Spine', 5, 4, 'trim', .016)
         G('RWiper_Arm', 6 if near else 3, 4 if near else 3, 'trim', .016); G('RWiper_Rubber', 3, 3, 'trim', RUBBER)
         # ── the dark structure behind every gap, wheel arches, floor ──
-        for k, o_ in (('Inner_Door', (-1.41, 0, .65)), ('Inner_Wing', (-.13, 0, .84))): G(k, 8 if near else 5, 3, 'trim', .002, out=o_)
-        G('Engine_Lid', 5, 5, 'trim', .004, out='up')
-        for q in 'FR': add(liner(q, 11, 4, .006))
+        for k, o_ in (('Inner_Door', (-1.41, 0, .65)), ('Inner_Wing', (-.13, 0, .84))): G(k, 5, 3, 'trim', .002, out=o_)
+        G('Engine_Lid', 4, 4, 'trim', .004, out='up')
+        for q in 'FR': add(liner(q, 11 if near else 10, 4, .006, 1.05, .045))
         add(floor()); G('Load_Cover', 4, 3, 'interior', .02, out='up')
         # ── cabin ──
         se = lambda a, b: (a, b) if near else (a, max(b - 1, 6))
@@ -236,7 +314,10 @@ def recipe(sp, g):
             add(panel(sp['Stack_Frame'], mat='chrome', tint=.5, tol=.003, h=.4, emax=.4, rings=FLAT)); G('Room_Mirror', 5, 6, 'interior', .012)
             for k in ('Spoke_Side', 'Spoke_Side.2', 'Spoke_Low'): G(k, 3, 4, 'interior', .03, name=k)
         else: G('Room_Mirror', 3, 4, 'interior', .012)
-        return out
+        if near:       # the black strip over the plate that one lifts the tailgate by; it carries its own shade and sits on a spare spot of the sheet
+            y = np.array([0, .060, .112, .150, .230, .315]); G_ = np.stack([LOW.ev(L - y, np.full(6, .969)) + LOW.normal(L - y, np.full(6, .969)) * a + [0, 0, b] for a, b in ((-.006, .013), (.0250, .003))]); G_[:, 0, 1] = 0
+            V = G_.reshape(-1, 3); lay(V, np.repeat([-.002, .023], 6)); q = next(p for p in out if p['name'] == 'Spoiler_Corner'); add(raw('Lid_Handle', 'trim', V, facing(V, [f for i in range(5) for f in ((i, i + 1, i + 7), (i, i + 7, i + 6))], np.tile([-.6, 0, .8], (12, 1))), N=np.r_[np.tile([-.3, 0, .95], (6, 1)), np.tile([-.95, 0, .3], (6, 1))], UV=np.tile(q['UV'].mean(0), (12, 1)), chart='Spoiler_Corner', tint=.010, flat=False))
+        return [eased(p) for p in out]
     # ── the wheel: X forward, Y outward, Z up, hub at the origin ──
     def wheel(lod):
         out = []; add = out.append; SC = 1.012; k = np.array([SC, 1., SC]); seg = (40, 24, 12)[lod]; ALLOY = (.44, .445, .455)
