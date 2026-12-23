@@ -53,7 +53,7 @@ SHIFT = Raised({k: (-.07, 0, 0) for k in ('Seat_Base', 'Seat_Back', 'Headrest', 
 # Parts (names begin with) that stay free of snow: the lamps, and the grille with the dark behind it. Without it a snowed-in car has no face.
 SNOWFREE = ('Headlamp', 'HL_', 'TB_', 'TH_', 'CHMSL', 'Reflector', 'Fog_', 'Grille', 'Intake_', 'Nose_Slot')
 # Parts without the big car's bumps: two pixels wide in the picture, they would only glitter.
-SMOOTH = ('Intake_Slat', 'Intake_Post')
+SMOOTH = ('Intake_Slat', 'Intake_Post', 'Grille_Back')
 
 
 def source(p):
@@ -600,6 +600,8 @@ def recipe(sp, g):
             for k in ('Spoke_Side', 'Spoke_Side.2', 'Spoke_Low'): G(k, 2, 4, 'interior', .03, name=k)
             G('Room_Mirror', 4, 6, 'interior', .012); G('Console', 4, 5, 'interior', .016); G('Belt_Front', 3, 3, 'interior', .03, name='Seat_Belt'); G('Rear_Headrest.2', 3, 5, 'seat', SEAT, out=(-2.49, 0, 1.26), name='Headrest_C')
         else: G('Room_Mirror', 4, 4, 'interior', .012)
+        for p in out:       # the sheet behind the grille leans back and the two bars of the intake are round: both would lie white with snow inside a dark opening
+            if p['name'].startswith(('Grille_Back', 'Intake_Slat')): p['N'] = np.tile(unit(np.array([1., 0, .1])), (len(p['V']), 1))
         dark(out, near); return [warped(p) for p in out]
 
     def dark(out, near):
