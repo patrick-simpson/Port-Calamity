@@ -69,3 +69,24 @@ def views(parts, path, w=1000, mid=-1.3, **k):
     im = Image.new('RGB', (w * 2, S[0].size[1] * 2))
     for i, s in enumerate(S): im.paste(s, ((i % 2) * w, (i // 2) * s.size[1]))
     im.save(path, quality=92)
+
+
+def leaks(parts, eyes, at=(-1.3, 0, .8), fov=34, size=(1500, 1000), path=None, most=6):
+    """Looks for openings: from every eye it counts the pixels where the road or the sky shows through the car, because only the
+    back of a face is there (the game leaves backs out) or nothing at all. Glass counts as solid. Prints the worst views and the
+    parts round the openings; path: a picture of the worst one, openings in magenta. Returns the sum over all views."""
+    import cv2
+    parts = [dict(p, mat='trim') if p['mat'] == 'glass' else p for p in parts]; W, H = size; found = []; own = np.concatenate([np.full(len(p['F']), i) for i, p in enumerate(parts)]); V, F, n0 = [], [], 0
+    for p in parts: V.append(p['V']); F.append(p['F'] + n0); n0 += len(p['V'])
+    V, F = np.concatenate(V), np.concatenate(F).astype(np.int64); none = np.zeros((len(V), 3)); solid = np.ones(len(F)); buf = np.zeros((H, W, 3)); at = np.asarray(at, float)
+    for e in eyes:
+        eye = np.asarray(e, float); f = at - eye; f /= np.linalg.norm(f); r = np.cross(f, [0, 0, 1.]); r /= np.linalg.norm(r); u = np.cross(r, f); k = H / 2 / np.tan(np.radians(fov) / 2); d = V - eye; z = d @ f; zz = np.maximum(z, 1e-6)
+        P = np.stack([W / 2 + k * (d @ r) / zz, H / 2 - k * (d @ u) / zz], 1); a, b, c = (P[F[:, i]] for i in range(3)); front = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]) < 0; hits = []
+        for q in (np.ones(len(F), bool), front): hit = np.zeros((H, W), np.int32); ib = np.full((H, W), -1, np.int64); _draw(P, z, none, none, solid, F[q], W, H, hit, np.zeros((H, W)), buf, buf, ib); hits.append((hit > 0, ib))
+        (all_, ia), (seen, _i) = hits; n, lab, st, _c = cv2.connectedComponentsWithStats((~all_).astype(np.uint8), connectivity=4)
+        hole = np.isin(lab, [q for q in range(1, n) if st[q, 4] < .01 * W * H and st[q, 0] > 0 and st[q, 1] > 0 and st[q, 0] + st[q, 2] < W and st[q, 1] + st[q, 3] < H]) | all_ & ~seen
+        b = np.bincount(own[ia[(cv2.dilate(hole.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & (ia >= 0)]], minlength=len(parts)); found.append((int(hole.sum()), tuple(round(float(x), 2) for x in eye), {parts[i]['name']: int(b[i]) for i in np.argsort(-b)[:5] if b[i]}, hole, seen))
+    found.sort(key=lambda q: -q[0])
+    for q in found[:most]: print(f'  open: {q[0]} pixels, seen from {q[1]}', q[2])
+    if path: from PIL import Image; q = found[0]; im = np.where(q[4][..., None], 190, 90).astype(np.uint8).repeat(3, 2); im[q[3]] = (255, 0, 255); Image.fromarray(im).save(path)
+    return sum(q[0] for q in found)

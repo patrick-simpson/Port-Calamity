@@ -87,6 +87,15 @@ def raster(p, val, size=SIZE):
     return np.concatenate(R), np.concatenate(C), np.concatenate(X)
 
 
+def smooth(n, parts, size=SIZE):
+    """takes the bumps of these parts out of the picture n, one pixel past their edges as well"""
+    for p in parts:
+        r, c, _v = raster(p, p['UV'][:, 0], size)
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1): n[np.clip(r + i, 0, size - 1), np.clip(c + j, 0, size - 1)] = (128, 128, 255)
+    return n
+
+
 def past_middle(m, ps, size=SIZE, reach=8):
     """the filled chart m carried on `reach` pixels past the car's middle line, where it meets its own mirror image: no edge there"""
     import cv2

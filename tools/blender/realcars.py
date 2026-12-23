@@ -184,7 +184,7 @@ def write(kind):
     size = g.write(os.path.join(MODELS, kind + '.glb')); print(kind + '.glb', size)
     if os.path.exists(work(kind, kind + '_n.png')):
         n = Image.open(work(kind, kind + '_n.png')).convert('RGB'); o = Image.open(work(kind, kind + '_o.png')).convert('L')
-        n, o = sheet.clean(np.array(n), np.array(o, float) / 255, D['levels']); o = m.touch(o, D) if hasattr(m, 'touch') else o; n, o = Image.fromarray(n), Image.fromarray(np.uint8(np.clip(o, 0, 1) * 255 + .5))
+        n, o = sheet.clean(np.array(n), np.array(o, float) / 255, D['levels']); o = m.touch(o, D) if hasattr(m, 'touch') else o; n = sheet.smooth(n, [p for L in D['levels'] for p in L if p['name'].startswith(tuple(getattr(m, 'SMOOTH', ()))) and not p.get('side')]); n, o = Image.fromarray(n), Image.fromarray(np.uint8(np.clip(o, 0, 1) * 255 + .5))
         n.save(os.path.join(MODELS, kind + '_n.webp'), quality=90, method=6); o.convert('RGB').save(os.path.join(MODELS, kind + '_o.webp'), quality=80, method=6)
         print('pictures', os.path.getsize(os.path.join(MODELS, kind + '_n.webp')), os.path.getsize(os.path.join(MODELS, kind + '_o.webp')))
 
