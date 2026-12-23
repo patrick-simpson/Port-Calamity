@@ -67,7 +67,7 @@ async function car(t, color, h = H, x = X, z = Z) {
   return t.game((g, [k, x, z, h, c]) => {
     const vs = g.game.vehicles;
     for (const v of [...vs.list]) if (Math.hypot(v.x - x, v.z - z) < 130) vs.remove(v);
-    const v = vs.spawn(k, x, z, h, c); v.dirt = 0.05; window.__car = v; g.step(20);
+    const v = vs.spawn(k, x, z, h, c); v.color = c; v.dirt = 0.05; window.__car = v; g.step(20);
     return [v.x, v.y, v.z, v.h];
   }, [kind, x, z, h, color]);
 }
