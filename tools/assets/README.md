@@ -14,8 +14,9 @@
 | (generated) | `ktx.json` | picture name -> `.ktx2` name. The build also bakes it into the code as `__KTX__`. |
 
 The cars' normal/occlusion atlases are made offline: `node tools/assets/carsheet.mjs` (cars.py runs it after every export) gathers
-every kind's `<kind>_n.webp` / `<kind>_o.webp` into `cars_sheet_n.webp` and `cars_sheet_o.webp` (4 x 4 cells of 1024, the layout of
-`vehicleAssets.ts`). Those two are NOT on the `raw` list, so the build turns them into KTX2 (both ETC1S: normals at qlevel 255 / clevel 5, 0.8 MB; occlusion at qlevel 128, 1.7 MB; `etc1sLevels` in config.json. UASTC+RDO+zstd for the normals was 3.2 MB at best, so the cars' relief rides ETC1S, with no visible banding in a close-up. Phones never fetch them) and the
+every kind's `<kind>_n.webp` / `<kind>_o.webp` into `cars_sheet_n.webp` and `cars_sheet_o.webp` (4 x 4 squares of 1024; which
+kind sits where is in `src/ent/carsheet.json`, read by the tool and by the game. The bus and the fire engine share one square,
+half each, their pictures squeezed to half width). Those two are NOT on the `raw` list, so the build turns them into KTX2 (both ETC1S: normals at qlevel 255 / clevel 5, 0.8 MB; occlusion at qlevel 128, 1.7 MB; `etc1sLevels` in config.json. UASTC+RDO+zstd for the normals was 3.2 MB at best, so the cars' relief rides ETC1S, with no visible banding in a close-up. Phones never fetch them) and the
 game keeps them compressed on the card (`readySheets()` in vehicleAssets.ts). Where no `.ktx2` exists (dev server, `?ktx=0`) the old
 per-kind pictures are gathered at run time. The per-kind files stay on the `raw` list (they are the fallback and the source).
 

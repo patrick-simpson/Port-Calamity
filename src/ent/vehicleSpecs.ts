@@ -186,12 +186,13 @@ export const SPECS: Record<VehicleKind, VehicleSpec> = {
     mass: 14000, topSpeed: 29, accel: 3.2, brake: 8, grip: 5.2, steer: 0.62, drive: 'rwd',
     colors: [0xc8231b], common: 0,
   },
-  // The three real ones of Dec 22, in their published sizes. `common` stays 0 for good: any other number would change what
+  // The three real ones of Dec 22, in their published sizes; wheelbase, track, wheel radius and width are measured in their
+  // detailed models and are the BACK, TRACK, RADIUS and TIRE of tools/blender/realcars/<kind>.py: keep the two the same. `common` stays 0 for good: any other number would change what
   // every parked car's dice mean, and old and new pages would then park different cars (see realCar below).
   // 2018 F-150 SuperCrew, 5.5 ft bed: 5.89 x 2.03 x 1.96 m, 3.683 m wheelbase, 275/65R18, about 2200 kg, limited to 107 mph.
   f150: {
     kind: 'f150', name: '2018 Ford F-150',
-    length: 5.89, width: 2.03, height: 1.96, wheelbase: 3.683, track: 1.717, wheelR: 0.395, wheelW: 0.275,
+    length: 5.89, width: 2.03, height: 1.96, wheelbase: 3.684, track: 1.717, wheelR: 0.407, wheelW: 0.275,
     mass: 2200, topSpeed: 47.8, accel: 6.8, brake: 12, grip: 6.4, steer: 0.58, drive: 'rwd',
     // Blue first, then white, black, magnetic, silver, red, stone and dark blue. (Eight at most: DISGUISE has eight numbers for it.)
     colors: [0x1f4e96, 0xf0f1ee, 0x0d0e10, 0x4a4d50, 0xb3b7ba, 0xa81c22, 0x8d8a80, 0x1a2740], common: 0,
@@ -199,15 +200,15 @@ export const SPECS: Record<VehicleKind, VehicleSpec> = {
   // 2018 Outback 2.5i: 4.823 x 1.839 x 1.679 m, 2.746 m wheelbase, 225/65R17, about 1650 kg, 0-60 mph in about 9.5 s.
   outback: {
     kind: 'outback', name: '2018 Subaru Outback',
-    length: 4.823, width: 1.839, height: 1.679, wheelbase: 2.746, track: 1.575, wheelR: 0.353, wheelW: 0.225,
+    length: 4.823, width: 1.839, height: 1.679, wheelbase: 2.746, track: 1.575, wheelR: 0.362, wheelW: 0.225,
     mass: 1650, topSpeed: 54, accel: 5.8, brake: 13, grip: 7.6, steer: 0.6, drive: 'fwd',
     colors: [0xf0f0ea, 0x2f4a3c, 0x1f3f6e, 0xb2b5b6, 0x7c1d24, 0x34373a], common: 0,
   },
   // 2019 RAV4 XLE: 4.595 x 1.855 x 1.701 m, 2.69 m wheelbase, 225/65R17, about 1550 kg, 0-60 mph in about 8 s. (The track is
-  // our estimate; no source for it was at hand.)
+  // the detailed model's: 1.59 m in front, 1.61 behind.)
   rav4: {
     kind: 'rav4', name: '2019 Toyota RAV4',
-    length: 4.595, width: 1.855, height: 1.701, wheelbase: 2.69, track: 1.6, wheelR: 0.353, wheelW: 0.225,
+    length: 4.595, width: 1.855, height: 1.701, wheelbase: 2.69, track: 1.6, wheelR: 0.362, wheelW: 0.225,
     mass: 1550, topSpeed: 53, accel: 6.4, brake: 13, grip: 7.3, steer: 0.61, drive: 'fwd',
     colors: [0x4b4e51, 0xf1f2f0, 0x0e0f11, 0xb4b8bb, 0x8c1a20, 0x27527f], common: 0,
   },
@@ -307,9 +308,9 @@ export const PASSENGER_SEATS: Record<VehicleKind, readonly (readonly [number, nu
   // The officer's seat across the cab and the two forward-facing crew seats behind.
   engine: [[0.85, 0, 0], [-0.55, -1.1, 0], [0.55, -1.1, 0]],
   // Two in front (the driver is one), three behind.
-  f150: [FRONT(), ...REAR2(1.0, 0, 0.48), [0, -1.0, 0]],
-  outback: [FRONT(), ...REAR2(0.9, 0, 0.48), [0, -0.9, 0]],
-  rav4: [FRONT(), ...REAR2(0.88, 0, 0.48), [0, -0.88, 0]],
+  f150: [FRONT(), ...REAR2(0.9, 0, 0.48), [0, -0.9, 0]],
+  outback: [FRONT(), ...REAR2(0.87, 0, 0.48), [0, -0.87, 0]],
+  rav4: [FRONT(), ...REAR2(0.86, 0, 0.48), [0, -0.86, 0]],
 };
 
 /**
@@ -324,7 +325,8 @@ export const CUSHION: Record<VehicleKind, number> = {
   // Saddle height; the scooter rider stands on the deck (its top, 0.19 m).
   bike: 0.9, scooter: 0.19,
   engine: 1.4,
-  f150: 0.88, outback: 0.58, rav4: 0.64,
+  // A cap's top is about 1.0 m above these, and the linings of the three are at 1.88, 1.53 and 1.58.
+  f150: 0.87, outback: 0.52, rav4: 0.57,
 };
 /** Seats this far behind the driver's door (the model's seat), meters: the tow truck's door line is ahead of its cab's seats. */
 export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75 };
@@ -335,6 +337,11 @@ export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75 };
  * cars: a page always understands one that arrives from another player, can be driven off in it, and passes it on.
  */
 export const REAL_CARS: boolean = false;
+/**
+ * Phones (the low preset) draw those three as the older kind each goes by (baseKind), stretched to its size, for good, and
+ * never fetch their file. Off: only until the file is there. For a phone that proves slower with three more kinds in the street.
+ */
+export const LOW_BASE_CARS: boolean = false;
 
 /** Which of an ordinary kind's cars are the real one instead, once REAL_CARS is on: about one car in twenty for each of the three. */
 const SWAPS: Partial<Record<VehicleKind, { to: VehicleKind; share: number }>> = {

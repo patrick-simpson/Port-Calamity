@@ -82,10 +82,10 @@ const CAB: Partial<Record<VehicleKind, { cw: number; belt: number; e: number; ro
   bolt: { cw: 1.24, belt: 1.01, e: 0.075, roof: 1.5, hc: 1.085, nose: 2.14 },
   cmax: { cw: 1.18, belt: 0.95, e: 0.12, roof: 1.52, hc: 0.995, nose: 2.224 },
   engine: { cw: 3.75, belt: 1.66, e: 0.82, roof: 2.95, hc: 1.62, nose: 4.15 },
-  // (Worked out from the published sizes; to be read off the models when they are built.)
-  f150: { cw: 1.15, belt: 1.32, e: 0.38, roof: 1.91, hc: 1.34, nose: 2.8 },
-  outback: { cw: 0.95, belt: 1.0, e: 0.11, roof: 1.58, hc: 1.02, nose: 2.32 },
-  rav4: { cw: 1.0, belt: 1.06, e: 0.18, roof: 1.62, hc: 1.09, nose: 2.27 },
+  // (Read off the detailed models the game's are made from.)
+  f150: { cw: 1.47, belt: 1.3, e: 0.46, roof: 1.9, hc: 1.36, nose: 2.75 },
+  outback: { cw: 1.12, belt: 1.0, e: 0.1, roof: 1.54, hc: 1.08, nose: 2.31 },
+  rav4: { cw: 1.2, belt: 1.07, e: 0.14, roof: 1.585, hc: 1.13, nose: 2.21 },
 };
 
 /** The driver's eye in the car's own frame (x left, y up, z forward): [x, y, z]. */

@@ -1043,3 +1043,57 @@ export function wheelGeometry(): THREE.BufferGeometry {
   wheel = finish(g, 62, false);
   return wheel;
 }
+
+let farWheel: THREE.BufferGeometry | null = null;
+
+/**
+ * The wheel of every car at the far level, whatever its kind, so all of them are one draw (vehicle.ts, WheelSet): radius 1,
+ * width 1, outer face +X, in the detail shader's terms (`aPbr`: roughness, metalness, no lamp). 129 triangles, against the
+ * 132 of the wheel each kind had there before. Phones draw nothing else, also from 5 m, so it has five spokes with dark
+ * between them, and its inner side is closed by a plain dark disc: without one a wheel seen from behind is a hoop.
+ */
+export function farWheelGeometry(): THREE.BufferGeometry {
+  if (farWheel) return farWheel;
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], pbr: number[] = [], idx: number[] = [];
+  const N = 15, TIRE = [0.014, 0.85, 0], METAL = [0.85, 0.24, 0.85], LIP = [0.74, 0.24, 0.85], DARK = [0.012, 0.9, 0];
+  // Shade, roughness, metalness of a vertex; its place as (x, radius, angle); its normal as (x, outward).
+  const put = (x: number, r: number, a: number, nx: number, nr: number, m: number[]): number => {
+    const l = Math.hypot(nx, nr), c = Math.cos(a), s = Math.sin(a);
+    pos.push(x, r * c, r * s); nor.push(nx / l, nr / l * c, nr / l * s); col.push(m[0], m[0], m[0]); pbr.push(m[1], m[2], 0);
+    return pos.length / 3 - 1;
+  };
+  // A ring between two circles (x, radius, normal's x and outward part), the first one further in along the axle or further out from it.
+  const ring = (p: [number, number, number, number], q: [number, number, number, number], m: number[]): void => {
+    const a = pos.length / 3;
+    for (let i = 0; i < N; i++) { const t = i / N * Math.PI * 2; put(p[0], p[1], t, p[2], p[3], m); put(q[0], q[1], t, q[2], q[3], m); }
+    for (let i = 0; i < N; i++) { const j = (i + 1) % N, u = a + i * 2, v = a + j * 2; idx.push(u, v, u + 1, v, v + 1, u + 1); }
+  };
+  // A flat disc of n corners facing +X (or -X).
+  const disc = (x: number, r: number, n: number, out: 1 | -1, m: number[]): void => {
+    const a = pos.length / 3;
+    for (let i = 0; i < n; i++) put(x, r, i / n * Math.PI * 2, out, 0, m);
+    for (let i = 1; i + 1 < n; i++) if (out > 0) idx.push(a, a + i, a + i + 1); else idx.push(a, a + i + 1, a + i);
+  };
+  ring([-0.42, 1, 0, 1], [0.42, 1, 0.12, 1], TIRE);
+  ring([0.42, 1, 0.8, 0.6], [0.5, 0.7, 1, -0.05], TIRE);
+  // Shallow, so that its near side shows too when the wheel is seen at a slant and the spokes do not end in the dark.
+  ring([0.5, 0.7, 1, -0.3], [0.39, 0.6, 0.6, -1], LIP);
+  disc(-0.42, 1, N, -1, DARK);
+  // Well behind the spokes (at a distance two sheets close together flicker), and wider than the opening it is seen through.
+  disc(0.22, 0.9, N, 1, DARK);
+  for (let i = 0; i < 5; i++) {
+    const t = (i / 5 + 1 / 60) * Math.PI * 2, a = pos.length / 3;
+    put(0.38, 0.1, t - 1.45, 1, 0, METAL); put(0.37, 0.63, t - 0.27, 1, 0, METAL); put(0.37, 0.63, t + 0.27, 1, 0, METAL); put(0.38, 0.1, t + 1.45, 1, 0, METAL);
+    idx.push(a, a + 1, a + 2, a, a + 2, a + 3);
+  }
+  disc(0.4, 0.17, 5, 1, METAL);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aPbr', new THREE.Float32BufferAttribute(pbr, 3));
+  g.setIndex(new THREE.Uint16BufferAttribute(idx, 1));
+  g.computeBoundingSphere();
+  farWheel = g;
+  return g;
+}

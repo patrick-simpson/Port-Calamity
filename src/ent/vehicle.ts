@@ -27,8 +27,8 @@ import { carSsr, ssrWanted } from '../core/post';
 import { kid } from '../core/kid';
 import type { Vehicle, VehicleControls, VehiclesApi } from '../core/api';
 import { RNG, clamp, clamp01, damp, smooth } from '../core/util';
-import { SPECS, isCycleKind, type VehicleKind, type VehicleSpec } from './vehicleSpecs';
-import { vehicleModel, wheelGeometry, type VehicleModel } from './vehicleModels';
+import { LOW_BASE_CARS, REAL_CARS, SPECS, baseKind, isCycleKind, isRealKind, type VehicleKind, type VehicleSpec } from './vehicleSpecs';
+import { farWheelGeometry, vehicleModel, wheelGeometry, type VehicleModel } from './vehicleModels';
 import { loadVehicleAssets, SHEET_TEXELS, type CarMaps, type SendCell, type VehicleAsset } from './vehicleAssets';
 import { BRIDGE, groundAt, setGroundHint, terrainAt, WATER_Y } from '../world/plan';
 import { waterLevelAt } from '../world/mainland';
@@ -133,6 +133,8 @@ interface SetParts {
   wheel: Part;
   /** The geometry whose lamp lenses take a per-instance glow, if any. */
   lampGeo: THREE.BufferGeometry | null;
+  rim: number;
+  sections: boolean;
 }
 
 // Instance buffers are only sent to the GPU when what is written into them differs from what is already there.
@@ -159,32 +161,60 @@ const D_MAT = 1, D_COL = 2, D_DIRT = 4, D_LAMP = 8, D_LAMP2 = 16, D_WHEEL = 32, 
 const DMG_TEST = typeof location !== 'undefined' && new URLSearchParams(location.search).get('dmgtest') === '1';
 /** One car's damage numbers for the shader (carDamage.ts shaderValues): aDmg then aDmh. */
 const _dmgV = new Float32Array(8);
+const _fit = new Float32Array(16);
+/** A car's matrix with its body stretched along its own three axes (KindBatch.fit). */
+function fitted(m: Float32Array, f: THREE.Vector3): Float32Array {
+  for (let i = 0; i < 3; i++) { _fit[i] = m[i] * f.x; _fit[4 + i] = m[4 + i] * f.y; _fit[8 + i] = m[8 + i] * f.z; _fit[12 + i] = m[12 + i]; }
+  _fit[15] = 1;
+  return _fit;
+}
 /** Rim tints for a player's Garage (game/looks.ts RIM_COLORS index): multiplied into the wheel, so the dark tyre stays dark. */
 const RIM_TINT = [0xffffff, 0x1c1c20, 0xffc860, 0xc08050, 0xff5040, 0x5a8cff];
 
-/** One kind at one level of detail: the body meshes, which share a matrix buffer, and its wheels. */
+/**
+ * Wheels of one shape: one draw for all the cars that wear it. A kind's near and street levels have a wheel of their own;
+ * the far level's is one for every kind, and so is that of the kinds without a file.
+ */
+interface WheelSet {
+  geo: THREE.BufferGeometry; mat: THREE.Material;
+  mesh: THREE.InstancedMesh;
+  /** Per wheel: its matrix, and its rim tint (RIM_TINT). */
+  mats: Float32Array; cols: Float32Array;
+  /** Room, wheels in it this frame, and how many of them from the front are close enough to cast a shadow into view. */
+  cap: number; n: number; near: number;
+  dirty: number;
+  flips: THREE.BufferAttribute[];
+  /** The draw sets whose cars stand on these. When the last one goes, so does this. */
+  users: number;
+}
+
+/** How bright a kind's rims are on the far level's one wheel, against the others': the Bolt's are darker. */
+const FAR_RIM: Partial<Record<VehicleKind, number>> = { bolt: 0.5 };
+
+/** One kind at one level of detail: the body meshes, which share a matrix buffer, and the wheels its cars stand on. */
 interface DrawSet {
   parts: SetParts;
   /** Paint first. */
   body: THREE.InstancedMesh[];
-  wheels: THREE.InstancedMesh;
+  w: WheelSet;
+  /** How bright its rims are on them (FAR_RIM). */
+  rim: number;
+  /** Its file lights brake lamps as their own section. */
+  sections: boolean;
   mats: Float32Array;
   cols: Float32Array;
   /** Per instance: dust, 0 to 1 (the paint shader's aDirt). */
   dirt: Float32Array;
   dirtAttr: THREE.InstancedBufferAttribute | null;
-  wmats: Float32Array;
-  /** Per wheel: rim tint (RIM_TINT). */
-  wcols: Float32Array;
   /** Per instance: head, tail, brake, reverse; then left indicator, right indicator, daytime strip. */
   lamps: Float32Array | null;
   lamps2: Float32Array | null;
   lampAttr: THREE.InstancedBufferAttribute | null;
   lampAttr2: THREE.InstancedBufferAttribute | null;
-  cap: number; wcap: number;
-  n: number; nw: number;
-  /** How many of the n instances (and nw wheels), counted from the front, are close enough to cast a shadow into view. */
-  near: number; nwNear: number;
+  cap: number;
+  n: number;
+  /** How many of the n instances, counted from the front, are close enough to cast a shadow into view. */
+  near: number;
   /** Which buffers this frame's writes changed (D_MAT and the rest). */
   dirty: number;
   /** The buffers registered with core/flip.ts, to take back out when the set is rebuilt. */
@@ -200,12 +230,12 @@ interface KindBatch {
   proc: VehicleModel;
   /** What the rest of the game reads. Replaced when the kind's file arrives. */
   model: VehicleModel;
-  /** One set, or nearest first for a Blender model above the low preset. */
+  /** Its own sets: one, or nearest first for a Blender model above the low preset, or none while it borrows (borrow()). */
   sets: DrawSet[];
-  /** Which set draws a car at each of the three distances (showroom, street, far). */
-  pick: [number, number, number];
-  /** The file lights brake lamps as their own section. */
-  sections: boolean;
+  /** Which set draws a car at each of the three distances (showroom, street, far): its own, or its base kind's. */
+  draw: [DrawSet, DrawSet, DrawSet];
+  /** With a set of its base kind, what stretches that body to this kind's size (x across, y up, z along); null for its own. */
+  fit: [THREE.Vector3 | null, THREE.Vector3 | null, THREE.Vector3 | null];
   cap: number;
 }
 
@@ -1126,6 +1156,14 @@ export class Vehicles implements VehiclesApi {
   private rng = new RNG(7719);
   private batches = new Map<VehicleKind, KindBatch>();
   private batchList: KindBatch[] = [];
+  /** Every set of wheels, the one all far levels share among them. */
+  private wheelSets: WheelSet[] = [];
+  /** Asks for the files of the real cars that came late (vehicleAssets.ts), and those seen so far whose file has not been asked for. */
+  private late: ((kinds: readonly VehicleKind[]) => Promise<void>) | null = null;
+  private lateWant: VehicleKind[] = [];
+  private lateOn = false;
+  /** A phone draws the late ones as their base kind for good (vehicleSpecs.ts LOW_BASE_CARS; `?lowbase=1` to measure it). */
+  private lowBase = false;
   private paintMat: THREE.MeshStandardMaterial;
   private trimMat: THREE.MeshStandardMaterial;
   private glassMat: THREE.MeshStandardMaterial;
@@ -1287,7 +1325,10 @@ export class Vehicles implements VehiclesApi {
     // the three cars parked where the game opens (core/assets.ts).
     if (new URLSearchParams(location.search).get('glb') !== '0') {
       const far = low ? 'only' : new URLSearchParams(location.search).get('carfar') === '0' ? 'none' : 'first';
-      assets.hold(loadVehicleAssets((a) => this.adopt(a), { textures: !low && !game.quality.lean && sheetFits && new URLSearchParams(location.search).get('cartex') !== '0', send, far }).opening, 'cars');
+      const cars = loadVehicleAssets((a) => this.adopt(a), { textures: !low && !game.quality.lean && sheetFits && new URLSearchParams(location.search).get('cartex') !== '0', send, far });
+      assets.hold(cars.opening, 'cars');
+      this.lowBase = low && (LOW_BASE_CARS || new URLSearchParams(location.search).get('lowbase') === '1');
+      if (!this.lowBase) this.late = cars.late;
     }
     this.glow = new Sprites(1024, GLOW_VS, glowTexture(), 6);
     this.pool = new Sprites(160, POOL_VS, poolTexture(), 5);
@@ -1500,6 +1541,8 @@ export class Vehicles implements VehiclesApi {
       for (let i = 0; i < this.envMats.length; i++) this.envMats[i].envMapIntensity = this.envBase[i] * (1 - ENV_NIGHT * night);
       SSR_NIGHT.value = 1 / (1 - ENV_NIGHT * night);
     }
+    // The late cars' files wait until the game is being played: nobody's first download is longer for them.
+    if (this.late !== null && game.state === 'play' && (this.lateWant.length > 0 || (REAL_CARS && !this.lateOn))) { this.lateOn = true; void this.late(this.lateWant.splice(0)); }
     if (dt <= 0) { this.sync(night); return; }
     this.time += dt;
     this.loose.update(dt, groundAt, this.rnd);
@@ -2437,7 +2480,8 @@ export class Vehicles implements VehiclesApi {
       for (let i = 0; i < gp.count; i++) sky[i] = hi > lo ? (gp.getY(i) - lo) / (hi - lo) : 0.5;
       proc.glass.setAttribute('aSky', new THREE.BufferAttribute(sky, 1));
     }
-    b = { kind, proc, model: proc, sets: [], pick: [0, 0, 0], sections: false, cap: Math.max(8, Math.ceil(SPECS[kind].common * 8)) };
+    b = { kind, proc, model: proc, sets: [], draw: null!, fit: [null, null, null], cap: Math.max(8, Math.ceil(SPECS[kind].common * 8)) };
+    if (isRealKind(kind)) this.lateWant.push(kind);
     this.dress(b);
     this.batches.set(kind, b);
     this.batchList.push(b);
@@ -2583,7 +2627,8 @@ export class Vehicles implements VehiclesApi {
     }
     const prev = r.getRenderTarget(), auto = r.shadowMap.autoUpdate, hidden = this.envHidden;
     hidden.length = 0;
-    for (const b of this.batchList) for (const st of b.sets) { for (const m of st.body) this.envHide(m); this.envHide(st.wheels); }
+    for (const b of this.batchList) for (const st of b.sets) for (const m of st.body) this.envHide(m);
+    for (const w of this.wheelSets) this.envHide(w.mesh);
     this.envHide(this.glow.mesh); this.envHide(this.pool.mesh); this.envHide(this.shadow.mesh);
     this.envHide(this.marks.mesh); this.envHide(this.smoke.mesh);
     // The sun's shadow map from the frame before is as good as new for this.
@@ -2656,7 +2701,8 @@ export class Vehicles implements VehiclesApi {
     rc.updateMatrixWorld();
     const hidden = this.envHidden;
     hidden.length = 0;
-    for (const b of this.batchList) for (const st of b.sets) { for (const m of st.body) this.envHide(m); this.envHide(st.wheels); }
+    for (const b of this.batchList) for (const st of b.sets) for (const m of st.body) this.envHide(m);
+    for (const w of this.wheelSets) this.envHide(w.mesh);
     this.envHide(this.glow.mesh); this.envHide(this.pool.mesh); this.envHide(this.shadow.mesh);
     this.envHide(this.marks.mesh); this.envHide(this.smoke.mesh);
     const prev = r.getRenderTarget(), auto = r.shadowMap.autoUpdate, clear = r.autoClear, calls = r.info.render.calls;
@@ -2681,20 +2727,22 @@ export class Vehicles implements VehiclesApi {
    * A kind's file has arrived: from the next frame its cars are drawn from it. The first arrival for a kind (its far
    * level from cars_far.glb) goes straight in. Its own file taking the far level's place in the middle of play is a
    * visible change of shape if one of those cars is close and on screen, so that swap waits until none is, six
-   * seconds at most. (A test that has frozen the clock is never made to wait.)
+   * seconds at most. (A test that has frozen the clock is never made to wait.) The same goes for a real car's own file
+   * when its cars have been drawn as their base kind till then.
    */
   private adopt(a: VehicleAsset, waited = 0): void {
-    if (waited < 15 && this.assets.has(a.kind) && this.game.state === 'play' && !this.game.frozen && this.watched(a.kind)) {
+    if (waited < 15 && (this.assets.has(a.kind) || (isRealKind(a.kind) && this.batches.has(a.kind))) && this.game.state === 'play' && !this.game.frozen && this.watched(a.kind)) {
       setTimeout(() => this.adopt(a, waited + 1), 400);
       return;
     }
     const was = this.assets.get(a.kind);
+    // (A far level that waited until after its kind's own file was in.)
+    if (was && was.lods.length > a.lods.length) return;
     this.assets.set(a.kind, a);
     const b = this.batches.get(a.kind);
-    if (b) {
-      this.dress(b);
-      for (const c of this.cars) if (c.batch === b) { c.stale = true; c.lod = 1; }
-    }
+    if (b) this.redress(b);
+    // Whoever borrows this kind's body, or was waiting to.
+    for (const x of this.batches.values()) if (x !== b && isRealKind(x.kind) && baseKind(x.kind) === a.kind) this.redress(x);
     // The far file's levels this kind's own file has replaced: nothing draws them now (dress() rebuilt the sets), so
     // their buffers go, unless some other kind's levels share one.
     if (was && was !== a) {
@@ -2702,6 +2750,11 @@ export class Vehicles implements VehiclesApi {
       for (const x of this.assets.values()) for (const l of x.lods) for (const g of [l.paint, l.detail, l.glass, l.wheel]) if (g) keep.add(g);
       for (const l of was.lods) for (const g of [l.paint, l.detail, l.glass, l.wheel]) if (g && !keep.has(g)) { g.dispose(); keep.add(g); }
     }
+  }
+
+  private redress(b: KindBatch): void {
+    this.dress(b);
+    for (const c of this.cars) if (c.batch === b) { c.stale = true; c.lod = 1; }
   }
 
   /** Whether a car of this kind is on screen within 40 m of the camera. */
@@ -2717,13 +2770,39 @@ export class Vehicles implements VehiclesApi {
     return false;
   }
 
-  /** (Re)build a kind's draw sets: from its file if that is here, else from the procedural model. */
+  /**
+   * The base kind's batch, for a real car (vehicleSpecs.ts isRealKind) that is drawn as that kind: all of it while it has
+   * no file of its own or the phone switch says so, and its two near levels while only its far level is in. Its cars go
+   * into the base kind's own sets, so they cost no draw of their own. null: it draws itself.
+   */
+  private lender(b: KindBatch, own: VehicleAsset | undefined): KindBatch | null {
+    if (!isRealKind(b.kind)) return null;
+    const base = this.assets.get(baseKind(b.kind));
+    if (!base || (own && (own.lods.length > 1 || base.lods.length === 1 || this.game.quality.name === 'low'))) return null;
+    return this.batch(base.kind);
+  }
+
+  /** Hang a real car on its base kind's sets (all three levels, or the two near ones if it has a far set of its own). */
+  private borrow(b: KindBatch, from: KindBatch): void {
+    const s = SPECS[b.kind], t = SPECS[from.kind], own = b.sets.length ? b.sets[0] : null, m = from.model;
+    // By the axles, not the overall length, so the wheels stand in the arches.
+    const fit = new THREE.Vector3(s.width / t.width, s.height / t.height, s.wheelbase / t.wheelbase), at = (v: THREE.Vector3): THREE.Vector3 => v.clone().multiply(fit);
+    b.draw = [from.draw[0], from.draw[1], own ?? from.draw[2]];
+    b.fit = [fit, fit, own ? null : fit];
+    b.model = { paint: m.paint, trim: m.trim, glass: m.glass, wheels: b.proc.wheels, head: m.head.map(at), tail: m.tail.map(at), beacon: m.beacon && at(m.beacon), seat: at(m.seat) };
+  }
+
+  /** (Re)build a kind's draw sets: from its file if that is here, else from the procedural model, or on loan from another kind. */
   private dress(b: KindBatch): void {
+    // Its wheels go last: the new sets may well stand on the same ones.
+    const held = b.sets.map((s) => s.w);
     for (const s of b.sets) { b.cap = Math.max(b.cap, s.cap); this.dropSet(s); }
-    const a = this.assets.get(b.kind), p = b.proc;
+    b.sets = [];
+    const low = this.game.quality.name === 'low', p = b.proc;
+    const a = this.lowBase && isRealKind(b.kind) ? undefined : this.assets.get(b.kind), from = this.lender(b, a);
     const list: SetParts[] = [];
     if (a) {
-      const low = this.game.quality.name === 'low', l0 = a.lods[0];
+      const l0 = a.lods[0];
       // The file says where its lamps are; the wheel centers, seat and beacon it does not carry come from the spec.
       b.model = {
         paint: l0.paint, trim: l0.detail ?? p.trim, glass: l0.glass ?? p.glass, wheels: p.wheels,
@@ -2732,8 +2811,6 @@ export class Vehicles implements VehiclesApi {
       };
       // Phones draw the far level only.
       const lods = low ? [a.lods[a.lods.length - 1]] : a.lods, n = lods.length;
-      b.pick = n === 3 ? [0, 1, 2] : n === 2 ? [0, 0, 1] : [0, 0, 0];
-      b.sections = a.sections;
       const maps = low ? null : a.maps;
       if (maps && !this.texMats) {
         this.texMats = [this.coat(maps, true), this.mirror(detailMaterial(maps), 1.25), this.coat(maps, false), this.mirror(detailMaterial(maps, false), 1.25)];
@@ -2756,63 +2833,116 @@ export class Vehicles implements VehiclesApi {
         if (l.glass) others.push([l.glass, n > 1 && i < n - 1 ? this.paneMat : this.glassTintMat, true]);
         list.push({
           paint: [l.paint, bodyMat, true], others,
-          wheel: l.wheel ? [l.wheel, wheelMat, true] : [this.wheelGeo, this.wheelMat, true], lampGeo: l.detail,
+          wheel: l.wheel ? [l.wheel, wheelMat, true] : [farWheelGeometry(), this.detailMat, true], lampGeo: l.detail,
+          rim: l.wheel ? 1 : FAR_RIM[b.kind] ?? 1, sections: a.sections,
         });
       });
-    } else {
-      b.model = p; b.pick = [0, 0, 0]; b.sections = false;
+    } else if (!from) {
+      b.model = p;
       list.push({
         paint: [p.paint, this.paintMat, true],
         others: [[p.trim, this.trimMat, true], [p.glass, p.glass.hasAttribute('color') ? this.glassTintMat : this.glassMat, true]],
-        wheel: [this.wheelGeo, this.wheelMat, true], lampGeo: null,
+        wheel: [this.wheelGeo, this.wheelMat, true], lampGeo: null, rim: 1, sections: false,
       });
     }
     b.sets = list.map((parts) => {
       const s: DrawSet = {
-        parts, body: [], wheels: null!, mats: null!, cols: null!, dirt: null!, dirtAttr: null, wmats: null!, wcols: null!, lamps: null, lamps2: null, lampAttr: null, lampAttr2: null,
-        cap: b.cap, wcap: b.cap * p.wheels.length, n: 0, nw: 0, near: 0, nwNear: 0, dirty: 0, flips: [],
+        parts, body: [], w: this.wheelSet(parts.wheel, b.cap * p.wheels.length), rim: parts.rim, sections: parts.sections,
+        mats: null!, cols: null!, dirt: null!, dirtAttr: null, lamps: null, lamps2: null, lampAttr: null, lampAttr2: null,
+        cap: b.cap, n: 0, near: 0, dirty: 0, flips: [],
         dmg: null, dmh: null, dmgAttr: null, dmhAttr: null,
       };
       this.fillSet(s);
       return s;
     });
+    for (const w of held) this.freeWheels(w);
+    const t = b.sets, last = t.length - 1;
+    if (from) this.borrow(b, from);
+    else { b.draw = [t[0], t[last === 2 ? 1 : 0], t[last]]; b.fit = [null, null, null]; }
+  }
+
+  /** The wheels of one shape, made when the first draw set asks for them, with room for `room`. The far level's are for every kind's cars. */
+  private wheelSet(part: Part, room: number): WheelSet {
+    let w = this.wheelSets.find((x) => x.geo === part[0] && x.mat === part[1]);
+    if (!w) {
+      w = { geo: part[0], mat: part[1], mesh: null!, mats: null!, cols: null!, cap: Math.max(room, part[0] === farWheelGeometry() ? 256 : 0), n: 0, near: 0, dirty: 0, flips: [], users: 0 };
+      this.fillWheels(w);
+      this.wheelSets.push(w);
+    }
+    w.users++;
+    return w;
+  }
+
+  private fillWheels(w: WheelSet): void {
+    const shadows = this.game.quality.shadows;
+    w.mats = new Float32Array(w.cap * 16); w.cols = new Float32Array(w.cap * 3).fill(1);
+    const m = w.mesh = new THREE.InstancedMesh(w.geo, w.mat, 0);
+    const mats = m.instanceMatrix = new THREE.InstancedBufferAttribute(w.mats, 16).setUsage(THREE.DynamicDrawUsage), cols = m.instanceColor = new THREE.InstancedBufferAttribute(w.cols, 3).setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false;
+    m.castShadow = shadows; m.receiveShadow = shadows;
+    m.count = 0;
+    // Every kind's cars near enough to throw a shadow into view are written before any that are not (sync()), so theirs lead here too.
+    m.onBeforeShadow = () => { m.count = w.near; };
+    m.onAfterShadow = () => { m.count = w.n; };
+    this.game.scene.add(m);
+    flip.add(mats, (x) => { m.instanceMatrix = x as THREE.InstancedBufferAttribute; });
+    flip.add(cols, (x) => { m.instanceColor = x as THREE.InstancedBufferAttribute; });
+    w.flips = [mats, cols];
+    stage(m);
+  }
+
+  private emptyWheels(w: WheelSet): void {
+    for (const a of w.flips) flip.remove(a);
+    w.flips = [];
+    this.game.scene.remove(w.mesh); w.mesh.dispose();
+  }
+
+  private freeWheels(w: WheelSet): void {
+    if (--w.users > 0) return;
+    this.emptyWheels(w);
+    this.wheelSets.splice(this.wheelSets.indexOf(w), 1);
+  }
+
+  /** Room for `need` wheels, keeping what this frame has already written. */
+  private growWheels(w: WheelSet, need: number): void {
+    const { mats, cols } = w;
+    this.emptyWheels(w);
+    while (w.cap < need) w.cap *= 2;
+    this.fillWheels(w);
+    w.mats.set(mats); w.cols.set(cols);
+    w.dirty |= D_WHEEL | D_RIM;
   }
 
   private fillSet(s: DrawSet): void {
     const scene = this.game.scene, shadows = this.game.quality.shadows, q = s.parts;
     const dyn = (a: Float32Array, n: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
-    s.mats = new Float32Array(s.cap * 16); s.cols = new Float32Array(s.cap * 3); s.wmats = new Float32Array(s.wcap * 16); s.wcols = new Float32Array(s.wcap * 3).fill(1);
+    s.mats = new Float32Array(s.cap * 16); s.cols = new Float32Array(s.cap * 3);
     const bodyMats = dyn(s.mats, 16);
-    const make = (part: Part, wheel: boolean): THREE.InstancedMesh => {
+    const make = (part: Part): THREE.InstancedMesh => {
       const m = new THREE.InstancedMesh(part[0], part[1], 0);
-      m.instanceMatrix = wheel ? dyn(s.wmats, 16) : bodyMats;
+      m.instanceMatrix = bodyMats;
       // Instances are spread over the whole island; culling is done by hand in sync().
       m.frustumCulled = false;
       m.castShadow = shadows && part[2]; m.receiveShadow = shadows;
       m.count = 0;
-      m.onBeforeShadow = () => { m.count = wheel ? s.nwNear : s.near; };
-      m.onAfterShadow = () => { m.count = wheel ? s.nw : s.n; };
+      m.onBeforeShadow = () => { m.count = s.near; };
+      m.onAfterShadow = () => { m.count = s.n; };
       scene.add(m);
       return m;
     };
-    s.body = [make(q.paint, false), ...q.others.map((o) => make(o, false))];
+    s.body = [make(q.paint), ...q.others.map((o) => make(o))];
     const paint = s.body[0], cols = dyn(s.cols, 3);
     paint.instanceColor = cols;
     s.dirt = new Float32Array(s.cap); s.dirtAttr = dyn(s.dirt, 1);
     // The same per-car number goes to the glass and fittings: a burnt-out car's are drawn burnt (burnable()).
     const dirtGeos = [q.paint[0], ...q.others.map((o) => o[0])];
     for (const g of dirtGeos) g.setAttribute('aDirt', s.dirtAttr);
-    s.wheels = make(q.wheel, true);
-    const wcols = dyn(s.wcols, 3);
-    s.wheels.instanceColor = wcols;
     // Every one of these is rewritten while cars move: each gets a second copy on the GPU (core/flip.ts).
-    const body = s.body, wheels = s.wheels, wm = wheels.instanceMatrix;
+    const body = s.body;
     flip.add(bodyMats, (x) => { for (const m of body) m.instanceMatrix = x as THREE.InstancedBufferAttribute; });
     flip.add(cols, (x) => { paint.instanceColor = x as THREE.InstancedBufferAttribute; });
     flip.add(s.dirtAttr, (x) => { for (const g of dirtGeos) g.setAttribute('aDirt', x); });
-    flip.add(wm, (x) => { wheels.instanceMatrix = x as THREE.InstancedBufferAttribute; });
-    flip.add(wcols, (x) => { wheels.instanceColor = x as THREE.InstancedBufferAttribute; });
-    s.flips = [bodyMats, cols, s.dirtAttr, wm, wcols];
+    s.flips = [bodyMats, cols, s.dirtAttr];
     if (q.lampGeo) {
       s.lamps = new Float32Array(s.cap * 4); s.lamps2 = new Float32Array(s.cap * 3);
       s.lampAttr = dyn(s.lamps, 4); s.lampAttr2 = dyn(s.lamps2, 3);
@@ -2833,24 +2963,25 @@ export class Vehicles implements VehiclesApi {
     }
     // The first draw of each of these (a program with this vertex layout, instanced) is 100-300 ms where it happens: let
     // a stand-in make it now, out of sight, instead of the frame a car of this kind first comes close (Pardon's lot, Dec 5).
-    for (const m of [...s.body, s.wheels]) stage(m);
+    for (const m of s.body) stage(m);
   }
 
+  /** (Not its wheels: see freeWheels.) */
   private dropSet(s: DrawSet): void {
     for (const a of s.flips) flip.remove(a);
     s.flips = [];
-    for (const m of [...s.body, s.wheels]) { this.game.scene.remove(m); m.dispose(); }
+    for (const m of s.body) { this.game.scene.remove(m); m.dispose(); }
   }
 
   /** Growing replaces the meshes and their buffers, so carry over what this frame has already written. */
   private growSet(s: DrawSet): void {
-    const { mats, cols, wmats, wcols, lamps, lamps2, dirt, dmg, dmh } = s;
+    const { mats, cols, lamps, lamps2, dirt, dmg, dmh } = s;
     this.dropSet(s);
-    s.cap *= 2; s.wcap *= 2;
+    s.cap *= 2;
     this.fillSet(s);
     if (dmg && s.dmg) s.dmg.set(dmg);
     if (dmh && s.dmh) s.dmh.set(dmh);
-    s.mats.set(mats); s.cols.set(cols); s.wmats.set(wmats); s.wcols.set(wcols); s.dirt.set(dirt);
+    s.mats.set(mats); s.cols.set(cols); s.dirt.set(dirt);
     if (lamps && s.lamps) s.lamps.set(lamps);
     if (lamps2 && s.lamps2) s.lamps2.set(lamps2);
   }
@@ -2906,7 +3037,8 @@ export class Vehicles implements VehiclesApi {
     const glow = this.glow, pool = this.pool, shadow = this.shadow;
     // (Low has no bloom and no limit on brightness: it keeps the levels and the glow sizes it had.)
     const brakeLit = 3.6 - (this.game.post ? 1.8 * night : 0);
-    for (const b of this.batchList) for (const s of b.sets) { s.n = 0; s.nw = 0; s.dirty = 0; }
+    for (const b of this.batchList) for (const s of b.sets) { s.n = 0; s.dirty = 0; }
+    for (const w of this.wheelSets) { w.n = 0; w.dirty = 0; }
     glow.n = 0; pool.n = 0; shadow.n = 0;
 
     // Two passes so the cars near enough to throw a shadow into view come first in every buffer: the shadow pass
@@ -2946,11 +3078,11 @@ export class Vehicles implements VehiclesApi {
       const b = c.batch;
       if (c.nearest === stamp && !c.cab && d3 < (c.lod === 0 ? NEAR_OUT2 : NEAR_IN2)) c.lod = 0;
       else c.lod = c.cab ? 2 : d3 > (c.lod === 2 ? LOD_IN2 : LOD_OUT2) ? 2 : 1;
-      let s = b.sets[b.pick[c.lod]];
+      const s = b.draw[c.lod], f = b.fit[c.lod];
       if (s.n >= s.cap) this.growSet(s);
       const i = s.n++;
       let dirty = s.dirty;
-      if (put(s.mats, i * 16, c.mat, 16)) dirty |= D_MAT;
+      if (put(s.mats, i * 16, f === null ? c.mat : fitted(c.mat, f), 16)) dirty |= D_MAT;
       if (c.color !== c.shown) { _col.setHex(c.color); c.cr = _col.r; c.cg = _col.g; c.cb = _col.b; c.shown = c.color; }
       if (put3(s.cols, i * 3, c.cr, c.cg, c.cb)) dirty |= D_COL;
       // (The paint finish rides on the dust number, two per step: the paint shader takes it apart again.)
@@ -2965,7 +3097,7 @@ export class Vehicles implements VehiclesApi {
       if (s.lamps && s.lamps2) {
         // One lens does both jobs on most cars: the brake section glows dimly with the tail lamps and flares when braking.
         // Against the sun a brake lamp has to shout; after dark the same level floods the whole tail red.
-        if (put4(s.lamps, i * 4, c.lights ? 2.8 : 0, b.sections ? (c.lights ? 1.1 : 0) : c.braking ? brakeLit : c.lights ? 0.9 : 0,
+        if (put4(s.lamps, i * 4, c.lights ? 2.8 : 0, s.sections ? (c.lights ? 1.1 : 0) : c.braking ? brakeLit : c.lights ? 0.9 : 0,
           c.braking ? brakeLit : c.lights ? 0.8 : 0, c.reversing ? 2.6 : 0)) dirty |= D_LAMP;
         // Indicators: on while a driver holds a real turn at town speed, and for a moment after, like a stalk that cancels late.
         if (c.driver !== null && Math.abs(c.ctl.steer) > 0.45 && c.vx * c.vx + c.vz * c.vz < 170) { c.turn = c.ctl.steer > 0 ? -1 : 1; c.turnEnd = this.time + 1.3; }
@@ -2974,15 +3106,16 @@ export class Vehicles implements VehiclesApi {
           c.driver !== null && !c.sunk ? (c.lights ? 1.2 : 1.8) : 0)) dirty |= D_LAMP2;
       }
 
-      // Past a few hundred meters a wheel is a pixel in the shade of its arch. (wcap is cap times the wheels per car, so these always fit.)
+      // Past a few hundred meters a wheel is a pixel in the shade of its arch.
       if (d3 < WHEEL_R2) {
-        if (put(s.wmats, s.nw * 16, c.wmat, c.wmat.length)) dirty |= D_WHEEL;
+        const w = s.w, nw = c.wmat.length / 16;
+        if (w.n + nw > w.cap) this.growWheels(w, w.n + nw);
+        if (put(w.mats, w.n * 16, c.wmat, c.wmat.length)) w.dirty |= D_WHEEL;
         if (c.rims !== c.rimShown) { _col.setHex(RIM_TINT[c.rims] ?? 0xffffff); c.rr = _col.r; c.rg = _col.g; c.rb = _col.b; c.rimShown = c.rims; }
-        const nw = c.wmat.length / 16;
         // A burnt-out car stands on scorched rims, its tyres gone.
-        const rk = c.wreck ? 0.22 : 1;
-        for (let w = 0; w < nw; w++) if (put3(s.wcols, (s.nw + w) * 3, c.rr * rk, c.rg * rk, c.rb * rk)) dirty |= D_RIM;
-        s.nw += nw;
+        const rk = (c.wreck ? 0.22 : 1) * s.rim;
+        for (let j = 0; j < nw; j++) if (put3(w.cols, (w.n + j) * 3, c.rr * rk, c.rg * rk, c.rb * rk)) w.dirty |= D_RIM;
+        w.n += nw;
       }
       s.dirty = dirty;
 
@@ -3009,7 +3142,7 @@ export class Vehicles implements VehiclesApi {
 
       if ((c.lights || c.braking || c.reversing) && d2 < 62500) this.lamps(c, dx, dz, Math.sqrt(d2), night);
     }
-    if (pass === 0) for (const b of this.batchList) for (const s of b.sets) { s.near = s.n; s.nwNear = s.nw; }
+    if (pass === 0) { for (const b of this.batchList) for (const s of b.sets) s.near = s.n; for (const w of this.wheelSets) w.near = w.n; }
     }
     this.farDrawn = 0;
     if (this.farSource) { this.fCam.copy(cam); this.fFar2 = far2; this.fBrake = brakeLit; this.farSource(this.farPut); }
@@ -3017,7 +3150,6 @@ export class Vehicles implements VehiclesApi {
     for (const b of this.batchList) for (const s of b.sets) {
       const on = s.n > 0;
       for (const m of s.body) { m.count = s.n; m.visible = on; }
-      s.wheels.count = s.nw; s.wheels.visible = s.nw > 0;
       const d = s.dirty;
       if (!on || !d) continue;
       if (d & D_MAT) sendRange(s.body[0].instanceMatrix, s.n * 16);
@@ -3026,8 +3158,11 @@ export class Vehicles implements VehiclesApi {
       if (d & D_LAMP && s.lampAttr) sendRange(s.lampAttr, s.n * 4);
       if (d & D_LAMP2 && s.lampAttr2) sendRange(s.lampAttr2, s.n * 3);
       if (d & D_DMG && s.dmgAttr && s.dmhAttr) { sendRange(s.dmgAttr, s.n * 4); sendRange(s.dmhAttr, s.n * 4); }
-      if (d & D_WHEEL && s.nw) sendRange(s.wheels.instanceMatrix, s.nw * 16);
-      if (d & D_RIM && s.nw) sendRange(s.wheels.instanceColor!, s.nw * 3);
+    }
+    for (const w of this.wheelSets) {
+      w.mesh.count = w.n; w.mesh.visible = w.n > 0;
+      if (w.n && w.dirty & D_WHEEL) sendRange(w.mesh.instanceMatrix, w.n * 16);
+      if (w.n && w.dirty & D_RIM) sendRange(w.mesh.instanceColor!, w.n * 3);
     }
     glow.flush(); pool.flush(); shadow.flush();
   }
@@ -3043,13 +3178,14 @@ export class Vehicles implements VehiclesApi {
     const sp = SPECS[kind];
     _sphere.center.set(x, y + 1, z); _sphere.radius = sp.length * 0.5 + 1.5;
     if (!_frustum.intersectsSphere(_sphere)) return false;
-    const b = this.batch(kind), s = b.sets[b.pick[2]];
+    const b = this.batch(kind), s = b.draw[2], f = b.fit[2];
     if (s.n >= s.cap) this.growSet(s);
     const i = s.n++;
     let dirty = s.dirty;
     _e.set(-pitch, h, roll);
     _q.setFromEuler(_e);
     _p.set(x, y, z); _fs.set(k, k, k);
+    if (f !== null) _fs.multiply(f);
     _m.compose(_p, _q, _fs);
     _m.toArray(_fm);
     if (put(s.mats, i * 16, _fm, 16)) dirty |= D_MAT;
@@ -3062,15 +3198,15 @@ export class Vehicles implements VehiclesApi {
     }
     if (s.lamps && s.lamps2) {
       const lit = (lamp & 1) !== 0, brk = (lamp & 2) !== 0, bl = this.fBrake;
-      if (put4(s.lamps, i * 4, lit ? 2.8 : 0, b.sections ? (lit ? 1.1 : 0) : brk ? bl : lit ? 0.9 : 0, brk ? bl : lit ? 0.8 : 0, 0)) dirty |= D_LAMP;
+      if (put4(s.lamps, i * 4, lit ? 2.8 : 0, s.sections ? (lit ? 1.1 : 0) : brk ? bl : lit ? 0.9 : 0, brk ? bl : lit ? 0.8 : 0, 0)) dirty |= D_LAMP;
       if (put3(s.lamps2, i * 3, 0, 0, lamp & 4 ? (lit ? 1.2 : 1.8) : 0)) dirty |= D_LAMP2;
     }
     // Wheels as on a real car where the two meet (the ring is 185 m); past FAR_WHEEL_R2 the arch's shade is all that shows.
     if (d3 < FAR_WHEEL_R2) {
-      const ws = b.model.wheels, nw = ws.length;
-      if (s.nw + nw > s.wcap) this.growSet(s);
-      for (let w = 0; w < nw; w++) {
-        const wp = ws[w], left = wp.x > 0;
+      const ws = b.model.wheels, nw = ws.length, w = s.w, rk = s.rim;
+      if (w.n + nw > w.cap) this.growWheels(w, w.n + nw);
+      for (let j = 0; j < nw; j++) {
+        const wp = ws[j], left = wp.x > 0;
         _p.copy(wp).multiplyScalar(k).applyQuaternion(_q);
         _p.x += x; _p.y += y; _p.z += z;
         _qw.setFromAxisAngle(Y_AXIS, left ? 0 : Math.PI);
@@ -3078,10 +3214,10 @@ export class Vehicles implements VehiclesApi {
         _fs.set(sp.wheelW * k, sp.wheelR * k, sp.wheelR * k);
         _m.compose(_p, _qs, _fs);
         _m.toArray(_fm);
-        if (put(s.wmats, (s.nw + w) * 16, _fm, 16)) dirty |= D_WHEEL;
-        if (put3(s.wcols, (s.nw + w) * 3, 1, 1, 1)) dirty |= D_RIM;
+        if (put(w.mats, (w.n + j) * 16, _fm, 16)) w.dirty |= D_WHEEL;
+        if (put3(w.cols, (w.n + j) * 3, rk, rk, rk)) w.dirty |= D_RIM;
       }
-      s.nw += nw;
+      w.n += nw;
     }
     s.dirty = dirty;
     // Lamps after dark as halos, as lamps() gives a real car, but held at half strength past where those fade out: down a

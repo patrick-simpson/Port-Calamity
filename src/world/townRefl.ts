@@ -199,8 +199,9 @@ export async function captureTown(game: Game, x: number, y: number, z: number, s
   const hidden: THREE.Object3D[] = [];
   const hide = (o: THREE.Object3D | null | undefined): void => { if (o && o.visible) { o.visible = false; hidden.push(o); } };
   hide(scene.getObjectByName('sky'));
-  const v = game.vehicles as unknown as { batchList?: { sets: { body: THREE.Object3D[]; wheels: THREE.Object3D }[] }[] };
-  for (const b of v.batchList ?? []) for (const st of b.sets) { for (const m of st.body) hide(m); hide(st.wheels); }
+  const v = game.vehicles as unknown as { batchList?: { sets: { body: THREE.Object3D[] }[] }[]; wheelSets?: { mesh: THREE.Object3D }[] };
+  for (const b of v.batchList ?? []) for (const st of b.sets) for (const m of st.body) hide(m);
+  for (const w of v.wheelSets ?? []) hide(w.mesh);
   scene.traverse((o) => { if (o instanceof THREE.Points || /rain|snow|flake/i.test(o.name)) hide(o); });
   const bg = scene.background, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
   scene.background = null;
