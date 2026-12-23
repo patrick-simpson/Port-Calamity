@@ -85,7 +85,7 @@ def recipe(sp, g):
 
     def level(lod):
         near = lod == 0; out = []; add = lambda p: (out.extend(p) if isinstance(p, list) else out.append(p), p)[1]
-        tol, tolf = (.0016, .0024) if near else (.0026, .0034); edge = {'ROUND': ROUND, 'FOLD': FOLD, 'FLAT': FLAT}[os.environ.get('SKINR', 'FLAT')]; gapmin = .0044 if near else .0060
+        tol, tolf = (.0016, .0024) if near else (.0026, .0034); edge = {'ROUND': ROUND, 'FOLD': FOLD, 'FLAT': FLAT}[os.environ.get('SKINR', 'FOLD' if near else 'FLAT')]; gapmin = .0044 if near else .0060
         fine = dict(tol=tol, h=.084, emax=.088, rings=edge); rest = dict(tol=tol if near else .0034, h=.125 if near else .18, emax=.14 if near else .20, rings=FLAT)
 
         def P(key, mat=None, tint=None, base=rest, **k):
@@ -110,7 +110,9 @@ def recipe(sp, g):
 
         def plate():
             # a made-up plate: a pale sheet and my own letters, seen from behind (never the recorded characters)
-            pt = sp['Plate_R']; c = (pt['poly'].max(0) + pt['poly'].min(0)) / 2; p0 = pt['S'].ev(c[:1], c[1:])[0]; x = p0[0] - .0075
+            pt = sp['Plate_R']; c = (pt['poly'].max(0) + pt['poly'].min(0)) / 2; p0 = pt['S'].ev(c[:1], c[1:])[0]
+            lo, hi = pt['poly'].min(0), pt['poly'].max(0); uu, vv = np.meshgrid(np.linspace(lo[0], hi[0], 5), np.linspace(lo[1], hi[1], 5)); X = pt['S'].ev(uu.ravel(), vv.ravel())
+            co = np.linalg.lstsq(np.c_[np.ones(len(X)), X[:, 1], X[:, 2]], X[:, 0], rcond=None)[0]; plane = lambda y_, z_: co[0] + co[1] * y_ + co[2] * z_ - .010
             add(panel(dict(pt, holes=[], off=.004), mat='trim', tint=(.72, .73, .74), tol=.002, h=.4, emax=.5, rings=FLAT, name='Plate', gap=0))
             if not near: return
             V, Fc = [], []; w, h, pitch, t = .026, .056, .0355, .0055; text = 'MTL 2670'
@@ -119,7 +121,7 @@ def recipe(sp, g):
                 yc = p0[1] - (k - (len(text) - 1) / 2) * pitch
                 for x0, y0, x1, y1 in np.array(STROKES[ch].split(), float).reshape(-1, 4):
                     a, b = np.array([x0 * w, y0 * h]), np.array([x1 * w, y1 * h]); d = (b - a) / np.hypot(*(b - a)); n = np.array([-d[1], d[0]]) * t / 2; a, b = a - d * t / 2, b + d * t / 2; q = np.array([a - n, b - n, b + n, a + n]); i = len(V)
-                    V += [(x, yc - (u - w / 2), p0[2] - h / 2 + v) for u, v in q]; Fc += [(i, i + 1, i + 2), (i, i + 2, i + 3)]
+                    V += [(plane(yc - (u - w / 2), p0[2] - h / 2 + v), yc - (u - w / 2), p0[2] - h / 2 + v) for u, v in q]; Fc += [(i, i + 1, i + 2), (i, i + 2, i + 3)]
             V = np.array(V); Fc = np.array(Fc); f = V[Fc]; bad = np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0])[:, 0] > 0; Fc[bad] = Fc[bad][:, ::-1]
             add(raw('Plate_No', 'trim', V, Fc, N=np.tile([-1., 0, 0], (len(V), 1)), mirror=False, tint=(.02, .03, .10), flat=False))
 
