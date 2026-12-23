@@ -27,7 +27,7 @@ def record(build_dir, run):
         mesher.PARTS.append(p); return p
 
     def panel(name, mat, S, poly, holes=(), gap=.0036, r=.0016, depth=.012, off=0., h=.010, hb=.006, rc=.006, open_=None,
-              bump=None, mirror=True, flange=True, flip=False, group='body', hgap=None, lines=(), draft=0., keepuv=False):
+              bump=None, mirror=True, flange=True, flip=False, group='body', hgap=None, lines=(), draft=0., keepuv=False, **_fine):      # (_fine: a later car's settings for edges too small to matter here)
         spec[uniq(name)] = dict(kind='panel', name=name, mat=mat, S=S, poly=np.array(poly, float), holes=[np.array(q, float) for q in holes],
                                 gap=gap, off=off, open_=open_, bump=bump, mirror=mirror, rc=rc, group=group, lines=list(lines), flip=flip)
         return dummy(name, mat)
