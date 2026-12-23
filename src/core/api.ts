@@ -187,6 +187,8 @@ export interface Person {
   pose: Pose;
   /** With pose 'sit': on a bench (thighs level, hands in the lap) rather than at a wheel. */
   bench?: boolean;
+  /** With pose 'sit', in a car that sits low inside but stands high off the road: knees up and feet forward, so they stay above its floor. */
+  feetUp?: boolean;
   /** Horizontal speed in m/s. Drives the stride rate. */
   speed: number;
   look: Look;
