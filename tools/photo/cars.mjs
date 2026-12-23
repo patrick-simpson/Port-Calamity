@@ -16,7 +16,8 @@
 // camera just inside and outside each switch of level), night, wet, winter, crash, driver (at the wheel, and
 // what the driver sees, ahead, to both sides and down), colors (white, orange, black), gaps (where a car can be open: from behind, over the roof's back
 // edge, low from behind, from the front and past the wheels; white, black, orange), gapsstreet (low from behind and from
-// the front at the street level; small in the picture, so give --w 3840 --h 2160), flakes (light snow, front and grille).
+// the front at the street level; small in the picture, so give --w 3840 --h 2160), flakes (light snow, front and grille), december (snow and the
+// town's Christmas). crash ends with the wreck repaired and then resprayed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { boot, ROOT } from '../pw.mjs';
@@ -37,7 +38,7 @@ const own = !BASE || (there(kind + '.glb') && (!LOW || there('cars_far2.glb')));
 if (!own) console.log(`NOTE no ${there(kind + '.glb') ? 'cars_far2.glb' : kind + '.glb'} yet: these pictures show the ${BASE} in its place`);
 
 async function open(query) {
-  const t = await boot({ start: false, wait: false, dist: !!opt.dist, width: +(opt.w ?? 1920), height: +(opt.h ?? 1080), query: `net=0&save=0&xmas=0&stage=4&${query}${opt.q ? '&q=' + opt.q : ''}${laid.length ? '&have=' + laid.join(',') : ''}${opt.query ? '&' + opt.query : ''}` });
+  const t = await boot({ start: false, wait: false, dist: !!opt.dist, width: +(opt.w ?? 1920), height: +(opt.h ?? 1080), query: `net=0&save=0&${/xmas=/.test(query) ? '' : 'xmas=0&'}stage=4&${query}${opt.q ? '&q=' + opt.q : ''}${laid.length ? '&have=' + laid.join(',') : ''}${opt.query ? '&' + opt.query : ''}` });
   if (opt.models) {
     for (const f of laid) await t.page.route(`**/models/${f}*`, (r) => r.fulfill({ path: path.join(opt.models, f), contentType: f.endsWith('.glb') ? 'model/gltf-binary' : 'image/webp' }));
     t.errors.length = 0;
@@ -133,6 +134,11 @@ if (want('crash')) {
     await t.game((g, [lx, lz, sp]) => { const c = window.__car, s = Math.sin(c.h), co = Math.cos(c.h); c.hitT = 0; g.game.vehicles.impact(c, sp, null, c.x + (lx * co + lz * s), c.z + (-lx * s + lz * co), 0); g.step(240); }, [lx, lz, sp]);
     await set(t, 'crash_' + n, { front34: NEAR.front34, side: NEAR.side });
   }
+  // The wreck of the last picture goes through Bent & Dented (game/shops.ts) and then through Fresh Coat (sim/police.ts).
+  await t.game((g) => { const v = window.__car; v.health = 100; g.game.vehicles.repair(v); g.step(30); });
+  await set(t, 'crash_repaired', { front34: NEAR.front34, side: NEAR.side });
+  await t.game((g) => { const v = window.__car; v.color = 0x2f5d8a; g.step(30); });
+  await set(t, 'crash_repainted', { front34: NEAR.front34, rear34: NEAR.rear34 });
 }
 if (want('night')) {
   await car(t, BLACK);
@@ -145,6 +151,7 @@ if (want('night')) {
 errs.push(...t.errors); await t.close();
 if (want('wet')) { t = await open('season=summer'); await car(t, BLACK); await t.game((g) => { g.setWeather('rain', true); g.step(600); }); await set(t, 'wet', { front34: NEAR.front34, side: NEAR.side }); errs.push(...t.errors); await t.close(); }
 if (want('winter')) { t = await open('season=winter&snow=1'); await car(t, BLACK); await t.game((g) => g.step(300)); await set(t, 'winter', { front34: NEAR.front34, high: NEAR.high }); errs.push(...t.errors); await t.close(); }
+if (want('december')) { t = await open('season=winter&snow=' + (opt.snow ?? '0.75') + '&xmas=1'); await car(t, WHITE); await t.game((g) => g.step(300)); await set(t, 'december', { front34: NEAR.front34, rear34: NEAR.rear34, high: NEAR.high }); errs.push(...t.errors); await t.close(); }
 if (want('flakes')) { t = await open('season=winter&snow=' + (opt.snow ?? '0.45')); await car(t, BLACK); await t.game((g) => g.step(300)); await set(t, 'flakes', { front: [[0.5, 0.75, 4.6], [0, 0.6, 2.0]], grille: [[0.35, 0.6, 3.3], [0, 0.52, 2.0]] }); errs.push(...t.errors); await t.close(); }
 // Where the car lives: hooked behind the tow truck (the rigid tow of game/activities.ts), parked at a kerb between two other cars,
 // and driven through downtown with traffic. --only tow,parked,town
