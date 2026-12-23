@@ -86,7 +86,7 @@ def mesh(kind, keep=False, same=False):
         for p in ps:
             a = np.ones(len(p['V'])) if p['mat'] != 'glass' or solid else np.full(len(p['V']), min(.5 * p.get('alpha', 1.), 1.)); p['C'] = np.c_[(p['tint'] if p['mat'] not in ('paint', 'glass') else 1.) * p['occ'][:, None] * np.ones(3), a]
     # the bake runs in Blender, whose Python cannot read the recipe: hand over what it needs to know
-    facts = dict(blend=m.BLEND, clear=m.CLEAR, skip=m.SKIP, twins={p['name']: tuple(m.source(p)) for ps in L for p in ps}, back=m.BACK, track=m.TRACK, radius=m.RADIUS, reach=getattr(m, 'REACH', []), plain=set(plain))
+    facts = dict(blend=m.BLEND, clear=m.CLEAR, skip=m.SKIP, twins={p['name']: tuple(m.source(p)) for ps in L for p in ps}, back=m.BACK, track=m.TRACK, radius=m.RADIUS, reach=getattr(m, 'REACH', []), plain=set(plain), turn=getattr(m, 'TURN', False))
     pickle.dump(dict(levels=L, wheels=W, far=far, spots=spots, marks=m.marks(L), facts=facts), open(out, 'wb'))
     for n, ps in zip(('LOD0', 'LOD1', 'LOD2', 'WHEEL0', 'WHEEL1', 'WHEEL2'), L + [far] + W): print(n, *kit.count(ps))
 
@@ -94,8 +94,9 @@ def mesh(kind, keep=False, same=False):
 # ── Step 2: the pictures, in Blender ─────────────────────────────────────────
 
 def bake(kind):
-    import bpy, re, time
+    import bpy, math, re, time
     import cars
+    from mathutils import Matrix
     D = pickle.load(open(work(kind, kind + '.pkl'), 'rb')); m = D['facts']; twins = m['twins']; t0 = time.time(); sc = bpy.context.scene
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     with bpy.data.libraries.load(os.path.join(DESIGN, m['blend']), link=False) as (src, dst): dst.objects = [n for n in src.objects if not re.match(m['skip'], n)]
@@ -104,6 +105,7 @@ def bake(kind):
     for o in dst.objects:
         if o is None or o.type != 'MESH' or not len(o.data.polygons): continue
         if any(s.material and s.material.name.split('.')[0] in m['clear'] for s in o.material_slots): bpy.data.objects.remove(o); continue
+        if m.get('turn'): o.matrix_world = Matrix.Rotation(math.pi, 4, 'Z') @ o.matrix_world       # a detailed car that looks the other way
         sc.collection.objects.link(o); high.setdefault(o.name, []).append(o)
     print('detailed parts:', len(high), 'names', sum(map(len, high.values())), 'objects', sum(len(o.data.polygons) for q in high.values() for o in q), 'faces', flush=True)
     for q in high.values():         # only the left half has a place on the sheet, the right half shares it

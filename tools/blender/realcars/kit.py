@@ -154,11 +154,13 @@ FLAT = ((.0, .0, 0., 1.),)
 
 
 def panel(sp, tol=.0012, emax=.085, h=.085, gap=None, hgap=None, rings=ROUND, hrings=None, poly=None, holes=None, creases=None, pts=None, refine=0, rtol=.06,
-          off=None, name=None, mat=None, chart=None, mark=0, tint=None, clip=None, min_edge=.004, flip=False, deg=28, open_=None, wide=1.2e-3, blur=0., blurall=False, calm=False):
+          off=None, name=None, mat=None, chart=None, mark=0, tint=None, clip=None, min_edge=.004, flip=False, deg=28, open_=None, wide=1.2e-3, blur=0., blurall=False, calm=False, tie=False):
     """sp: a recorded panel, or a dict with at least S and poly. creases: [(polyline, offsets)]: rows of points along a
     sharp feature. refine: how many extra points may go where the normals turn fastest. blur: radius over which
     a grid point's normal is averaged (points on creases and edges keep their own), so that small features between the points
-    do not leave blotches in the reflections (blurall: every point). calm: normals of the plain surface, without the panel's bump."""
+    do not leave blotches in the reflections (blurall: every point). calm: normals of the plain surface, without the panel's bump.
+    tie: the points of a row are joined by edges, out to the outline. Rows closer together than their points are apart need it:
+    without it triangles reach across a row, and the reflections run in zigzags there. Rows may not cross then."""
     S = sp['S']; EV, NM, soft = evaluator(sp, off, wide)
     if calm: _e, NM, soft = evaluator(dict(sp, bump=None), off, wide)
     poly = sp['poly'] if poly is None else np.asarray(poly, float); holes = sp.get('holes', []) if holes is None else holes
@@ -177,8 +179,9 @@ def panel(sp, tol=.0012, emax=.085, h=.085, gap=None, hgap=None, rings=ROUND, hr
         for ln, _o in (creases or []):            # a crease that runs out to the edge gets a point there
             for e in (0, -1):
                 d = np.linalg.norm((rd - np.asarray(ln, float)[e]) * M, axis=1); i = int(d.argmin())
-                if d[i] < .03 and all(min(abs(i - k), len(rd) - abs(i - k)) > 6 for k in keep): keep.append(i)
-        q = rd[simplify(P3, keep, tol, emax)]; q = q[np.linalg.norm(np.diff(close(EV(q)), axis=0), axis=1) > min_edge]; nx = np.roll(q, -1, 0)
+                if d[i] < .03 and all(min(abs(i - k), len(rd) - abs(i - k)) > (1 if tie else 6) for k in keep): keep.append(i)
+        ix = simplify(P3, keep, tol, emax); ix = [i for i in ix if i in keep or not (op[i - 1] and op[i] and op[(i + 1) % len(rd)])] if tie and creases else ix       # along the car's middle only the rows have points
+        q = rd[ix]; q = q[np.linalg.norm(np.diff(close(EV(q)), axis=0), axis=1) > min_edge]; nx = np.roll(q, -1, 0)
         so = np.zeros(len(q), bool) if isopen is None else np.asarray(isopen(q)) & np.asarray(isopen(nx)) & np.asarray(isopen((q + nx) / 2)); po = np.roll(so, 1)      # open: the segment after / before
         a, b = S.jac(q[:, 0], q[:, 1]); J = np.stack([a, b], -1); X = EV(q); n = NM(q); es = unit(np.roll(X, -1, 0) - X); ep = np.roll(es, 1, 0)
 
@@ -194,16 +197,28 @@ def panel(sp, tol=.0012, emax=.085, h=.085, gap=None, hgap=None, rings=ROUND, hr
     reg = Polygon(inner[0]).buffer(0)
     for q in inner[1:]: reg = reg.difference(Polygon(q).buffer(0))
     shapely.prepare(reg); inside = lambda Q: shapely.contains_xy(reg, Q[:, 0], Q[:, 1]) if len(Q) else np.zeros(0, bool)
-    x0, y0, x1, y1 = reg.bounds; hx, hy = h / M[0], h * .866 / M[1]; X = np.zeros((0, 2)); tb = cKDTree(allb * M)
+    x0, y0, x1, y1 = reg.bounds; hx, hy = h / M[0], h * .866 / M[1]; X = np.zeros((0, 2)); tb = cKDTree(allb * M); knots = []
     for ln, ofs in (creases or []):
         l = dense(np.asarray(ln, float) * M, .01); s = arcs(l); t = np.linspace(0, s[-1], max(int(round(s[-1] / (h * .9))), 1) + 1); c = at(l, s, t); d = np.gradient(c, axis=0); nl = unit(np.c_[-d[:, 1], d[:, 0]])
-        for o in ofs: q = (c + nl * o) / M; X = np.r_[X, q[inside(q) & (tb.query(q * M)[0] > .016)]]
+        for o in ofs:
+            q = (c + nl * o) / M; ok = inside(q) & (tb.query(q * M)[0] > .016)
+            if tie:
+                no = np.cumsum(ok) - 1 + len(X) + nb; knots += [(no[i], no[i + 1]) for i in range(len(q) - 1) if ok[i] and ok[i + 1] and reg.covers(shapely.LineString(q[i:i + 2]))]
+                for i in np.nonzero(ok)[0]:         # and where the row stops, with the point of the outline it runs into
+                    for j in (i - 1, i + 1):
+                        if 0 <= j < len(q) and ok[j]: continue
+                        d = q[i] - q[2 * i - j] if not 0 <= j < len(q) and 0 <= 2 * i - j < len(q) else q[min(max(j, 0), len(q) - 1)] - q[i]; hit = reg.boundary.intersection(shapely.LineString([q[i], q[i] + 1.02 * d]))
+                        if hit.is_empty: continue
+                        e = np.array(shapely.shortest_line(shapely.Point(q[i]), hit).coords[1]); d_, b_ = tb.query(e * M)
+                        if d_ < .045 and reg.buffer(1e-7).covers(shapely.LineString([q[i], allb[b_]])): knots.append((no[i], int(b_)))
+            X = np.r_[X, q[ok]]
     if pts is not None and len(pts): X = np.r_[X, np.asarray(pts, float)[inside(np.asarray(pts, float))]]
     nx = len(X); G = np.array([(x, y) for j, y in enumerate(np.arange(y0 + hy * .5, y1, hy)) for x in np.arange(x0 + hx * (.25 if j % 2 else .75), x1, hx)]).reshape(-1, 2); G = G[inside(G)]
     if len(G): G = G[tb.query(G * M)[0] > .52 * h]
     if len(G) and len(X): G = G[cKDTree(X * M).query(G * M)[0] > .5 * h]
     E = []; k0 = 0
     for q in inner: n = len(q); E += [(k0 + i, k0 + (i + 1) % n) for i in range(n)]; k0 += n
+    E += knots
 
     def mesh(X):
         P2 = np.r_[allb, X]; T = cdt(P2 * M, E); T = T[inside(P2[T].mean(1))]; v = P2[T] * M

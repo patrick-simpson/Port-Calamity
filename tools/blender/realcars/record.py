@@ -95,10 +95,9 @@ def record_panels(run):
         g = np.stack(np.meshgrid(np.linspace(*q.bounds[::2], 9), np.linspace(*q.bounds[1::2], 9)), -1).reshape(-1, 2); M.OUT[name] = dict(V=F.P(g), N=F.N(g)[0], T=np.zeros((0, 3), int), uv=g, tag=np.zeros(len(g), int))
 
     def main():     # the part of the script that runs only when it is started itself, without its last lines, which save the meshes
+        M.open = lambda f, mode='r', *a, **k: open(os.devnull if 'w' in mode else f, mode, *a, **k)       # it writes a file on the way as well
         src = open('panels.py', encoding='utf8').read().split("if __name__=='__main__':\n", 1)[1].split('    np.savez(', 1)[0]
-        import textwrap; keep = M.json; M.json = type('Quiet', (), dict(load=staticmethod(keep.load), dump=staticmethod(lambda *a, **k: None))); M.panel = panel
-        try: exec(compile(textwrap.dedent(src), 'panels.py', 'exec'), vars(M))
-        finally: M.json = keep
+        import textwrap; M.panel = panel; exec(compile(textwrap.dedent(src), 'panels.py', 'exec'), vars(M)); del M.open
         if 'sill' in spec: spec['sill']['S'].slide = (vars(M)['p_'][:, 0].copy(), vars(M)['dl'].copy())       # the script straightens this one after it is made
     with contextlib.redirect_stdout(io.StringIO()): run(M, spec, panel, main)
     return spec
