@@ -105,12 +105,11 @@ if (opt.cams) {
 if (want('driver')) {
   await t.game((g) => { const v = window.__car; g.teleport(v.x + 2, v.z, 0); g.step(5); g.drive(v.id); g.step(20); });
   // --drivers 1: also a small driver, and a tall one in a cap (look.height runs from 0.9 to 1.14 in the game)
-  const people = opt.drivers ? [['', {}], ['_small', { height: 0.88, hat: null }], ['_tall', { height: 1.16, hat: 0x2a4a8a, hatKind: 'cap', capBack: false }]] : [['', {}]];
+  const people = opt.drivers ? [['', null], ['_small', { height: 0, hat: 0 }], ['_tall', { height: 255, hat: 1, hatColor: 2 }]] : [['', null]];
   for (const [nm, patch] of people) {
-    const keep = await t.game((g, pt) => { const pr = g.game.player.person; window.__look ??= pr.look; pr.look = { ...window.__look, ...pt }; g.step(12); return 0; }, patch);
+    if (patch) await t.game((g, pt) => { g.look(pt); g.step(12); }, patch);   // the game's own wardrobe call (boot.ts look)
     await set(t, 'driver' + nm, { side: [[4.0, 1.3, 0.8], [0, 1.0, 0]], front: [[1.6, 1.5, 4.2], [0, 0.95, 0]] });
   }
-  await t.game((g) => { g.game.player.person.look = window.__look; g.step(4); });
 
   // The view from the driver's seat: three presses of the camera key.
   await t.game((g) => { const c = g.game.cam; g.view(); for (let i = 0; i < 6 && !c.cabv; i++) { g.game.input.pressed.add('camera'); g.step(2); } g.step(40); });
@@ -157,7 +156,7 @@ if (want('parked')) {
     const P = g.game.plan.parking, vs = g.game.vehicles; g.teleport(-30, 0, 3.14); g.step(60);
     const s = [...P].sort((a, b) => Math.hypot(a.x + 30, a.z) - Math.hypot(b.x + 30, b.z))[0];
     for (const v of [...vs.list]) if (Math.hypot(v.x - s.x, v.z - s.z) < 40) vs.remove(v);
-    const near = P.filter((o) => o !== s && Math.hypot(o.x - s.x, o.z - s.z) < 15).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z)).slice(0, 2);
+    const near = P.filter((o) => o !== s && Math.hypot(o.x - s.x, o.z - s.z) < 26).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z)).slice(0, 2);
     const c = vs.spawn('f150', s.x, s.z, s.h, 0xf1f2f0); window.__car = c; window.__keep = near.map((o, i) => vs.spawn(i ? 'hatch' : 'sedan', o.x, o.z, o.h, i ? 0x2f5d8a : 0x8a8d8f));
     g.step(20); return [s.x, s.z, s.h, near.length, near.map((o) => Math.hypot(o.x - s.x, o.z - s.z).toFixed(1)).join(',')];
   }, [X, Z]);
