@@ -499,7 +499,7 @@ export class Weapons {
     const d = this.v3;
     const looking = this.aiming || !!v;
     if (looking && !g.view) {
-      cam.getWorldDirection(d);
+      g.cam.sight(d);
       cx = cam.position.x; cy = cam.position.y; cz = cam.position.z;
     } else {
       // (The flamethrower from the hip sprays a little down, so its stream lands on the street about RANGE ahead.)

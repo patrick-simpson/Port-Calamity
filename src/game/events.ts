@@ -523,7 +523,7 @@ export class TownEvents {
     if (g.input.eat('interact') && this.sThrown < 10) {
       const b = this.balls.find((k) => !k.live);
       if (b) {
-        const dir = new THREE.Vector3(); g.camera.getWorldDirection(dir);
+        const dir = g.cam.sight(new THREE.Vector3());
         dir.y += 0.1; dir.normalize();
         b.m.position.set(p.x, p.y + 1.45, p.z).addScaledVector(dir, 0.6);
         b.vx = dir.x * 24; b.vy = dir.y * 24; b.vz = dir.z * 24; b.live = true; b.m.visible = true;
