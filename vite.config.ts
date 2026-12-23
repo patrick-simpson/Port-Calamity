@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
+import { shaderNotes } from './tools/assets/shadernotes.mjs';
 
 // The size of every model file, written into the code as __MODEL_BYTES__ so the title card knows the total of what
 // it is waiting for before the first response arrives (src/core/assets.ts).
@@ -51,7 +52,7 @@ const paintHash = (await import('node:crypto')).createHash('sha1')
 export default defineConfig({
   base: './',
   define: { __MODEL_BYTES__: JSON.stringify(modelBytes), __KTX__: JSON.stringify(ktxFiles), __BUILD_ID__: JSON.stringify(buildId), __BUILD_NEWS__: JSON.stringify(news), __PAINT_HASH__: JSON.stringify(paintHash) },
-  plugins: [{
+  plugins: [shaderNotes(), {
     name: 'asset-pipeline',
     closeBundle() {
       if (optimized) pipeline.overlay(optimized.out, fileURLToPath(new URL('./dist/models', import.meta.url)));
