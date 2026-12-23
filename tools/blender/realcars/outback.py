@@ -15,15 +15,16 @@ BACK, TRACK, RADIUS, TIRE, RIM = 1.373, 1.575, .362, .225, .226
 CLEAR = {'glass', 'glass_dark', 'screen', 'lens', 'barclear', 'amberclear', 'amberbulb', 'drl_clear', 'glassball', 'foglens', 'redlens', 'frit', 'tarmac', 'backwall'}      # see-through or not the car's
 TWIN = {'Headlamp_Mask': ('HL_Lens', 'HL_Mask', 'HL_Border'), 'Grille_Mesh': ('Grille_Wall', 'Grille_Back_Upper', 'Slat0_Back', 'Slat1_Back'), 'Rev': ('Tail_Clear_B',), 'Turn_Rear': ('Tail_Clear_H',), 'Refl_Red': ('Reflector',),
         'Rear_Headrest_C': ('Rear_Headrest.2',), 'Tail_Lens_B': (), 'Tail_Lens_H': (), 'Badge_Front_Rim': (), 'Badge_Front_Face': (), 'Badge_Rear_Rim': (), 'Badge_Rear_Face': (), 'Plate': ('Plate',)}
-SKIP = r'.*_(FL|FR|RL|RR)$|Wheel_(FL|FR|RL|RR)$|(Heater|Frit|Tarmac|Backwall|Name_Subaru|Name_AWD|Badge_(Front|Rear)_(Blue|Ring|Stars)|Badge_Pod|Cap_Emblem|Wheel_Badge|Sensor).*'        # objects the bake does not load
+SKIP = r'.*_(FL|FR|RL|RR)$|Wheel_(FL|FR|RL|RR)$|(Heater|Frit|Tarmac|Backwall|Name_|Side_Name_|Badge_(Front|Rear)_(Blue|Ring|Stars)|Badge_Pod|Cap_Emblem|Wheel_Badge|Sensor).*'        # objects the bake does not load (the lettering is real geometry here; baked as well it showed again, mirrored, on the other half)
 # Soft and coarse parts lie further from the big car's than the skin does: how far out the bake starts and how deep it looks, in m.
-REACH = [(('Seat_Base', 'Seat_Back', 'Headrest', 'Rear_', 'Armrest', 'Console', 'Room_Mirror'), .040, .100)]
+REACH = [(('Seat_Base', 'Seat_Back', 'Headrest', 'Rear_', 'Armrest', 'Console', 'Room_Mirror'), .040, .100),
+         (('Tailgate', 'Quarter', 'Bumper_Rear'), .030, .080)]      # the coarse tail lies up to a centimeter under the big car's skin: start the rays further out, or the paint shades itself
 # Not baked at all: one flat shade (the big car has nothing there that a small sheet could follow).
 PLAIN = {'Headlining': .62, 'Side_Lining': .50, 'Pillar_B_Lining': .50, 'Carpet': .35, 'Floor': .5, 'Load_Cover': .35, 'Inner_Door': .08, 'Inner_Wing': .08, 'Engine_Lid': .08}
 # Where the driver's hips are, in the game's frame (across, up, forward from the middle of the wheels). The game reads across and
 # forward; the height is CUSHION in src/ent/vehicleSpecs.ts. The front seats go back a little behind them after the bake.
-DRIVER = (.375, .55, 0.)
-SHIFT = {k: (-.08, 0, 0) for k in ('Seat_Base', 'Seat_Back', 'Headrest')}
+DRIVER = (.375, .46, .10)
+SHIFT = {k: (-.07, 0, -.09) for k in ('Seat_Base', 'Seat_Back', 'Headrest')}
 # Parts (names begin with) that stay free of snow: the lamps, and the grille with the dark behind it. Without it a snowed-in car has no face.
 SNOWFREE = ('Headlamp', 'HL_', 'Tail_', 'Rev', 'Turn', 'Refl', 'Brake', 'Slat', 'Grille', 'Intake', 'Fog')
 BENDS = ('Hood', 'Door_Front', 'Door_Rear', 'Wing')
@@ -132,9 +133,9 @@ def recipe(sp, g):
         P('Door_Front', base=dict(fine, rings=FOLD), creases=crease, mark=DOOR_L, hrings=FLAT, hgap=-.004); P('Door_Rear', base=dict(fine, rings=FOLD), creases=crease, hrings=FLAT, hgap=-.004)
         P('Hood', base=dict(fine, rings=FOLD), mark=HOOD, wide=.004)
         P('Nose', emax=.26, h=.2 if near else .2, wide=.004, blur=.035, blurall=True)
-        P('Quarter', emax=.26, h=.17 if near else .2, wide=.004, creases=crease if near else None)
+        P('Quarter', emax=.18, h=.09 if near else .13, wide=.004, blur=.04, blurall=True, calm=True, creases=crease if near else None)
         P('Side_Upper', h=.22 if near else .3, emax=.26 if near else .34); P('Roof', h=.32, emax=.34)
-        P('Tailgate', emax=.28, h=.19 if near else .22, wide=.004, blur=.04, blurall=True, calm=True); P('Bumper_Rear', emax=.28, h=.18 if near else .22, wide=.003, blur=.055, blurall=True, calm=True)
+        P('Tailgate', emax=.2, h=.10 if near else .14, wide=.004, blur=.04, blurall=True, calm=True); P('Bumper_Rear', emax=.2, h=.10 if near else .14, wide=.003, blur=.055, blurall=True, calm=True)
         # ── black plastic ──
         cl = dict(tint=CLAD, mat='trim', rings=FLAT, base=dict(rest, h=.28, tol=.005, emax=.3))
         P('Clad_Front_0', **dict(cl, base=dict(rest, h=.26, tol=.0034, emax=.3)), gap=-.004, off=-.002, wide=.005, blur=.03, blurall=True); P('Lip_Front', **dict(cl, base=dict(rest, h=.2, tol=.0028), tint=.014), gap=-.003)
