@@ -158,13 +158,22 @@ def bake(kind):
 
 # ── Step 3: the files ────────────────────────────────────────────────────────
 
+def finished(kind):
+    """the packed car with what the recipe changes after the bake: parts moved a little (seats, to make room for a person), and
+    parts no snow stays on (after the bake, or the bake would turn their normals back up)"""
+    import kit
+    m = car(kind); D = pickle.load(open(work(kind, kind + '.pkl'), 'rb')); shift, bare = getattr(m, 'SHIFT', {}), tuple(getattr(m, 'SNOWFREE', ()))
+    for L in D['levels'] + [D['far']]:
+        for i, p in enumerate(L):
+            if p['name'] in shift: p['V'] = p['V'] + np.array(shift[p['name']], float)
+            if bare and p['name'].startswith(bare): L[i] = kit.sane([kit.shed(p)], .12 if L is D['far'] else .3)[0]
+    return D
+
+
 def write(kind):
     import sheet
     from PIL import Image
-    m = car(kind); D = pickle.load(open(work(kind, kind + '.pkl'), 'rb')); g = sheet.Glb(); os.makedirs(MODELS, exist_ok=True)
-    for L in D['levels']:                       # parts the recipe moves a little after the bake (seats, to make room for a person)
-        for p in L:
-            if p['name'] in getattr(m, 'SHIFT', {}): p['V'] = p['V'] + np.array(m.SHIFT[p['name']], float)
+    m = car(kind); D = finished(kind); g = sheet.Glb(); os.makedirs(MODELS, exist_ok=True)
     for i in (0, 1): print(f'LOD{i}', *g.mesh(f'LOD{i}', D['levels'][i], m.BACK, marks=True))
     print('LOD2', *g.mesh('LOD2', D['far'], m.BACK, uv=False))
     for i in range(3): print(f'WHEEL{i}', *g.mesh(f'WHEEL{i}', D['wheels'][i], uv=i < 2))
@@ -185,7 +194,7 @@ if __name__ == '__main__':
     if step == 'parts': parts(kind)
     elif step == 'mesh': mesh(kind, '--keep-sheet' in a, '--same-shapes' in a)
     elif step == 'write': write(kind)
-    elif step == 'check': from check import check; check(kind, pickle.load(open(work(kind, kind + '.pkl'), 'rb')), work, car(kind))
+    elif step == 'check': from check import check; check(kind, finished(kind), work, car(kind))
     elif step == 'bake':
         import bpy
         sys.path.insert(0, HERE)

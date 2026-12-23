@@ -11,6 +11,7 @@ from scipy.spatial import Delaunay, cKDTree
 
 HOOD, DOOR_L, DOOR_R = 1, 2, 3
 PER_POINT = ('V', 'N', 'UV', 'occ')
+SPLIT = PER_POINT + ('tint', 'uv', 'UV01', 'C')        # what a point carries once the sheet is packed
 
 
 def unit(a): return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-12)
@@ -376,6 +377,12 @@ def raw(name, mat, V, F, N=None, UV=None, mirror=True, tint=None, chart=None, ma
     return tidy(dict(name=name, mat=mat, V=V, N=unit(np.asarray(N, float)), F=T, UV=UV, chart=chart or name, tint=tint, occ=np.full(len(V), float(occ)), mark=mark, mirror=mirror, alpha=1.))
 
 
+def shed(p, most=.16, ahead=(1., 0., 0.)):
+    """Snow in the game lies wherever a surface looks up (world/snowCover.ts: from about .30 on, in deep snow). Lamps are warm and
+    their glass is smooth: no normal of such a part looks up by more than `most`. ahead: where one that looks straight up turns."""
+    N = p['N'].copy(); k = N[:, 2] > most; h = N[k] * [1, 1, 0]; l = np.linalg.norm(h, axis=1, keepdims=True); h = unit(h + np.asarray(ahead) * np.maximum(.35 - l, 0)); N[k] = h * np.sqrt(1 - most ** 2) + [0, 0, most]; return dict(p, N=N)
+
+
 def sane(parts, least=.3):
     """No normal may be zero, and none may pass through zero between two points of a face (points looking opposite ways):
     such a pixel is 'not a number', and the game's reflections, which read the last picture, spread it into a black hole."""
@@ -387,11 +394,11 @@ def sane(parts, least=.3):
             n = p['N'][p['F']]; bad = np.nonzero(np.linalg.norm(np.einsum('bk,fkc->bfc', B, n), axis=2).min(0) < least)[0]
             if not len(bad): break
             i = p['F'][bad].ravel(); a = len(p['V'])
-            for q in ('V', 'N', 'UV', 'occ', 'tint'):
+            for q in SPLIT:
                 if isinstance(p.get(q), np.ndarray) and len(p[q]) == a: p[q] = np.concatenate([p[q], p[q][i]])
             p['N'][a:] = unit(p['N'][a:] + .6 * np.repeat(fn[bad], 3, 0)); p['F'] = p['F'].copy(); p['F'][bad] = a + np.arange(len(i)).reshape(-1, 3)
         used = np.unique(p['F']); new = np.zeros(len(p['V']), int); new[used] = np.arange(len(used)); a = len(p['V']); p['F'] = new[p['F']]
-        for q in ('V', 'N', 'UV', 'occ', 'tint'):
+        for q in SPLIT:
             if isinstance(p.get(q), np.ndarray) and len(p[q]) == a: p[q] = p[q][used]
     return parts
 

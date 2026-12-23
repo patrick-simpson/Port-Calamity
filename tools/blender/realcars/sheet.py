@@ -87,10 +87,20 @@ def raster(p, val, size=SIZE):
     return np.concatenate(R), np.concatenate(C), np.concatenate(X)
 
 
+def past_middle(m, ps, size=SIZE, reach=8):
+    """the filled chart m carried on `reach` pixels past the car's middle line, where it meets its own mirror image: no edge there"""
+    import cv2
+    for p in ps:
+        q = np.c_[p['UV01'][:, 0], 1 - p['UV01'][:, 1]] * size; mid = np.abs(p['V'][:, 1]) < 1e-5
+        for f in p['F'][mid[p['F']].sum(1) == 2] if p.get('centre') else ():
+            a, b, c = q[f[mid[f]][0]], q[f[mid[f]][1]], q[f[~mid[f]][0]]; n = np.array([a[1] - b[1], b[0] - a[0]]) / max(np.hypot(*(b - a)), 1e-9); n = n * (-reach if n @ (c - a) > 0 else reach); cv2.fillConvexPoly(m, np.round(np.array([a, b, b + n, a + n]) * 16 - 8).astype(np.int32), 1, shift=4)
+    return m
+
+
 def clean(n, o, levels, size=SIZE):
     """The rim of every cut panel, about 3 pixels, takes the value just inside it: there the small car's straight edge runs
     now inside, now outside the big car's curved one, and the bake comes out as a dotted line. Painted panels get an even
-    dark line for the gap instead. Normals that point into the car (the big car's face was wound the other way) are turned round."""
+    dark line for the gap instead, but not along the middle of the car, where a panel only meets its own mirror image. Normals that point into the car (the big car's face was wound the other way) are turned round."""
     import cv2
     from scipy.ndimage import distance_transform_edt
     v = n.astype(float) / 127.5 - 1; back = v[..., 2] < -.05; v[back] *= -1; n = np.clip(np.round((v + 1) * 127.5), 0, 255).astype(np.uint8); n[v[..., 2] < .25] = (128, 128, 255); charts = {}
@@ -100,7 +110,7 @@ def clean(n, o, levels, size=SIZE):
     for c, ps in charts.items():
         m = np.zeros((size, size), np.uint8); q = [np.round(np.c_[p['UV01'][:, 0], 1 - p['UV01'][:, 1]][p['F']] * size * 16 - 8).astype(np.int32) for p in ps]
         for t in np.concatenate(q): cv2.fillConvexPoly(m, t, 1, shift=4)
-        r, k = np.nonzero(m); b = slice(max(r.min() - 6, 0), r.max() + 7), slice(max(k.min() - 6, 0), k.max() + 7); m = np.pad(m[b], 1); d = cv2.distanceTransform(m, cv2.DIST_L2, 5)[1:-1, 1:-1]; m = m[1:-1, 1:-1]; core = d > 3.2; rim = (cv2.dilate(m, np.ones((9, 9), np.uint8)) > 0) & ~core
+        r, k = np.nonzero(m); b = slice(max(r.min() - 6, 0), r.max() + 7), slice(max(k.min() - 6, 0), k.max() + 7); d = cv2.distanceTransform(np.pad(past_middle(m.copy(), ps, size)[b], 1), cv2.DIST_L2, 5)[1:-1, 1:-1]; m = m[b]; core = (d > 3.2) & (m > 0); rim = (cv2.dilate(m, np.ones((9, 9), np.uint8)) > 0) & ~core
         if core.sum() < 12: rim = m > 0; n[b][rim] = (128, 128, 255); continue
         i, j = distance_transform_edt(~core, return_distances=False, return_indices=True); far = np.hypot(*np.meshgrid(*(np.arange(s) for s in m.shape), indexing='ij') - np.array([i, j])) > 9; O, N = o[b], n[b]
         N[rim] = N[i, j][rim]; O[rim] = O[i, j][rim]; N[rim & far] = (128, 128, 255)
