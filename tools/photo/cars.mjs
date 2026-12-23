@@ -44,6 +44,9 @@ async function open(query) {
   await t.page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.error), null, { timeout: 180000 });
   await t.page.evaluate(() => { window.__game.start(); window.__game.freeze(true); window.__game.step(2); });
   await t.game((g, [x, z]) => { g.setTime(13); g.setWeather('clear'); g.teleport(x - 14, z - 30, 0); g.step(30); }, [X, Z]);
+  // The cars' reflection of the street was taken where the player stood when the first frames ran, here or a street away,
+  // and is good for four seconds: have it taken again now, or the first pictures differ from one run to the next.
+  await t.game((g) => { g.game.vehicles.envWait = 0; g.step(12); });
   // Traffic off the set: everything already here goes.
   await t.game((g, [x, z]) => { for (const v of [...g.game.vehicles.list]) if (Math.hypot(v.x - x, v.z - z) < 130) g.game.vehicles.remove(v); }, [X, Z]);
   // Nobody walks through the picture; the player may still sit at the wheel.
