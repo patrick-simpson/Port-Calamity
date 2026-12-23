@@ -36,7 +36,7 @@ TWIN = {'Arch_Liner_F_Out': ('Arch_Liner_F',), 'Arch_Liner_R_Out': ('Arch_Liner_
 REACH = [(('Seat_', 'Rear_', 'Headrest', 'Console', 'Room_Mirror', 'Camera_Pod'), .040, .100)]
 PLAIN = {}
 # the driver's hips: across (left), up (CUSHION in vehicleSpecs.ts gives the real height), forward of the middle of the wheels. The seat base runs x -1.89 to -1.33 in the big car's frame.
-DRIVER = (.40, .55, .15)
+DRIVER = (.40, .55, .22)
 SHIFT = {}
 SNOWFREE = ('Lamp_', 'Fog_', 'Tail_', 'Rev_', 'Stop_', 'Amber', 'Side_Clear', 'Grille_Shut')
 
