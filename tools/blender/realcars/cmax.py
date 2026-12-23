@@ -66,6 +66,7 @@ WAVES = os.path.join(DESIGN, 'cmax/work/calm.npz')
 # Parts (names begin with) that stay free of snow: the lamps and the grilles. Without it a snowed-in car has no face.
 SNOWFREE = ('Headlamp', 'HL_', 'Tail', 'CHMSL', 'Slat', 'Bar', 'Grille', 'Upper', 'Lower', 'Fog', 'Badge')
 SMOOTH = ('Slat',)
+FLATTER = ('Tail_', 'Fog_Recess')           # their bumps lean 5 degrees at most
 BLOT = .3                                   # the doors' long crease is darker than that in places, and is no blot
 
 
@@ -239,7 +240,7 @@ def recipe(sp, g):
         """a word in plain letters that follows the surface: c = its middle, high = a capital, way = +1 or -1, where the surface's u runs as one reads; first: the color of the first letter"""
         gl = SM['words'][key]; x0, x1 = min(o[:, 0].min() for o, _h in gl), max(o[:, 0].max() for o, _h in gl); c = np.array(c, float); a, b = S.jac(c[:1], c[1:]); M = np.array([np.linalg.norm(a), np.linalg.norm(b)]); V, F, N, C, n0 = [], [], [], [], 0
         for o, hs in gl:
-            q = Polygon(o, hs).simplify((.018 if high > .03 else .032) if near else .05); q = biggest(q); P, T = cut([np.array(q.exterior.coords)[:-1]] + [np.array(i.coords)[:-1] for i in q.interiors]); uv = c + np.c_[way * wide * (P[:, 0] - (x0 + x1) / 2), P[:, 1] - .5] * high / M; n = S.normal(uv[:, 0], uv[:, 1]); V.append(S.ev(uv[:, 0], uv[:, 1]) + n * off); N.append(n); F.append(T + n0); C += [first if first and o[:, 0].min() == x0 else tint] * len(P); n0 += len(P)
+            q = Polygon(o, hs).simplify((.018 if high > .03 else .036) if near else .05); q = biggest(q); P, T = cut([np.array(q.exterior.coords)[:-1]] + [np.array(i.coords)[:-1] for i in q.interiors]); uv = c + np.c_[way * wide * (P[:, 0] - (x0 + x1) / 2), P[:, 1] - .5] * high / M; n = S.normal(uv[:, 0], uv[:, 1]); V.append(S.ev(uv[:, 0], uv[:, 1]) + n * off); N.append(n); F.append(T + n0); C += [first if first and o[:, 0].min() == x0 else tint] * len(P); n0 += len(P)
         V, N, F = np.concatenate(V), np.concatenate(N), np.concatenate(F); return raw(name, mat, V, facing(V, F, N), N=N, UV=np.c_[V @ unit(a[0]), V @ unit(b[0])], mirror=mirror, tint=np.array(C, float), flat=False)
 
     def oval(name, S, a, b, off, near, k=.80, n=0):
@@ -255,6 +256,16 @@ def recipe(sp, g):
         c = np.array([(w / 2 - r * (1 - np.cos(a)), h / 2 - r * (1 - np.sin(a))) for a in np.radians((0, 90))]) if near else np.array([(w / 2, h / 2)]); q = np.concatenate([c, (c * [-1, 1])[::-1], c * [-1, -1], (c * [1, -1])[::-1]]); n = len(q); V = S.ev(q[:, 0], q[:, 1]) + S.n * off; N = np.repeat(S.n[None], n, 0); P = [raw(name, mat, V, facing(V, [(0, i, i + 1) for i in range(1, n - 1)], N), N=N, UV=q - q.min(0), mirror=False, tint=tint, flat=False)]
         if near: j = np.roll(np.arange(n), -1); o = unit(V - V.mean(0)); W = np.r_[V, V - S.n * deep]; o = np.r_[o, o]; P.append(raw(name + '_Edge', mat, W, facing(W, [f for i in range(n) for f in ((i, j[i], n + j[i]), (i, n + j[i], n + i))], o), N=o, mirror=False, tint=np.asarray(tint) * .8, flat=False))
         return P
+
+    def plate(name, S, high, wide, near):
+        """the license plate, with its letters cut out of its face: letters lying on a face of four corners sank into it wherever a crash bent the two"""
+        c = np.array([(.1525 - .01 * (1 - np.cos(a)), .076 - .01 * (1 - np.sin(a))) for a in np.radians((0, 90))]) if near else np.array([(.1525, .076)]); q = np.concatenate([c, (c * [-1, 1])[::-1], c * [-1, -1], (c * [1, -1])[::-1]])
+        gl = SM['words']['plate']; x0, x1 = min(o[:, 0].min() for o, _h in gl), max(o[:, 0].max() for o, _h in gl); G = [biggest(Polygon((np.asarray(o) - [(x0 + x1) / 2, .5]) * [wide * high, high] + [0, .004], [(np.asarray(h) - [(x0 + x1) / 2, .5]) * [wide * high, high] + [0, .004] for h in hs]).simplify(high * (.034 if near else .05))) for o, hs in gl]
+        rings = [q] + [np.array(i.coords)[:-1] for g_ in G for i in (g_.exterior, *g_.interiors)]; P = np.concatenate(rings); E, k = [], 0
+        for r in rings: E += [(k + i, k + (i + 1) % len(r)) for i in range(len(r))]; k += len(r)
+        T = cdt(P, E); import shapely; m = P[T].mean(1); T, m = (x[shapely.contains_xy(Polygon(q), m[:, 0], m[:, 1])] for x in (T, m)); ink = shapely.contains_xy(shapely.union_all(G), m[:, 0], m[:, 1]); out = []
+        for nm, t, tint in ((name, T[~ink], (.66, .67, .69)), (name + '_No', T[ink], INK)): ix, f = np.unique(t, return_inverse=True); f = f.reshape(-1, 3); V = S.ev(P[ix, 0], P[ix, 1]) + S.n * .004; N = np.repeat(S.n[None], len(ix), 0); out.append(raw(nm, 'trim', V, facing(V, f, N), N=N, UV=P[ix] + [.1525, .076], mirror=False, tint=tint, flat=False))
+        return out + (slab(name, S, .305, .152, .004, (.66, .67, .69), near)[1:] if near else [])
 
     # rows of points along the pressed lines: the shoulder, the line low on the doors, the folds of the two bumpers
     xs = np.linspace(.60, 2.95, 70); shoulder = lambda: np.c_[ux(xs, np.polyval(pc, xs)), np.polyval(pc, xs)]; xl = np.linspace(.4252, 2.12, 60); low = lambda k, d=0.: np.c_[ux(xl, g[k](xl)), g[k](xl) + d]
@@ -309,6 +320,10 @@ def recipe(sp, g):
         import cv2
         cs, _h = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE); P = [Polygon(c[:, 0] * q['res'] + q['lo'] + q['res'] / 2).buffer(0) for c in cs if len(c) > 5]; return unary_union([biggest(p.simplify(simp)) for p in P if p.area > least])
 
+    def legless(w):
+        """the film without the smear that runs down from its right half: at this size the two made the outline of a leaping animal"""
+        x0, y0, x1, y1 = w.bounds; return biggest(w.difference(box(x0 + .37 * (x1 - x0), y0 - 1, x1 + 1, y0 + .50 * (y1 - y0))))
+
     def decal(name, shp, q, base, lift, tint, flip=1, mat='trim', chart=None, S=RS, least=6e-7):
         """the shape shp (meters on the skin, as in q) cut out of the faces of the parts in base"""
         V, N, U, F, n0 = [], [], [], [], 0; x0, y0, x1, y1 = shp.bounds; c = S.ev(*(np.array([[(x0 + x1) / 2, (y0 + y1) / 2]]) / q['M']).T)[0]; R_ = np.hypot(x1 - x0, y1 - y0) + .25
@@ -339,7 +354,7 @@ def recipe(sp, g):
                 if nm_ and not near: continue
                 w = biggest(shape(cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)), q, .0024 if near else .0040, 1e-5)); P_, T_ = cut([np.array(w.exterior.coords)[:-1]]); uv = P_ / q['M']; V, N = lay(RS.ev(*uv.T), RS.normal(*uv.mean(0)[:, None])[0], top_, lift, .03); o = dict(raw(nm + nm_, 'trim', V, facing(V, T_, N), N=N, UV=P_, mirror=False, tint=t_, chart=nm, flat=False), pic=dict(lo=q['lo'], hi=q['hi'], img=q['lum'])); L_.append(right(o) if fl < 0 else o)
         # the strip over the number plate: film scraped off its left end and white scratches on it, a lump of old glue
-        q = stain(['film', 'smear', 'sm1', 'sm2'], 1); w = shape(cv2.morphologyEx(((soft((q['lum'] * (q['lum'] > .22)).astype(np.float32), 5.) > .085) | (q['cov'] * (q['lum'] < .2) > .10)).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((13, 13), np.uint8)), q, sm * 1.8, 4e-4); q['lum'] = np.clip(.28 + 1.3 * q['lum'], 0, .62); L_ += decal('Scrape_Bar', w, q, B('Hatch'), up, (.62, .62, .60))
+        q = stain(['film', 'smear'], 1); w = shape(cv2.morphologyEx(((soft((q['lum'] * (q['lum'] > .22)).astype(np.float32), 5.) > .085) | (q['cov'] * (q['lum'] < .2) > .10)).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((13, 13), np.uint8)), q, sm * 1.8, 4e-4); q['lum'] = np.clip(.47 + .7 * q['lum'], 0, .70); L_ += decal('Scrape_Bar', legless(w), q, B('Hatch'), up, (.70, .70, .68))        # pale all over: with dark grays in it the film looked like a hole on a white car
         q = stain(['glue'], 1); L_ += decal('Scrape_Glue', shape(q['cov'] > .4, q, sm * 1.4), q, B('Hatch', 'Hatch_Recess'), up + .0008, (.50, .46, .17))
         q = stain(['strip_edge', 'strip'], 1); L_ += decal('Scrape_Strip', shape(cv2.morphologyEx((q['cov'] > .3).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)), q, .0014 if near else .003), q, B('Hatch', 'Frit_Rear'), up, (.66, .61, .54))
         for nm, k, fl, on_, S_ in (('Scrape_A', 'sA', 1, 'Bumper_L', RD), ('Scrape_B', 'sB', -1, 'Bumper_R', RS)): q = stain([k], fl); L_ += decal(nm, shape(soft((q['cov'] * q['lum']).astype(np.float32), 4.) > .10, q, sm * 1.6, 1e-4), q, B(on_), up, (.52, .51, .49), fl, S=S_)
@@ -434,7 +449,7 @@ def recipe(sp, g):
         G('chmsl', a_(5, 3), a_(5, 4), 'lamp_brake', REDHOT, name='CHMSL')
         # ── plates, badges, names ──
         add(panel(dict(sp['hatch'], poly=ring_(REC.buffer(.002)), holes=[], open_=midL), mat='paint', off=-.0235, tol=.003, h=.3, emax=.3, rings=FLAT, gap=0, name='Hatch_Recess'))
-        for S_, nm, hi in ((PLATE_R, 'Plate_Rear', .056), (PLATE_F, 'Plate_Front', .056)): add(slab(nm, S_, .305, .152, .004, (.66, .67, .69), near)); add(word(nm + '_No', 'plate', S_, (0, .004), hi, 1, .0056 if near else .0070, INK, 'trim', near, wide=.80))
+        for S_, nm in ((PLATE_R, 'Plate_Rear'), (PLATE_F, 'Plate_Front')): add(plate(nm, S_, .056, .80, near))
         G('holder', 0, 0, 'trim', CLAD) if 'holder' in sp else 0
         add(oval('Badge_Rear', OVAL_R, .0625, .0245, .004, near)); add(oval('Badge_Front', OVAL_F, .090, .0345, .004, near))
         rs = lambda y, z: (float(np.interp(-y, -RS.ev(np.linspace(4.35, L, 300), np.full(300, z))[:, 1], np.linspace(4.35, L, 300))) if y >= 0 else 2 * L - float(np.interp(y, -RS.ev(np.linspace(4.35, L, 300), np.full(300, z))[:, 1], np.linspace(4.35, L, 300))), z)
@@ -450,7 +465,7 @@ def recipe(sp, g):
         q = M_[:, 1:24].reshape(-1, 3); q = q[(q[:, 2] > 1.0605) & (q[:, 2] < 1.0935) & (q[:, 1] > .915)]; from scipy.interpolate import NearestNDInterpolator as NN, LinearNDInterpolator as LI; f, f2 = LI(q[:, 1:], q[:, 0]), NN(q[:, 1:], q[:, 0]); y_ = np.linspace(.925, 1.036, a_(6, 4)); C = np.array([[(0, y, z) for y in y_] for z in (1.0630, 1.0890)]); x_ = f(C[..., 1], C[..., 2]); C[..., 0] = np.where(np.isnan(x_), f2(C[..., 1], C[..., 2]), x_) + .0025; C[:, -1, 1] += .002; add(grid(C, 0, 0, iu=(0, 1), iv=range(len(y_)), name='Mirror_Turn', mat='lamp_ind', tint=(.62, .58, .54), mark=DOOR_L, out=(-.85, .90, 1.075)))
         C = np.array([[(-.765, y, z0), (-.655, y - .01, z0), (-.655, y - .01, z1), (-.765, y, z1)] for y, z0, z1 in ((.755, 1.000, 1.060), (.815, 1.012, 1.052), (.872, 1.018, 1.060))]); add(grid(np.concatenate([C, C[:, :1]], 1), 0, 0, iu=(0, 1, 2) if near else (0, 2), iv=range(5), name='Mirror_Foot', mat='trim', tint=CLAD, mark=DOOR_L, out=(-.71, .81, 1.03)))
         G('aerbase', a_(5, 4), a_(6, 4), 'gloss', GLOSS, name='Aerial_Base'); G('aerial', a_(4, 3), a_(4, 3), 'trim', RUBBER, name='Aerial')
-        G('rwip', a_(6, 4), a_(4, 3), 'trim', .014, name='RWiper_Arm'); G('rwipb', 3, 3, 'trim', RUBBER, name='RWiper_Rubber'); G('rwippiv', a_(5, 4), a_(6, 5), 'trim', .014, name='RWiper_Cap')
+        G('rwip', a_(6, 4), a_(4, 3), 'trim', .014, name='RWiper_Arm'); G('rwipb', 3, 3, 'trim', RUBBER, name='RWiper_Rubber'); G('rwippiv', 4, 5, 'trim', .014, name='RWiper_Cap')
         G('cowlseal', a_(7, 5), 4, 'trim', .008, out='up', name='Cowl_Seal'); G('cowl', a_(6, 4), a_(4, 3), 'trim', .014, out='up', name='Cowl')
         # the spoiler's back edge and underside
         sb = [p for p in out if p['name'] == 'Spoiler'][0]; q = sb['V']; q = q[(q[:, 0] < -2.90)]; ys = np.linspace(0, .5745, a_(10, 7)); B = sp['spoiler']['S']; hull = PG('spoiler'); xb = np.array([hull.intersection(LineString([(2.5, -y), (3.5, -y)])).bounds[2] for y in np.clip(ys, 1e-4, .5744)]) - .0018; top_ = B.ev(xb, -ys); g_ = np.stack([L - np.where(ys < .2, ys, .2 + (ys - .2) * .82), np.full(len(ys), 1.475)], -1); low_ = RS.ev(*g_.T) + [.02, 0, 0]
@@ -562,8 +577,8 @@ def recipe(sp, g):
         # the wear marks, left side only: the dent's shade, the pale scrape over the plate, the sticker
         vs, ts = (.415, .462, .508, .556, .600), (-1.5, -.5, .35, 1.5); mid = lambda v: np.interp(v, [.40, .4635, .60], [4.380, 4.407, 4.382]); q = np.array([(mid(v) + t * (.036 if t < 0 else .066), v) for v in vs for t in ts]); n_ = RS.normal(*q.T); dp = np.linalg.norm(RS.ev(*q.T) - RD.ev(*q.T), axis=1); P, _n = lay(RS.ev(*q.T), n_, skin, .006); edge_ = np.array([(i in (0, 4)) or (j in (0, 3)) for i in range(5) for j in range(4)]); nd = evaluator(dict(S=RD, off=0.), None, .022)[1](q); N = np.where(edge_[:, None], n_, unit(n_ * .5 + nd * .5)); T_ = [f for i in range(4) for j in range(3) for f in ((i * 4 + j, i * 4 + j + 1, i * 4 + j + 5), (i * 4 + j, i * 4 + j + 5, i * 4 + j + 4))]
         d_ = raw('Dent', 'paint', P, facing(P, T_, N), N=N, mirror=False, flat=False); d_['occ'] = np.where(edge_, 1., 1 - .72 * np.clip(dp / .040, 0, 1)); add(d_)
-        q = stain(['film', 'smear', 'sm1', 'sm2'], 1); import cv2
-        w = biggest(shape(cv2.morphologyEx((cv2.GaussianBlur((q['lum'] * (q['lum'] > .10)).astype(np.float32), (0, 0), 5.) > .05).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8)), q, .004, 4e-4).buffer(.030).buffer(-.034)).simplify(.010); P_, T_ = cut([np.array(w.exterior.coords)[:-1]]); uv = P_ / q['M']; V, N = lay(RS.ev(*uv.T), RS.normal(*uv.T), skin, .007); add(raw('Scrape', 'trim', V, facing(V, T_, N), N=N, mirror=False, tint=(.27, .27, .265), flat=False))
+        q = stain(['film', 'smear'], 1); import cv2
+        w = biggest(shape(cv2.morphologyEx((cv2.GaussianBlur((q['lum'] * (q['lum'] > .10)).astype(np.float32), (0, 0), 5.) > .05).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8)), q, .004, 4e-4).buffer(.030).buffer(-.034)); w = legless(w).simplify(.010); P_, T_ = cut([np.array(w.exterior.coords)[:-1]]); uv = P_ / q['M']; V, N = lay(RS.ev(*uv.T), RS.normal(*uv.T), skin, .007); add(raw('Scrape', 'trim', V, facing(V, T_, N), N=N, mirror=False, tint=(.40, .40, .39), flat=False))
         uv = RS.inv(SM['marks']['st_card'][0]); a, b = uv.min(0), uv.max(0); q = np.array([(x, a[1] + (b[1] - a[1]) * y) for y in (0, .33, .33, .55, .55, 1) for x in (a[0], b[0])]); V, N = lay(RS.ev(*q.T), RS.normal(*q.T), skin, .007); add(raw('Sticker', 'trim', V, facing(V, [f for i in (0, 4, 8) for f in ((i, i + 1, i + 3), (i, i + 3, i + 2))], N), N=N, mirror=False, tint=np.array([(.55, .55, .53)] * 4 + [(.06, .19, .12)] * 4 + [(.42, .42, .40)] * 4), flat=False))
         # what keeps daylight out: arch linings, floor, dark walls behind the rear shoulders and the foot of the pillar
         for q in 'FR': add(liner(q, 7, 3, .004, 1.05, .008, at=(-17, 13, 55, 97, 139, 167, 197)))
@@ -668,6 +683,8 @@ def bumps(n, D):
         if p['mat'] != 'paint' or p.get('side') == -1 or not p.get('cut'): continue
         r, c, x = raster(p, p['V'][:, 0], size); on[r, c] = True
         if p['name'] == 'Bumper_L': y, z = raster(p, p['V'][:, 1], size)[2], raster(p, p['V'][:, 2], size)[2]; k = (x > -3.52) & (x < -3.10) & (y > .45) & (z > .38) & (z < .64); on[r[k], c[k]] = False       # the dent keeps everything
+    for p in D['levels'][0]:         # and no bump of the tail lamps and the fog lamp's hollow leans far enough for snow to lie on it (kit.shed has turned their points already)
+        if p['name'].startswith(FLATTER) and p.get('side') != -1: r, c, _x = raster(p, p['V'][:, 0], size); l = np.hypot(v[r, c, 0], v[r, c, 1]); v[r, c, :2] *= np.minimum(1, np.sin(np.radians(5)) / np.maximum(l, 1e-6))[:, None]
     v[..., :2] *= np.where(on, f, 1.)[..., None]; v[..., 2] = np.sqrt(np.clip(1 - v[..., 0] ** 2 - v[..., 1] ** 2, 0, 1)); w = np.uint8(np.clip(np.round((v + 1) * 127.5), 0, 255)); w[a > 89] = n[a > 89]; return w
 
 
