@@ -3,7 +3,8 @@
 //   PW_GPU=low node tools/cars/late.mjs            (about five minutes; exits 1 on a FAIL)
 //
 // The files are made up here: each new kind gets its base kind's own model under its name, and cars_far2.glb is cars_far.glb
-// with the nodes renamed. They are laid over public/models by the test browser only; nothing is written to the folder.
+// with the nodes renamed. They are laid over public/models by the test browser only, and so is the switch; nothing is written.
+// Files of these kinds that are in the folder already make no difference here.
 //  1. No file: nothing is asked for, no error; the car stands in the base kind's own draws, so it costs none; it has its own
 //     size and wheels; with no base file either (?glb=0) the stand-in shape is drawn.
 //  2. Files there, the switch (REAL_CARS) off: still nothing asked for until such a car is in the scene, then the far file and
@@ -32,11 +33,11 @@ const TRIAL = { 'cars_far2.glb': far2() };
 for (const k of REAL) for (const e of ['.glb', '_n.webp', '_o.webp']) TRIAL[k + e] = fs.readFileSync(path.join(M, BASE[k] + e));
 
 async function open({ query = '', files = false, real = false } = {}) {
-  const t = await boot({ start: false, wait: false, width: 960, height: 540, query: `net=0&save=0&xmas=0&season=summer&stage=4&fetchworker=0${files ? '&have=' + Object.keys(TRIAL).join(',') : ''}${query ? '&' + query : ''}` });
+  const t = await boot({ start: false, wait: false, width: 960, height: 540, query: `net=0&save=0&xmas=0&season=summer&stage=4&fetchworker=0&have=${Object.keys(TRIAL).map((f) => (files ? '' : '-') + f).join(',')}${query ? '&' + query : ''}` });
   t.asked = [];
   t.page.on('request', (r) => { const f = /\/models\/([^/?]+)/.exec(r.url())?.[1]; if (f && (f === 'cars_far2.glb' || REAL.some((k) => f.startsWith(k)))) t.asked.push(f); });
   if (files) await t.page.route(/\/models\/(cars_far2|f150|outback|rav4)/, (r) => { const f = /\/models\/([^/?]+)/.exec(r.request().url())[1]; return TRIAL[f] ? r.fulfill({ body: TRIAL[f], contentType: f.endsWith('.glb') ? 'model/gltf-binary' : 'image/webp' }) : r.fulfill({ status: 404 }); });
-  if (real) await t.page.route('**/src/ent/vehicleSpecs.ts*', async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replace(/REAL_CARS(: boolean)? = false/, 'REAL_CARS = true') }); });
+  await t.page.route('**/src/ent/vehicleSpecs.ts*', async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replace(/REAL_CARS(: boolean)? = (false|true)/, `REAL_CARS = ${real}`) }); });
   t.errors.length = 0;
   await t.page.goto(t.url, { waitUntil: 'load' });
   await t.page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.error), null, { timeout: 180000 });

@@ -87,10 +87,10 @@ declare const __MODEL_BYTES__: Record<string, number> | undefined;
 const SIZES: Record<string, number> = typeof __MODEL_BYTES__ === 'object' && __MODEL_BYTES__ ? __MODEL_BYTES__ : {};
 /** Downloads in flight at once. */
 const LANES = 4;
-/** `?have=f150.glb,cars_far2.glb`: files a test lays over public/models that the folder itself does not hold (tools/photo/cars.mjs --models). */
+/** `?have=f150.glb,cars_far2.glb`: files a test lays over public/models that the folder itself does not hold (tools/photo/cars.mjs --models); `-f150.glb`: one it is to do without. */
 const LAID = new Set((new URLSearchParams(location.search).get('have') ?? '').split(','));
 /** Whether public/models holds a file, by the table above. Asking the server instead would write an error to the console for every one it lacks. */
-export const inModels = (file: string): boolean => file in SIZES || LAID.has(file);
+export const inModels = (file: string): boolean => LAID.has(file) || (file in SIZES && !LAID.has('-' + file));
 
 /** The worker: fetch a file, say now and then how much of it is in, hand the bytes over without copying them. */
 const WORKER = `onmessage = async (e) => {
