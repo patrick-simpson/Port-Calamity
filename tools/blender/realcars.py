@@ -72,6 +72,7 @@ def mesh(kind, keep=False, same=False):
     for ps in L: sheet.place(ps, spots)
     wheels = [dict(kit.moved(p, (np.eye(3) if s > 0 else np.diag([-1., -1., 1.]), np.array([x, s * m.TRACK / 2, m.RADIUS]))), side=0) for x in (0., -2 * m.BACK) for s in (1, -1) for p in W[2]]
     for p in far: p['V'] = np.round(p['V'] * 1024) / 1024       # a grid of 1 mm: the numbers that say where each part lies get short, and the phone downloads them all
+    for p in far: f = p['V'][p['F']]; p['F'] = p['F'][np.linalg.norm(np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0]), axis=1) > 1e-9]; kit.tidy(p)        # a few triangles are flat on that grid
     kit.shade_points(far, wheels)
     for p in far:                   # fewer different numbers pack smaller
         p['occ'] = np.round(p['occ'] * 8) / 8
@@ -86,7 +87,7 @@ def mesh(kind, keep=False, same=False):
         for p in ps:
             a = np.ones(len(p['V'])) if p['mat'] != 'glass' or solid else np.full(len(p['V']), min(.5 * p.get('alpha', 1.), 1.)); p['C'] = np.c_[(p['tint'] if p['mat'] not in ('paint', 'glass') else 1.) * p['occ'][:, None] * np.ones(3), a]
     # the bake runs in Blender, whose Python cannot read the recipe: hand over what it needs to know
-    facts = dict(blend=m.BLEND, clear=m.CLEAR, skip=m.SKIP, twins={p['name']: tuple(m.source(p)) for ps in L for p in ps}, back=m.BACK, track=m.TRACK, radius=m.RADIUS, reach=getattr(m, 'REACH', []), plain=set(plain))
+    facts = dict(blend=m.BLEND, clear=m.CLEAR, skip=m.SKIP, twins={p['name']: tuple(m.source(p)) for ps in L for p in ps}, back=m.BACK, track=m.TRACK, radius=m.RADIUS, reach=getattr(m, 'REACH', []), plain=set(plain), bare=getattr(m, 'BARE', False))
     pickle.dump(dict(levels=L, wheels=W, far=far, spots=spots, marks=m.marks(L), facts=facts), open(out, 'wb'))
     for n, ps in zip(('LOD0', 'LOD1', 'LOD2', 'WHEEL0', 'WHEEL1', 'WHEEL2'), L + [far] + W): print(n, *kit.count(ps))
 
@@ -167,7 +168,8 @@ def bake(kind):
     for gi, (q, ps) in enumerate(groups.items()):
         if ST == 'all' or (ST == 'ao1' and gi == 0) or (ST == 'ao2' and gi > 0): a = low('occlusion', ps); run(a, obs, imgs['o'], 'AO', int(os.environ.get('BAKE_AO', 192)), *(q or (.014, .045))); bpy.data.objects.remove(a)
     if lone and ST in ('all', 'ao2'): a = low('occlusion_lone', lone); b.use_selected_to_active = False; [o.select_set(False) for o in bpy.context.selected_objects]; a.select_set(True); bpy.context.view_layer.objects.active = a; tex.image = imgs['o']; bpy.ops.object.bake(type='AO', use_clear=False, margin=3, use_selected_to_active=False); bpy.data.objects.remove(a); b.use_selected_to_active = True
-    for s, q in slots: s.material = q
+    if not m.get('bare'):           # BARE in the recipe: the normals come from the shapes alone. The paint's own flakes and orange peel are far too fine for this sheet and come out as roughness
+        for s, q in slots: s.material = q
     for o in wh + [ground]: bpy.data.objects.remove(o)
     cell = {}; used = []
     for p in left: cell.setdefault(p['name'], np.array([0., 0., 0.]) + [12. * (len(cell) % 12), 12. * (len(cell) // 12), 0.])
@@ -210,7 +212,7 @@ def write(kind):
     size = g.write(os.path.join(MODELS, kind + '.glb')); print(kind + '.glb', size)
     if os.path.exists(work(kind, kind + '_n.png')):
         n = Image.open(work(kind, kind + '_n.png')).convert('RGB'); o = Image.open(work(kind, kind + '_o.png')).convert('L')
-        n, o = sheet.clean(np.array(n), np.array(o, float) / 255, D['levels']); o = m.touch(o, D) if hasattr(m, 'touch') else o; n = sheet.smooth(n, [p for L in D['levels'] for p in L if p['name'].startswith(tuple(getattr(m, 'SMOOTH', ()))) and not p.get('side')]); n, o = Image.fromarray(n), Image.fromarray(np.uint8(np.clip(o, 0, 1) * 255 + .5))
+        n, o = sheet.clean(np.array(n), np.array(o, float) / 255, D['levels']); o = m.touch(o, D) if hasattr(m, 'touch') else o; n, o = m.repaint(n, o, D) if hasattr(m, 'repaint') else (n, o); n = sheet.smooth(n, [p for L in D['levels'] for p in L if p['name'].startswith(tuple(getattr(m, 'SMOOTH', ()))) and not p.get('side')]); n, o = Image.fromarray(n), Image.fromarray(np.uint8(np.clip(o, 0, 1) * 255 + .5))
         n.save(os.path.join(MODELS, kind + '_n.webp'), quality=90, method=6); o.convert('RGB').save(os.path.join(MODELS, kind + '_o.webp'), quality=80, method=6)
         print('pictures', os.path.getsize(os.path.join(MODELS, kind + '_n.webp')), os.path.getsize(os.path.join(MODELS, kind + '_o.webp')))
 
