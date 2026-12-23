@@ -75,7 +75,7 @@ async function car(t, color, h = H, x = X, z = Z) {
 async function snap(t, name, eye, at, zoom = 1) {
   await t.game((g, [e, a, n]) => {
     const v = window.__car, s = Math.sin(v.h), c = Math.cos(v.h), w = (p) => [v.x + p[0] * c + p[2] * s, v.y + p[1], v.z - p[0] * s + p[2] * c];
-    const list = g.game.vehicles.list; for (const o of [...list]) if (o !== v && Math.hypot(o.x - v.x, o.z - v.z) < 90) g.game.vehicles.remove(o);
+    const list = g.game.vehicles.list; for (const o of [...list]) if (o !== v && !(window.__keep ?? []).includes(o) && Math.hypot(o.x - v.x, o.z - v.z) < 90) g.game.vehicles.remove(o);
     g.view(...w(e), ...w(a)); g.step(n);
   }, [eye, at, +(opt.steps ?? 3)]);
   // The middle half of the frame: what a player sees at that size, without the empty road round it.
@@ -104,7 +104,14 @@ if (opt.cams) {
 }
 if (want('driver')) {
   await t.game((g) => { const v = window.__car; g.teleport(v.x + 2, v.z, 0); g.step(5); g.drive(v.id); g.step(20); });
-  await set(t, 'driver', { side: [[4.0, 1.3, 0.8], [0, 1.0, 0]], front: [[1.6, 1.5, 4.2], [0, 0.95, 0]] });
+  // --drivers 1: also a small driver, and a tall one in a cap (look.height runs from 0.9 to 1.14 in the game)
+  const people = opt.drivers ? [['', {}], ['_small', { height: 0.88, hat: null }], ['_tall', { height: 1.16, hat: 0x2a4a8a, hatKind: 'cap', capBack: false }]] : [['', {}]];
+  for (const [nm, patch] of people) {
+    const keep = await t.game((g, pt) => { const pr = g.game.player.person; window.__look ??= pr.look; pr.look = { ...window.__look, ...pt }; g.step(12); return 0; }, patch);
+    await set(t, 'driver' + nm, { side: [[4.0, 1.3, 0.8], [0, 1.0, 0]], front: [[1.6, 1.5, 4.2], [0, 0.95, 0]] });
+  }
+  await t.game((g) => { g.game.player.person.look = window.__look; g.step(4); });
+
   // The view from the driver's seat: three presses of the camera key.
   await t.game((g) => { const c = g.game.cam; g.view(); for (let i = 0; i < 6 && !c.cabv; i++) { g.game.input.pressed.add('camera'); g.step(2); } g.step(40); });
   await t.page.screenshot({ path: path.join(out, 'driver_view.png') });
@@ -135,4 +142,39 @@ errs.push(...t.errors); await t.close();
 if (want('wet')) { t = await open('season=summer'); await car(t, BLACK); await t.game((g) => { g.setWeather('rain', true); g.step(600); }); await set(t, 'wet', { front34: NEAR.front34, side: NEAR.side }); errs.push(...t.errors); await t.close(); }
 if (want('winter')) { t = await open('season=winter&snow=1'); await car(t, BLACK); await t.game((g) => g.step(300)); await set(t, 'winter', { front34: NEAR.front34, high: NEAR.high }); errs.push(...t.errors); await t.close(); }
 if (want('flakes')) { t = await open('season=winter&snow=' + (opt.snow ?? '0.45')); await car(t, BLACK); await t.game((g) => g.step(300)); await set(t, 'flakes', { front: [[0.5, 0.75, 4.6], [0, 0.6, 2.0]], grille: [[0.35, 0.6, 3.3], [0, 0.52, 2.0]] }); errs.push(...t.errors); await t.close(); }
+// Where the car lives: hooked behind the tow truck (the rigid tow of game/activities.ts), parked at a kerb between two other cars,
+// and driven through downtown with traffic. --only tow,parked,town
+if (want('tow')) {
+  t = await open('season=summer&road=dry'); await car(t, BLACK);
+  // the truck stands ahead of the car, as in tickTow: the car rides one half-length of each plus 0.7 m behind it
+  await t.game((g) => { const vs = g.game.vehicles, c = window.__car, tr = vs.spawn('tow', c.x, c.z, c.h, 0xe4572e), d = tr.hl + c.hl + 0.7; tr.x = c.x + Math.sin(c.h) * d; tr.z = c.z + Math.cos(c.h) * d; window.__keep = [tr]; g.step(5); });
+  await set(t, 'tow', { side: [[10, 1.6, 3.4], [0, 1.1, 3.4]], front34: [[6.5, 2.6, 11.5], [0, 1.0, 1.5]], rear34: [[-3.2, 1.8, -6.8], [0, 1.1, 0]], high: [[4, 5, -3], [0, 1, 3]] });
+  errs.push(...t.errors); await t.close();
+}
+if (want('parked')) {
+  t = await open('season=summer&road=dry'); await car(t, WHITE);
+  const spot = await t.game((g, [x, z]) => {
+    const P = g.game.plan.parking, vs = g.game.vehicles; g.teleport(-30, 0, 3.14); g.step(60);
+    const s = [...P].sort((a, b) => Math.hypot(a.x + 30, a.z) - Math.hypot(b.x + 30, b.z))[0];
+    for (const v of [...vs.list]) if (Math.hypot(v.x - s.x, v.z - s.z) < 40) vs.remove(v);
+    const near = P.filter((o) => o !== s && Math.hypot(o.x - s.x, o.z - s.z) < 15).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z)).slice(0, 2);
+    const c = vs.spawn('f150', s.x, s.z, s.h, 0xf1f2f0); window.__car = c; window.__keep = near.map((o, i) => vs.spawn(i ? 'hatch' : 'sedan', o.x, o.z, o.h, i ? 0x2f5d8a : 0x8a8d8f));
+    g.step(20); return [s.x, s.z, s.h, near.length, near.map((o) => Math.hypot(o.x - s.x, o.z - s.z).toFixed(1)).join(',')];
+  }, [X, Z]);
+  console.log('parked spot', JSON.stringify(spot));
+  await set(t, 'parked', { side: [[9, 1.5, 0], [0, 0.9, 0]], front34: [[3.5, 1.6, 8], [0, 0.8, 0]], high: [[3, 10, 3], [0, 0, 0]], rear34: [[-3.5, 1.6, -8], [0, 0.8, 0]] });
+  errs.push(...t.errors); await t.close();
+}
+if (want('town')) {
+  t = await open('season=summer&road=dry');
+  await t.game((g) => { const V = g.game.vehicles; for (const v of [...V.list]) V.remove(v); g.teleport(-30, -40, 3.14); g.step(150); });
+  await t.page.waitForTimeout(1500);
+  await t.game((g) => { g.spawnVehicle('f150', -30, -40, 3.14, 0xd9581c); const id = g.game.vehicles.list.find((v) => v.spec.kind === 'f150')?.id; g.drive(id ?? 'f150'); g.step(10); g.game.input.held.add('forward'); g.step(90); });
+  for (let i = 0; i < 3; i++) {
+    await t.game((g) => { g.step(110); });
+    await t.page.screenshot({ path: path.join(out, 'town_' + i + '.png') });
+  }
+  await t.game((g) => { g.game.input.held.delete('forward'); g.step(5); });
+  errs.push(...t.errors); await t.close();
+}
 console.log(JSON.stringify({ out, errors: errs.filter((e) => !/403|font/.test(e)).slice(0, 8) }));
