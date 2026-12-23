@@ -352,9 +352,10 @@ def recipe(sp, g):
                   hrings=((0, 0, 0, 1.), (0, .026, .9, .35)) if lod == 0 else FLAT, wide=.0025, blur=.007, blurall=True, name='Face'))
         n_ = 30 if lod == 0 else 14; ia = np.arange(n_) * 240 // n_
         add(grid(sp['Wheel_Lip'], 0, 0, iu=(0, 2, 5, 7) if lod == 0 else (0, 3, 7), iv=ia, mat='rim', tint=ALLOY, name='Lip'))
-        add(grid(sp['Wheel_Barrel'], 0, 0, iu=(0, 3, 6, 9, 12, 14) if lod == 0 else (0, 4, 9, 14), iv=ia, mat='rim', tint=.22, name='Barrel', flip=True, occ=.7))
+        add(grid(sp['Wheel_Barrel'], 0, 0, iu=(0, 3, 6, 9) if lod == 0 else (0, 4, 9), iv=ia, mat='rim', tint=.22, name='Barrel', flip=True, occ=.7))
         add(lathe([(.0001, .0125), (.175, .0125), (.175, -.0145)][::-1], 18 if lod == 0 else 8, 'Disc', 'rim', tint=.30)); add(lathe([(.0985, .0118), (.0945, .029), (.0001, .0305)][::-1], 10 if lod == 0 else 6, 'Hat', 'trim', tint=.06, flip=True))
-        add(lathe([(.183, -.018), (.05, -.034)][::-1], 14 if lod == 0 else 8, 'Shield', 'trim', tint=.004, flip=True)); add(grid(sp['Caliper'], 6 if lod == 0 else 4, 5 if lod == 0 else 4, mat='trim', tint=.10, out=(0, -.02, 0)))
+        # the shield closes the wheel for whoever looks in between the spokes (the game leaves out the back of Inner): its corners reach out through the barrel, which ends behind it
+        add(lathe([(.217 if lod == 0 else .229, -.030), (.05, -.034)][::-1], 14 if lod == 0 else 8, 'Shield', 'trim', tint=.004, flip=True)); add(grid(sp['Caliper'], 6 if lod == 0 else 4, 5 if lod == 0 else 4, mat='trim', tint=.10, out=(0, -.02, 0)))
         add(lathe([(.033, .073), (.029, .085), (.0001, .0845)][::-1], 14 if lod == 0 else 7, 'Cap', 'rim', tint=.5, smooth=80, flip=True))
         if lod == 0:
             for i, c in enumerate(SPk): add(lathe([(.0105, .084), (.0100, .090), (.0001, .0915)][::-1], 6, 'Lug_%d' % i, 'chrome', c=(.0675 * np.cos(c), 0, .0675 * np.sin(c)), tint=.5, chart='Lug', smooth=30, flip=True))
@@ -446,6 +447,8 @@ def recipe(sp, g):
         # the housing is a cone open at the back: a glass across it, or from behind one looks in
         r_ = m_['V'][m_['V'][:, 0] < m_['V'][:, 0].min() + 1e-3]; r_ = np.unique(np.round(r_, 4), axis=0); r_ = r_[np.argsort(np.arctan2(r_[:, 2] - r_[:, 2].mean(), r_[:, 1] - r_[:, 1].mean()))]; k_ = len(r_); N = np.tile([-1., 0, 0], (k_, 1))
         add(raw('Mirror_Glass', 'trim', r_, facing(r_, [(0, i, i + 1) for i in range(1, k_ - 1)], N), N=N, tint=.05, mark=DOOR_L, flat=False))
+        # points close to the middle were moved onto it, and a few paint triangles between them now stand upright in the car's middle: seen edge on, a dotted bright line down the bumper
+        for p in shell: p['F'] = p['F'][(np.abs(p['V'][p['F']][:, :, 1]) > 1e-6).any(1)]
         return out
     return dict(level=level, wheel=wheel, far=far)
 
