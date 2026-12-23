@@ -165,7 +165,7 @@ def recipe(sp, g):
             for k in ('U', 'L'): P('Grille_%s_Back' % k, mat='grille', tint=(.185, .19, .205), h=.15, tol=.003, rings=FLAT, chart='Grille_' + k)
 
         def lamps():
-            P('Lamp_Back', mat='trim', tint=DARK, h=.2, tol=.003, rings=FLAT)
+            P('Lamp_Back', mat='chrome', tint=.42, h=.2, tol=.003, rings=FLAT)
             P('Lamp_Lens', mat='lamp_head', tint=(.62, .66, .70), h=.13, emax=.16, tol=tol, rings=FLAT, gap=0)
             P('Lamp_Edge', mat='trim', tint=DARK, h=.3, tol=.004, rings=FLAT, emax=.25); P('Lamp_Bezel', mat='chrome', tint=CHROME, h=.3, tol=.004, rings=FLAT, emax=.25)
             P('Amber', mat='lamp_ind', tint=AMBER, h=.2, tol=.002, rings=FLAT, gap=0)
