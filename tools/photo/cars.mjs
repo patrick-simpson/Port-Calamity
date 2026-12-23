@@ -4,6 +4,8 @@
 // --q low|medium|high
 // --steps 3       game steps after each camera move (more lets the screen reflections settle)
 // --dist 1         the built game in dist/ (compressed models and texture sheets) in place of the source
+// --cams <json>    also these cameras, saved as match_<name>.png: { "side": [[eye], [target], lens in mm] } in the car's own frame
+//                  (x left, y up, z forward from the middle of the wheels), to set beside a render of the detailed car
 // Sets (--only): near (six cameras, black), close (lamp, tail, wheel, cabin, grille, badge), street, far, pop (the same
 // camera just inside and outside each switch of level), night, wet, winter, crash, driver (at the wheel, and
 // what the driver sees), colors (white, orange, black).
@@ -73,6 +75,10 @@ if (want('close')) await set(t, 'close', CLOSE);
 if (want('street')) await set(t, 'street', { front34: NEAR.front34, side: NEAR.side, rear34: NEAR.rear34 }, 3.1, 3);
 if (want('far')) await set(t, 'far', { front34: [[5, 3, 70], [0, 0.7, 0]], rear34: [[-5, 3, -70], [0, 0.7, 0]] }, 1, 6);
 if (want('pop')) for (const [n, d] of [['in', 12.6], ['out', 16.4]]) await snap(t, `pop_near_${n}`, [d * 0.5, 1.6, d * 0.85], [0, 0.7, 0]);
+if (opt.cams) {
+  const fov = await t.game((g) => g.game.camera.fov), wide = Math.tan(fov * Math.PI / 360) * +(opt.w ?? 1920) / +(opt.h ?? 1080);
+  for (const [n, [eye, at, mm]] of Object.entries(JSON.parse(fs.readFileSync(opt.cams, 'utf8')))) await snap(t, 'match_' + n, eye, at, 0.5 * wide / (18 / mm));
+}
 if (want('driver')) {
   await t.game((g) => { const v = window.__car; g.teleport(v.x + 2, v.z, 0); g.step(5); g.drive(v.id); g.step(20); });
   await set(t, 'driver', { side: [[4.0, 1.3, 0.8], [0, 1.0, 0]], front: [[1.6, 1.5, 4.2], [0, 0.95, 0]] });
