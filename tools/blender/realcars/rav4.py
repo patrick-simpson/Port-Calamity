@@ -329,7 +329,7 @@ def touch(ao, D):
     for L in D['levels']:
         for p in L:
             if p.get('side') or 'dark' not in p: continue
-            r, c, u = raster(p, p['UV'][:, 0], len(ao)); _r, _c, v = raster(p, p['UV'][:, 1], len(ao)); how, shapes = p['dark']; k = np.array(p['UV'][0]) - p['flat'][0]; q = shapely.points(u - k[0], v - k[1])
+            r, c, u = raster(p, p['UV'][:, 0], len(ao)); _r, _c, v = raster(p, p['UV'][:, 1], len(ao)); how, shapes = p['dark'][0], shapely.from_wkb(p['dark'][1]); k = np.array(p['UV'][0]) - p['flat'][0]; q = shapely.points(u - k[0], v - k[1])
             if how == 'line': d = shapely.distance(q, shapes); ao[r, c] *= np.clip((d - .0009) / .0016, .16, 1)
             else: d = np.where(shapely.contains(shapes, q), shapely.distance(q, shapes.boundary), -shapely.distance(q, shapes.boundary)); ao[r, c] = np.minimum(ao[r, c], 1) * np.clip(.5 - d / .003, .06, 1)
     return ao
@@ -437,6 +437,14 @@ def recipe(sp, g):
     T_ = lambda k: Polygon(TAIL.inv(sp[k]['S'].ev(*sp[k]['poly'].T))).buffer(0)
     tb = Polygon(TAIL.inv(sp['Tail_Wall_B']['G'][0])).buffer(0); th = Polygon(TAIL.inv(sp['Tail_Wall_H']['G'][0])).buffer(0)
 
+    def tuck(G):
+        """the pillar beside the rear glass reaches on under the quarter and under the spoiler: no light through the joints"""
+        G = G.copy(); n = unit(np.array([-.6, 1, .3])); G[:, 0] += unit(G[:, 3] - G[:, -4]) * .020 - n * .010; G[0] += unit(G[0] - G[8]) * .018 - n * .014; return G
+
+    def under(p, lo, hi):
+        """the outer edge of the rear glass, pressed in under the pillar beside it (hi at the top, lo at the lamps)"""
+        V = p['V']; V += (V[:, 1:2] > .55) * np.interp(V[:, 2:], [1.20, 1.46], [lo, hi]) * [.755, -.252, -.605]
+
     def level(lod):
         near = lod == 0; out = []; add = lambda p: (out.extend(p) if isinstance(p, list) else out.append(p), p)[1]
         tol, tolf = (.0016, .0024) if near else (.0026, .0034); gapmin = .0044 if near else .0060; one = lambda *o: o if near else (0.,)
@@ -462,7 +470,7 @@ def recipe(sp, g):
         F_('Nose', NOSE, h=.18, emax=.18, blur=.008, tol=.0026 if near else .0036, hrings=((0, 0, 0, 1.), (0, .020, .9, .2)), **sm)
         P('Nose_Lip', h=.25, emax=.25, tol=.003 if near else .004, blur=.02, blurall=True)
         G('Spoiler_Top', 9 if near else 7, 4 if near else 3, 'paint', out='up'); G('Spoiler_Edge', 9 if near else 7, 3 if near else 2, 'paint', out='dir:-1,0.3,0'); G('Spoiler_Under', 7 if near else 5, 3 if near else 2, 'gloss', .012, out='dir:-1,0,-.6')
-        G('Hatch_Pillar', 7 if near else 5, 4 if near else 3, 'gloss', GLOSS, out='dir:-.6,1,.2')
+        G('Hatch_Pillar', 7 if near else 5, 4 if near else 3, 'gloss', GLOSS, out='dir:-.6,1,.2', xf=tuck, iv=[0, 3, 13, 16] if near else [0, 3, 14])
         # ── gray cladding ──
         cl = dict(tint=CLAD, mat='trim', rings=FOLD); fl = dict(cl, rings=((.0, .0, .55, 1.), (0, .034, .95, .35)))
         for k in ('Clad_Arch_F0', 'Clad_Arch_R0', 'Clad_Arch_R1'): P(k, **fl, h=.25, tol=.0036 if near else .0055, emax=.25, off=0., blur=.02, blurall=True)
@@ -477,7 +485,7 @@ def recipe(sp, g):
             hs = [np.array(biggest(panes[w].buffer(-.002)).exterior.coords)[:-1] for w in gl]; add(panel(dict(on(q, sp[s]['S']), holes=hs), name='Frame_' + k, off=-.0010, mark=m, **fr))
         gl = dict(mat='glass', rings=FLAT, h=.34, emax=.4, tol=.003 if near else .004, gap=-.012, off=-.0045); P('Glass_Front', **gl, mark=DOOR_L)
         for k in ('Glass_Rear', 'Glass_Rear_Fixed', 'Glass_Quarter'): a = P(k, **gl); a['alpha'] = 1.5
-        P('Windscreen', **dict(gl, off=-.003)); a = P('Glass_Tailgate', **dict(gl, off=-.004)); a['alpha'] = 1.5; a = P('Sunroof', mat='gloss', tint=.008, h=.3, emax=.35, tol=.003, rings=FLAT, gap=-.004, off=-.003)
+        P('Windscreen', **dict(gl, off=-.003)); a = P('Glass_Tailgate', **dict(gl, off=-.004)); a['alpha'] = 1.5; under(a, .004, .015); a = P('Sunroof', mat='gloss', tint=.008, h=.3, emax=.35, tol=.003, rings=FLAT, gap=-.004, off=-.003)
         rb = dict(mat='trim', tint=RUBBER, h=.2, tol=tolf, rings=((0, 0, .2, 1.),), emax=.14, off=.0004)
         for k, m in (('Window_Moulding_1', DOOR_L), ('Window_Moulding_2', 0), ('Window_Moulding_3', 0)): P(k, **dict(rb, emax=.2), mark=m)
         ch = dict(mat='chrome', tint=CHROME, h=.2, tol=.0018 if near else .003, rings=((0, 0, .3, 1.),), off=.0022)
@@ -502,8 +510,9 @@ def recipe(sp, g):
         # ── fog lamp in its pocket ──
         G('Fog_Pocket_Wall', 2, 14 if near else 9, 'trim', PLASTIC, out='in:%f,%f,.62' % tuple(LOW.ev(np.array([.85]), np.array([.62]))[0][:2] + [.3, .1])); fo = sp['Fog_Louvre']
         add(panel(dict(fo, holes=[]), mat='trim', tint=PLASTIC, tol=.004, h=.4, emax=.4, min_edge=.01, rings=FLAT, gap=-.006, name='Fog_Louvre'))
-        if near: G('Fog_Tunnel', 2, 10, 'trim', PLASTIC, iu=(0, 5), out='in:%f,%f,%f' % tuple(sp['Fog_Tunnel']['G'].reshape(-1, 3).mean(0))); G('Fog_Refl', 3, 8, 'chrome', .9, out='in:2,1.6,.62')
-        else: G('Fog_Refl', 2, 8, 'chrome', .9, out='in:2,1.6,.62', iu=(0, 89))
+        n = 10 if near else 8; q = sp['Fog_Tunnel']['G']; a = unit(q[2].mean(0) - q[5].mean(0)); G('Fog_Tunnel', 3 if near else 2, n, 'trim', PLASTIC, iu=(0, 2, 4) if near else (2, 4), iv=(np.arange(n) * 96) // n, out='dir:%f,%f,%f' % tuple(a))        # the collar
+        r = q[4][(np.arange(n) * 96) // n] + a * .0055; c = r.mean(0); e = unit(np.cross([0, 0, 1.], a)); f = np.cross(a, e); d = np.r_[[c], r]        # the lamp: a round face whose normals are a bowl's
+        N = unit(a - .75 * unit(d - c + 1e-9) * (np.arange(n + 1) > 0)[:, None]); k = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)]; add(raw('Fog_Face', 'chrome', d, facing(d, k, np.tile(a, (n + 1, 1))), N=N, UV=np.c_[(d - c) @ e, (d - c) @ f], tint=.9, flat=False))
         # ── headlamp: black border, the white frame, a gray plate sunk behind it with three bowls and the turn lamp ──
         lf = dict(tol=.0010 if near else .0018, h=.2, emax=.12, rings=FLAT, min_edge=.0025); eye = 'in:3,2.2,1.0'
         if near:
@@ -591,8 +600,8 @@ def recipe(sp, g):
         """hands touch() what to draw on the picture: in the panel's own flat measure, before the sheet moves it"""
         for p in out:
             if p['name'] == 'Quarter' and near:
-                q = np.array([.0, .0]); c = np.array(PG('Quarter').representative_point().coords[0]); a, b = LOW.jac(c[:1], c[1:]); M = np.array([np.linalg.norm(a), np.linalg.norm(b)]); f = G_['fuel']; p['dark'] = ('line', LineString(close(f) * M)); p['flat'] = p['UV']
-            if 'cells' in p: M = p.pop('M'); p['dark'] = ('cells', shapely.affinity.scale(p.pop('cells'), M[0], M[1], origin=(0, 0))); p['flat'] = p['UV']
+                q = np.array([.0, .0]); c = np.array(PG('Quarter').representative_point().coords[0]); a, b = LOW.jac(c[:1], c[1:]); M = np.array([np.linalg.norm(a), np.linalg.norm(b)]); f = G_['fuel']; p['dark'] = ('line', shapely.to_wkb(LineString(close(f) * M))); p['flat'] = p['UV']
+            if 'cells' in p: M = p.pop('M'); p['dark'] = ('cells', shapely.to_wkb(shapely.affinity.scale(p.pop('cells'), M[0], M[1], origin=(0, 0)))); p['flat'] = p['UV']        # as bytes: Blender's Python has no shapely, and it reads these too
 
     # ── the wheel: X forward, Y outward, Z up, hub at the origin ──
     ALLOY = (.44, .445, .455)
@@ -696,7 +705,7 @@ def recipe(sp, g):
             for _ in range(60):
                 i = np.clip(np.searchsorted(T, t) - 1, 0, 4); a, b = R[i], R[i + 1]; u, v = t - T[i], T[i + 1] - t; have = a * b * np.sin(u + v) / (a * np.sin(u) + b * np.sin(v)); lack = np.clip(r / have - 1, 0, None)
                 for j in range(6): m_ = (i == j) | (i == j - 1); R[j] *= 1 + (lack[m_].max() * .5 if m_.any() else 0)
-            P = np.c_[c[0] + R * np.cos(T), np.full(6, .87), c[1] + R * np.sin(T)]; q = LOW.inv(P); P = LOW.ev(*q.T) - LOW.normal(*q.T) * .012; V = np.r_[P, [(c[0], .48, c[1] + .03)]]; N = unit(np.r_[np.c_[-np.cos(T), np.full(6, .3), -np.sin(T) - .4], [(0, 1., -.3)]])
+            P = np.c_[c[0] + R * np.cos(T), np.full(6, .87), c[1] + R * np.sin(T)]; q = LOW.inv(P); P = LOW.ev(*q.T) - LOW.normal(*q.T) * .007; V = np.r_[P, [(c[0], .48, c[1] + .03)]]; N = unit(np.r_[np.c_[-np.cos(T), np.full(6, .3), -np.sin(T) - .4], [(0, 1., -.3)]])
             return raw('Arch_Liner', 'trim', V, facing(V, [(j, j + 1, 6) for j in range(5)], np.tile([0, 1., 0], (7, 1))), N=N, tint=.004, flat=False)
         # ── nose, sides and tail in one sheet ──
         hx = sp['Hood']['poly']; X = sp['Hood']['S'].ev(*hx.T); X = X[(X[:, 0] > .35) & (X[:, 2] < 1.02)]; hq = LOW.inv(X); hq = hq[np.argsort(hq[:, 0])]; hq = hq[hq[:, 0] > 0]; brow = Polygon(np.r_[[(-.05, .86)], [(-.05, hq[0, 1] + .014)], hq + np.c_[0 * hq[:, 0], np.interp(hq[:, 0], [.58, .72], [.014, .001])], [(hq[-1, 0], .86)]])
@@ -731,7 +740,7 @@ def recipe(sp, g):
         # ── hood, roof, glass, spoiler ──
         F_ = dict(rings=FLAT, h=.42, emax=.60, tol=.0055, min_edge=.02, blur=.02, blurall=True, wide=.006)
         add(folded(sp['Hood'], (), pl('Hood', 0), mat='paint', emaxf=.5, tolf=.008, **dict(F_, gap=-.010, h=.44, emax=.7, tol=.012))); S_ = sp['Roof']['S']; add(regions(S_, Polygon(PG('Roof').convex_hull).buffer(.010, join_style=2).simplify(.012).intersection(box(0, -9, 9, 9)), [('Sunroof', poly((-.1, -1.965), (.392, -1.965), (.392, -1.145), (-.1, -1.145)), 'gloss', .008)], ('paint', None), h=.6, tol=.016, emax=.9, blur=.02, open_=lambda q: q[:, 0] < 1.5e-3, name='Roof'))
-        for k, w, o in (('Windscreen', .014, 0.), ('Glass_Tailgate', .028, -.022)): add(panel(sp[k], mat='glass', **dict(F_, gap=-w, off=o, tol=.022)))
+        for k, w, o in (('Windscreen', .014, 0.), ('Glass_Tailgate', .028, -.022)): q = add(panel(sp[k], mat='glass', **dict(F_, gap=-w, off=o, tol=.022))); under(q, .014, .042) if k[0] == 'G' else 0
         q = add(grid(sp['Spoiler_Top'], 4, 3, mat='paint', out='up', xf=lambda G: G + np.linspace(1, 0, G.shape[1])[None, :, None] ** 8 * [.02, 0, -.004])); e = q['V'].reshape(4, 3, 3)[:, -1]; q = add(grid(sp['Spoiler_Under'], 4, 2, mat='trim', tint=.008, out='dir:-1,0,-.6', xf=lambda G: G + [-.012, 0, -.004])); q['V'][::2] = e        # the very points of the edge above: no line can open there
         
         V = np.r_[CANT.ev(np.array([-3.050, -3.3125, -3.575]), np.array([.628, .485, .342])), [(-3.204, .556, 1.520), (-3.362, .592, 1.326), (-3.518, .627, 1.176)]]; N = np.tile([-.15, .87, .49], (6, 1))        # the pillar beside the rear glass starts on the quarter's own edge points
