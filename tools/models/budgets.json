@@ -1,5 +1,5 @@
 {
-  "_about": "Per-file ceilings for tools/models/check.mjs. Seeded from measured values + 3%; tighten after each shrink unit. Unit V6 (Dec 11) raised person_m/f deliberately (scarf, cross-body bag, hair clump cards on crowns, curls and pony tails): today's size + 3%; shipped +~0.10 MB for both. Dec 22: cars_far.glb lost its wheels (the game draws one for all). f150, outback, rav4 and cars_far2.glb are ceilings set before the files existed, the triangles from tools/blender/realcars/check.py: bring them down to 3% above the real files when those are in.",
+  "_about": "Per-file ceilings for tools/models/check.mjs. Seeded from measured values + 3%; tighten after each shrink unit. Unit V6 (Dec 11) raised person_m/f deliberately (scarf, cross-body bag, hair clump cards on crowns, curls and pony tails): today's size + 3%; shipped +~0.10 MB for both. Dec 22: cars_far.glb lost its wheels (the game draws one for all). f150, outback, rav4 and cars_far2.glb are ceilings set before the files existed, the triangles from tools/blender/realcars/check.py: bring them down to 3% above the real files when those are in. Dec 23: f150 and cars_far2.glb set to 3% above the real files (cars_far2 holds the F-150 only until the other two are in).",
   "files": {
     "boats.glb": {
       "maxBytes": 313199,
@@ -30,8 +30,8 @@
       "maxTriangles": 23980
     },
     "cars_far2.glb": {
-      "maxBytes": 205000,
-      "maxTriangles": 4544
+      "maxBytes": 54088,
+      "maxTriangles": 1378
     },
     "casino.glb": {
       "maxBytes": 2839047,
@@ -82,8 +82,8 @@
       "maxTriangles": 17235
     },
     "f150.glb": {
-      "maxBytes": 1200000,
-      "maxTriangles": 27752
+      "maxBytes": 1114011,
+      "maxTriangles": 27034
     },
     "flamer.glb": {
       "maxBytes": 167672,
