@@ -32,7 +32,7 @@ def run():
 # -- what the bake needs to know (realcars.py) --
 CLEAR = {'glass', 'glass_side', 'glass_dark', 'lens', 'lensin', 'redclear', 'amberclear', 'ribclear', 'frit', 'lensmark', 'mirror', 'tyre', 'tyreplain', 'tyrewhite'}      # see-through or not the car's
 SKIP = r'(FL|FR|RL|RR)_.*|Ground|Backdrop|Stone.*|Trees'        # the wheels (placed four times) and the setting
-TWIN = {}                   # small part -> the detailed objects it stands for: filled in by recipe()
+TWIN = {'Arch_Liner_F_Out': ('Arch_Liner_F',), 'Arch_Liner_R_Out': ('Arch_Liner_R',), 'Bed_Front_Out': ('Bed_Front',), 'Plate': ('Plate_R',), 'Plate_No': tuple('Plate_Char_%d' % i for i in range(7))}                   # small part -> the detailed objects it stands for
 REACH = [(('Seat_', 'Rear_', 'Headrest', 'Console', 'Room_Mirror', 'Camera_Pod'), .040, .100)]
 PLAIN = {}
 DRIVER = (.37, .55, 0.)
@@ -85,8 +85,8 @@ def recipe(sp, g):
 
     def level(lod):
         near = lod == 0; out = []; add = lambda p: (out.extend(p) if isinstance(p, list) else out.append(p), p)[1]
-        tol, tolf = (.0016, .0024) if near else (.0026, .0034); edge = ROUND if near else FOLD; gapmin = .0044 if near else .0060
-        fine = dict(tol=tol, h=.084, emax=.088, rings=edge); rest = dict(tol=tol if near else .003, h=.125 if near else .15, emax=.14 if near else .17, rings=FOLD)
+        tol, tolf = (.0016, .0024) if near else (.0026, .0034); edge = {'ROUND': ROUND, 'FOLD': FOLD, 'FLAT': FLAT}[os.environ.get('SKINR', 'FLAT')]; gapmin = .0044 if near else .0060
+        fine = dict(tol=tol, h=.084, emax=.088, rings=edge); rest = dict(tol=tol if near else .0034, h=.125 if near else .18, emax=.14 if near else .20, rings=FLAT)
 
         def P(key, mat=None, tint=None, base=rest, **k):
             s = sp[key]; k = dict(base, **k); k.setdefault('gap', max(s['gap'], gapmin) if s['gap'] > .0015 else s['gap']); return add(panel(s, mat=mat, tint=tint, **k))
@@ -95,7 +95,7 @@ def recipe(sp, g):
 
         def oval(name, S, c, a, b, off, mirror=False, k=.80, n=0):
             """a plain oval where the maker's badge would sit: chrome rim, dark middle (swap this one function for a real mark)"""
-            n = n or (16 if near else 12); t = np.linspace(0, 2 * np.pi, n, endpoint=False); e = lambda q: np.c_[c[0] + a * q * np.cos(t), c[1] + b * q * np.sin(t)]; P_ = []
+            n = n or (12 if near else 8); t = np.linspace(0, 2 * np.pi, n, endpoint=False); e = lambda q: np.c_[c[0] + a * q * np.cos(t), c[1] + b * q * np.sin(t)]; P_ = []
             N = np.repeat(unit(S.normal(c[0] + a * np.cos(t), c[1] + b * np.sin(t)).mean(0))[None], n, 0); W = lambda p, o: S.ev(p[:, 0], p[:, 1]) + N * o
             r0, r1, r2, r3 = W(e(1.), 0.), W(e(.97), off), W(e(k), off), W(e(k - .04), off * .55); out_ = unit(r1 - r1.mean(0)); j = np.roll(np.arange(n), -1)
             V = np.r_[r0, r1, r2, r3]; Nn = np.r_[out_, unit(N + out_ * .5), unit(N - out_ * .5), -out_]; F = [f for q in range(3) for i in range(n) for f in ((q * n + i, q * n + j[i], (q + 1) * n + j[i]), (q * n + i, (q + 1) * n + j[i], (q + 1) * n + i))]
@@ -108,10 +108,33 @@ def recipe(sp, g):
         def ovalof(key, name, off):
             q = sp[key]['poly']; c = (q.max(0) + q.min(0)) / 2; a, b = np.ptp(q, axis=0) / 2; return oval(name, sp[key]['S'], c, a, b, off)
 
+        def plate():
+            # a made-up plate: a pale sheet and my own letters, seen from behind (never the recorded characters)
+            pt = sp['Plate_R']; c = (pt['poly'].max(0) + pt['poly'].min(0)) / 2; p0 = pt['S'].ev(c[:1], c[1:])[0]; x = p0[0] - .0075
+            add(panel(dict(pt, holes=[], off=.004), mat='trim', tint=(.72, .73, .74), tol=.002, h=.4, emax=.5, rings=FLAT, name='Plate', gap=0))
+            if not near: return
+            V, Fc = [], []; w, h, pitch, t = .026, .056, .0355, .0055; text = 'MTL 2670'
+            for k, ch in enumerate(text):
+                if ch == ' ': continue
+                yc = p0[1] - (k - (len(text) - 1) / 2) * pitch
+                for x0, y0, x1, y1 in np.array(STROKES[ch].split(), float).reshape(-1, 4):
+                    a, b = np.array([x0 * w, y0 * h]), np.array([x1 * w, y1 * h]); d = (b - a) / np.hypot(*(b - a)); n = np.array([-d[1], d[0]]) * t / 2; a, b = a - d * t / 2, b + d * t / 2; q = np.array([a - n, b - n, b + n, a + n]); i = len(V)
+                    V += [(x, yc - (u - w / 2), p0[2] - h / 2 + v) for u, v in q]; Fc += [(i, i + 1, i + 2), (i, i + 2, i + 3)]
+            V = np.array(V); Fc = np.array(Fc); f = V[Fc]; bad = np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0])[:, 0] > 0; Fc[bad] = Fc[bad][:, ::-1]
+            add(raw('Plate_No', 'trim', V, Fc, N=np.tile([-1., 0, 0], (len(V), 1)), mirror=False, tint=(.02, .03, .10), flat=False))
+
+        def wall():
+            # the engine bay's side, out to the front corner: from the front, through a wheel arch, one must not see the other side's inner skin
+            add(grid(np.array([[(-.38, .60, .42), (-.38, .60, 1.12)], [(.62, .60, .42), (.62, .60, 1.12)]]), 2, 2, name='Nose_Side', mat='trim', tint=DARK, out='dir:0,1,0', mirror=True))
+
+        def shell():
+            # dark sheets behind the openings, so that nothing shows daylight through the nose
+            Gd('Firewall', 4, 3, 'trim', DARK, out='dir:1,0,0'); Gd('Radiator', 4, 3, 'trim', DARK, out='dir:1,0,0'); Gd('Nose_Top', 3, 3, 'trim', DARK, out='up'); wall(); P('Air_Dam', mat='trim', tint=CLAD, h=.3, tol=.004, rings=FLAT, emax=.3, gap=0); P('Bumper_Filler', mat='trim', tint=DARK, h=.3, tol=.004, rings=FLAT, emax=.3, gap=0)
+
         def skin():
             P('Wing', base=fine, wide=.004, blur=.02, holes=[])
             P('Door_F', base=fine, mark=DOOR_L, holes=[], wide=.004); P('Door_R', base=fine, holes=[], wide=.004)
-            P('Hood', base=fine, mark=HOOD, wide=.004)
+            P('Hood', base=fine, mark=HOOD, wide=.004, blur=.02)
             P('Cab_side', blur=.02, wide=.004); P('Roof', blur=.02, wide=.004); P('Bed_side', holes=[], blur=.02, wide=.004); P('Valance', blur=.02, wide=.004)
             sp['Tailgate']['bump'] = None; P('Tailgate', blur=.02, wide=.004)
 
@@ -124,36 +147,36 @@ def recipe(sp, g):
             P('Applique_F', **fr, mark=DOOR_L); P('Applique_R', **fr)
             rb = dict(mat='trim', tint=RUBBER, h=.2, tol=tolf, rings=FLAT, emax=.14)
             P('Glass_Run_F', **rb, mark=DOOR_L); P('Glass_Run_R', **rb)
-            Gd('Belt_F', 22, 3, 'trim', RUBBER, mark=DOOR_L, out='dir:0,1,0'); Gd('Belt_R', 18, 3, 'trim', RUBBER, out='dir:0,1,0')
-            Gd('Roof_Ditch', 26, 3, 'trim', RUBBER, out='up'); Gd('Screen_Trim', 16, 3, 'trim', RUBBER, out='up'); Gd('Screen_Trim_T', 20, 3, 'trim', RUBBER, out='up')
-            Gd('Back_Seal', 30, 3, 'trim', RUBBER, out=(-1, 0, 1))
+            Gd('Belt_F', 14 if near else 9, 2, 'trim', RUBBER, mark=DOOR_L, out='dir:0,1,0'); Gd('Belt_R', 12 if near else 8, 2, 'trim', RUBBER, out='dir:0,1,0')
+            Gd('Roof_Ditch', 14 if near else 10, 2, 'trim', RUBBER, out='up'); Gd('Screen_Trim', 8 if near else 6, 2, 'trim', RUBBER, out='up'); Gd('Screen_Trim_T', 10 if near else 6, 2, 'trim', RUBBER, out='up')
+            Gd('Back_Seal', 14 if near else 8, 2, 'trim', RUBBER, out=(-1, 0, 1))
 
         def chrome():
-            ch = dict(mat='chrome', tint=CHROME, h=.2, tol=.0024 if near else .003, rings=((.0022, .0, .25, 1.), (.0, .004, .9, .7)) if near else ((0, 0, .15, 1.),))
+            ch = dict(mat='chrome', tint=CHROME, h=.2, tol=.0024 if near else .003, rings=FOLD if near else FLAT)
             P('Band', **ch); P('Bumper_F', **ch); P('Bumper_R', **ch)
             for q, m_ in ((0, DOOR_L), (1, 0)):
-                Gd('Handle_%d' % q, 9 if near else 5, 6 if near else 5, 'chrome', CHROME, mark=m_); Gd('Handle_Base_%d' % q, 7 if near else 4, 3, 'trim', .02, mark=m_, out='dir:0,1,0')
+                Gd('Handle_%d' % q, 6 if near else 4, 4 if near else 3, 'chrome', CHROME, mark=m_); Gd('Handle_Base_%d' % q, 5 if near else 3, 3, 'trim', .02, mark=m_, out='dir:0,1,0')
 
         def face():
-            P('Grille_Frame_0', mat='gloss', tint=.03, h=.2, tol=.003, rings=FOLD, emax=.2)
+            P('Grille_Frame_0', mat='gloss', tint=.03, h=.3, tol=.005, rings=FLAT, emax=.25)
             for k in ('U', 'L'): P('Grille_%s_Back' % k, mat='grille', tint=(.185, .19, .205), h=.15, tol=.003, rings=FLAT, chart='Grille_' + k)
 
         def lamps():
             P('Lamp_Back', mat='trim', tint=DARK, h=.2, tol=.003, rings=FLAT)
             P('Lamp_Lens', mat='lamp_head', tint=(.62, .66, .70), h=.13, emax=.16, tol=tol, rings=FLAT, gap=0)
-            P('Lamp_Edge', mat='trim', tint=DARK, h=.2, tol=.002, rings=FLAT); P('Lamp_Bezel', mat='chrome', tint=CHROME, h=.2, tol=.002, rings=FLAT)
+            P('Lamp_Edge', mat='trim', tint=DARK, h=.3, tol=.004, rings=FLAT, emax=.25); P('Lamp_Bezel', mat='chrome', tint=CHROME, h=.3, tol=.004, rings=FLAT, emax=.25)
             P('Amber', mat='lamp_ind', tint=AMBER, h=.2, tol=.002, rings=FLAT, gap=0)
             P('Fog_Bezel', mat='trim', tint=CLAD, h=.2, tol=.002, rings=FLAT); P('Fog_Lens', mat='lamp_head', tint=(.62, .66, .70), h=.2, tol=.002, rings=FLAT, gap=0)
 
         def tail():
-            P('Tail_Seal', mat='gloss', tint=GLOSS, h=.2, tol=.002, rings=FLAT); P('Tail_Rim', mat='lamp_tail', tint=RED, h=.2, tol=.002, rings=FLAT); P('Tail_Red_0', mat='lamp_tail', tint=REDDARK, h=.2, tol=.002, rings=FLAT)
+            P('Tail_Seal', mat='gloss', tint=GLOSS, h=.3, tol=.004, rings=FLAT, emax=.25); P('Tail_Rim', mat='lamp_tail', tint=RED, h=.3, tol=.004, rings=FLAT, emax=.25); P('Tail_Red_0', mat='lamp_tail', tint=REDDARK, h=.3, tol=.004, rings=FLAT, emax=.25)
             P('Tail_Up_Cover', mat='lamp_brake', tint=REDHOT, h=.2, tol=.002, rings=FLAT, gap=0); P('Tail_Lo_Cover', mat='lamp_brake', tint=REDHOT, h=.2, tol=.002, rings=FLAT, gap=0)
             P('Rev_Clear', mat='lamp_rev', tint=(.85, .86, .88), h=.2, tol=.002, rings=FLAT, gap=0)
-            add(ovalof('Badge_R_field', 'Badge_Rear', .006)); add(ovalof('Badge_F_field', 'Badge_Front', .006))
+            add(ovalof('Badge_R_field', 'Badge_Rear', .006)); add(ovalof('Badge_F_field', 'Badge_Front', .006)); plate()
 
         def side():
             # mirrors: black housing, a glass, an arm and a foot; the door carries them
-            Gd('Mirror_Shell', 12 if near else 9, 7 if near else 5, 'trim', CLAD, mark=DOOR_L); P('Mirror_Glass', mat='chrome', tint=.55, h=.2, tol=.003, rings=FLAT, mark=DOOR_L, gap=0)
+            Gd('Mirror_Shell', 9 if near else 7, 5 if near else 4, 'trim', CLAD, mark=DOOR_L); P('Mirror_Glass', mat='chrome', tint=.55, h=.2, tol=.003, rings=FLAT, mark=DOOR_L, gap=0)
             Gd('Mirror_Arm', 4, 5 if near else 4, 'trim', CLAD, mark=DOOR_L); P('Mirror_Foot', mat='trim', tint=CLAD, h=.2, tol=.003, rings=FLAT, mark=DOOR_L); P('Mirror_Back', mat='trim', tint=CLAD, h=.2, tol=.004, rings=FLAT, mark=DOOR_L)
             if near:
                 for k in sorted(sp):
@@ -167,26 +190,27 @@ def recipe(sp, g):
             for k in ('Step_Bracket', 'Step_Bracket.2', 'Step_Bracket.3'): Gd(k, 4, 3, 'trim', .02, out='dir:0,1,0')
 
         def bed():
-            Gd('Bed_Tub', 14 if near else 9, 14 if near else 9, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 6, 5, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Gate_Inner', 5, 5, 'trim', .026, out='dir:1,0,0')
-            Gd('Rail_Cap', 20 if near else 12, 4, 'trim', CLAD, out='up'); Gd('Gate_Cap', 8, 3, 'trim', CLAD, out='up'); Gd('Bed_Post', 3, 3, 'trim', .03, out='in:-4.5,.2,1.1')
+            Gd('Bed_Tub', 10 if near else 7, 10 if near else 7, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 6, 5, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 6, 5, 'trim', .026, out=(-3.9, .4, 1.1), name='Bed_Front_Out', chart='Bed_Front'); Gd('Gate_Inner', 5, 5, 'trim', .026, out='dir:1,0,0')
+            Gd('Rail_Cap', 14 if near else 10, 3, 'trim', CLAD, out='up'); Gd('Gate_Cap', 8, 3, 'trim', CLAD, out='up'); Gd('Bed_Post', 3, 3, 'trim', .03, out='in:-4.5,.2,1.1')
 
         def under():
-            Gd('Frame', 12, 5, 'trim', .03); Gd('Rear_Axle', 6, 7, 'trim', .03); Gd('Exhaust', 10, 6, 'trim', .06); Gd('Spare', 8, 10, 'trim', .02)
+            Gd('Frame', 8, 4, 'trim', .03); Gd('Rear_Axle', 6, 7, 'trim', .03); Gd('Exhaust', 8, 5, 'trim', .06); Gd('Spare', 7 if near else 6, 8 if near else 6, 'trim', .02)
             Gd('Bed_Under', 10, 4, 'trim', .02, out='dir:0,0,-1'); Gd('Floor_Pan', 8, 3, 'trim', .02, out='dir:0,0,-1')
-            for k in ('Arch_Liner_F', 'Arch_Liner_R'): Gd(k, 9, 9 if near else 6, 'trim', .008, out='in:%f,.7,.4' % (0. if k[-1] == 'F' else -3.683))
+            for k in ('Arch_Liner_F', 'Arch_Liner_R'):
+                x_ = 0. if k[-1] == 'F' else -3.683; Gd(k, 7 if near else 6, 7 if near else 5, 'trim', .008, out='in:%f,.7,.4' % x_); Gd(k, 7 if near else 6, 7 if near else 5, 'trim', .008, out=(x_, .7, .4), name=k + '_Out', chart=k)
 
         def cabin():
             c_ = lambda k: (lambda c: (c.max(0) + c.min(0)) / 2)(sp[k]['G'].reshape(-1, 3))
-            se = lambda a, b: (a, b) if near else (max(a - 1, 4), max(b - 2, 5))
-            for k, a_, b_ in (('Seat_Base', 6, 8), ('Seat_Back', 6, 8), ('Headrest', 5, 6), ('Rear_Base', 5, 7), ('Rear_Back', 5, 7), ('Rear_Headrest', 4, 5)): Gd(k, *se(a_, b_), 'seat', SEAT, out=c_(k))
+            se = lambda a, b: (a, b) if near else (max(a - 1, 3), max(b - 2, 4))
+            for k, a_, b_ in (('Seat_Base', 5, 6), ('Seat_Back', 5, 6), ('Headrest', 4, 5), ('Rear_Base', 5, 6), ('Rear_Back', 5, 6), ('Rear_Headrest', 4, 4)): Gd(k, *se(a_, b_), 'seat', SEAT, out=c_(k))
             Gd('Dash_Top', 6 if near else 5, 5, 'interior', .022, out='up'); Gd('Dash_Front', 5 if near else 3, 4, 'interior', (.10, .10, .10), out='in:-1.6,0,1.2')
             Gd('Headlining', 5 if near else 4, 4 if near else 3, 'interior', LIGHT, out='in:-2,0,1.0'); Gd('Carpet', 5, 3, 'interior', .012, out='up'); Gd('Console', 5, 6, 'interior', .016, out=c_('Console'))
-            Gd('Wheel_Rim', 12, 4, 'interior', .018, out=None)
+            Gd('Wheel_Rim', 10 if near else 8, 3, 'interior', .018, out=None)
             for q in 'FR':
-                for k in ('Top', 'Mid', 'Low'): Gd('Door_%s_%s' % (k, q), 6 if near else 4, 3, 'interior', .02 if k != 'Mid' else .12, out='in:-1.6,0,1.0', mark=DOOR_L if q == 'F' else 0)
+                for k in ('Top', 'Mid', 'Low'): Gd('Door_%s_%s' % (k, q), 5 if near else 4, 2, 'interior', .02 if k != 'Mid' else .12, out='in:-1.6,0,1.0', mark=DOOR_L if q == 'F' else 0)
             for k in 'ABC': Gd('Trim_' + k, 8 if near else 5, 3, 'interior', LIGHT, out='in:-1.9,0,1.2')
 
-        fn = dict(skin=skin, glass=glass, trim=trim, chrome=chrome, face=face, lamps=lamps, tail=tail, side=side, boards=boards, bed=bed, under=under, cabin=cabin)
+        fn = dict(shell=shell, skin=skin, glass=glass, trim=trim, chrome=chrome, face=face, lamps=lamps, tail=tail, side=side, boards=boards, bed=bed, under=under, cabin=cabin)
         for k in (GROUPS or fn): fn[k]()
         return out
 
@@ -226,7 +250,33 @@ def recipe(sp, g):
             if p['name'] not in ('Tyre', 'Lettering', 'Inner'): p['V'] = p['V'] * kk
         return out
 
-    def far(): return []
+    def far():
+        from shapely.ops import unary_union
+        out = []; add = lambda p: (out.extend(p) if isinstance(p, list) else out.append(p), p)[1]
+        def lowpoly(k): q = sp[k]; return LOW.inv(q['S'].ev(q['poly'][:, 0], q['poly'][:, 1]))
+        PG = lambda k: Polygon(lowpoly(k)).buffer(0); U = lambda b, *ks: unary_union([PG(k).buffer(b) for k in ks]).buffer(-b * .8)
+        ends = lambda q: (q[:, 0] < 1.5e-3) | (q[:, 0] > L - 1.5e-3); clamp = lambda q: q.intersection(box(0, 0, L, 3))
+        whole = clamp(unary_union([U(.016, 'Wing', 'Door_F', 'Door_R', 'Cab_side', 'Bed_side', 'Valance', 'Band', 'Bumper_F', 'Air_Dam', 'Bumper_R', 'Grille_Frame_0', 'Lamp_Lens', 'Tail_Rim'), box(6.35, .56, L, 1.40), box(0, .46, .95, 1.15)]).buffer(.01).buffer(-.01))
+        whole = Polygon(biggest(whole).exterior)
+        areas = [('Glass_F', PG('Glass_Side_F'), 'glass', None), ('Glass_R', PG('Glass_Side_R'), 'glass', None), ('Head', PG('Lamp_Lens'), 'lamp_head', (.62, .66, .70)), ('Amber', PG('Amber'), 'lamp_ind', AMBER),
+                 ('TailUp', PG('Tail_Up_Cover'), 'lamp_brake', REDHOT), ('Tail', PG('Tail_Rim'), 'lamp_tail', RED), ('Grille', PG('Grille_Frame_0'), 'trim', .05),
+                 ('Chrome', unary_union([PG('Band'), PG('Bumper_F'), PG('Bumper_R')]), 'chrome', CHROME), ('Clad', unary_union([PG('Valance'), PG('Air_Dam')]), 'trim', CLAD)]
+        add(regions(LOW, whole, areas, ('paint', None), h=.62, blur=.08, tol=.0150, emax=.8, open_=ends))
+        F_ = dict(rings=FLAT, h=.42, emax=.60, tol=.0055, min_edge=.02, blur=.02, blurall=True, wide=.006); top = dict(F_, tol=.0068, gap=-.014)
+        sp['Roof']['bump'] = None; sp['Tailgate']['bump'] = None
+        for k in ('Hood', 'Roof'): add(panel(sp[k], mat='paint', **top))
+        for k in ('Windscreen', 'Back_Glass'): add(panel(sp[k], mat='glass', **dict(F_, gap=-.012, off=0., tol=.0065)))
+        add(panel(sp['Tailgate'], mat='paint', **dict(top, gap=0)))
+        Gd = lambda k, nu, nv, mat, tint=None, **kw: add(grid(sp[k], nu, nv, mat=mat, tint=tint, **kw))
+        Gd('Headlining', 2, 2, 'interior', LIGHT, out='in:-2,0,1.0'); Gd('Floor_Pan', 2, 2, 'trim', .02, out='up'); Gd('Carpet', 2, 2, 'interior', .012, out='up'); Gd('Dash_Top', 3, 2, 'interior', .022, out='up')
+        for q in 'FR': Gd('Door_Mid_' + q, 3, 2, 'interior', .12, out='in:-1.6,0,1.0')
+        Gd('Bed_Tub', 4, 4, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Gate_Inner', 2, 2, 'trim', .026, out='dir:1,0,0'); Gd('Rail_Cap', 8, 2, 'trim', CLAD, out='up')
+        Gd('Firewall', 3, 2, 'trim', DARK, out='dir:1,0,0'); Gd('Radiator', 3, 2, 'trim', DARK, out='dir:1,0,0')
+        add(grid(np.array([[(-.38, .60, .42), (-.38, .60, 1.12)], [(.62, .60, .42), (.62, .60, 1.12)]]), 2, 2, name='Nose_Side', mat='trim', tint=DARK, out='dir:0,1,0', mirror=True))
+        for k in ('Arch_Liner_F', 'Arch_Liner_R'): Gd(k, 4, 4, 'trim', .008, out='in:%f,.7,.4' % (0. if k[-1] == 'F' else -3.683))
+        for k in ('Mirror_Shell',): Gd(k, 5, 3, 'trim', CLAD, mark=DOOR_L)
+        Gd('Step_Board', 6, 3, 'trim', .03)
+        return out
     return dict(level=level, wheel=wheel, far=far)
 
 
