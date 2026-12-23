@@ -27,8 +27,14 @@ PLAIN = {'HL_Cheek': .95, 'HL_Bar': .85, 'HL_Refl_U_Floor': .8, 'HL_Refl_L_Floor
 # forward; the height is CUSHION in src/ent/vehicleSpecs.ts. The front seats go back a little behind them after the bake.
 DRIVER = (.375, .46, .10)
 SHIFT = {k: (-.07, 0, -.09) for k in ('Seat_Base', 'Seat_Back', 'Headrest')}
-# Parts (names begin with) that stay free of snow: the lamps, and the grille with the dark behind it. Without it a snowed-in car has no face.
-SNOWFREE = ('Headlamp', 'HL_', 'Tail_', 'Rev', 'Turn', 'Refl', 'Brake', 'Slat', 'Grille', 'Intake', 'Fog')
+# Parts (names begin with) that stay free of snow: the lamps, the grille with the dark behind it, and the black plastic low on
+# both ends, whose grooves caught it in hard-edged white blots. Without them a snowed-in car has no face.
+SNOWFREE = ('Headlamp', 'HL_', 'Tail_', 'Rev', 'Turn', 'Refl', 'Brake', 'Slat', 'Grille', 'Wing_', 'Rib', 'Intake', 'Fog', 'Clad_Front', 'Lip_Front', 'Clad_Rear', 'Lid_Handle')
+SMOOTH = ('Slat', 'Intake_Slat', 'Grille_Frame', 'Wing_Chrome', 'Chrome_Window', 'Clad_Front')
+# Parts (names begin with) whose shade the bake got wrong: on the big car their faces are wound inside out, so it measured how
+# open they are on the inside and answered black. touch() works it out from the small car itself. The grille's frame and wings
+# are there because their thin edges came out dashed.
+INSIDE_OUT = ('Mirror_', 'Handle_', 'Slat', 'Intake_Slat', 'Grille_Frame', 'Wing_Chrome', 'Seat_', 'Headrest', 'Rear_Base', 'Rear_Back', 'Rear_Headrest', 'Room_Mirror', 'Wheel_Rim', 'Spoke_')
 BENDS = ('Hood', 'Door_Front', 'Door_Rear', 'Wing')
 
 
