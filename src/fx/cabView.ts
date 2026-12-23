@@ -80,7 +80,7 @@ const CAB: Partial<Record<VehicleKind, { cw: number; belt: number; e: number; ro
   bus: { cw: 4.88, belt: 1.4, e: 0.29, roof: 2.86, hc: 1.42, nose: 5.1 },
   cruiser: { cw: 0.84, belt: 0.935, e: 0, roof: 1.355, hc: 0.955, nose: 2.32 },
   bolt: { cw: 1.24, belt: 1.01, e: 0.075, roof: 1.5, hc: 1.085, nose: 2.14 },
-  cmax: { cw: 1.18, belt: 0.95, e: 0.12, roof: 1.52, hc: 0.995, nose: 2.224 },
+  cmax: { cw: 1.24, belt: 1.02, e: 0.12, roof: 1.52, hc: 1.09, nose: 2.24 },
   engine: { cw: 3.75, belt: 1.66, e: 0.82, roof: 2.95, hc: 1.62, nose: 4.15 },
   // (Read off the detailed models the game's are made from.)
   f150: { cw: 1.47, belt: 1.3, e: 0.46, roof: 1.9, hc: 1.36, nose: 2.75 },
