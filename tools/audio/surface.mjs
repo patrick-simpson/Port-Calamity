@@ -189,7 +189,7 @@ const off = await t.page.evaluate(`(async () => {
   { const ctx = new OfflineAudioContext(2, SR * SEC, SR), core = new AC(ctx); core.setVolumes({ master: 0.8, music: 0.7, sfx: 0.8, ambience: 0.8 }, true); core.world.gain.value = 1;
     const r = new A.V.Rolling(core, core.direct('engine', 0.8)); for (let k = 0; k < 4; k++) r.update(true, 25, 0, true, { kind: 0, wet: 1, puddle: true }, 0.016);
     out.tyre['wet asphalt+puddle'] = metrics(await ctx.startRendering()); }
-  const tops = { hatch: 37, sedan: 42, taxi: 42, coupe: 50, muscle: 54, sports: 64, pickup: 38, van: 36, tow: 30, bus: 26, cruiser: 56, bolt: 42, cmax: 40, speedboat: 30, jetski: 34, scooter: 14 };
+  const tops = { hatch: 37, sedan: 42, taxi: 42, coupe: 50, muscle: 54, sports: 64, pickup: 38, van: 36, tow: 30, bus: 26, cruiser: 56, bolt: 42, cmax: 40, f150: 47, outback: 54, rav4: 53, speedboat: 30, jetski: 34, scooter: 14 };
   for (const k of Object.keys(tops)) for (const f of [0.15, 0.5, 0.95]) {
     const ctx = new OfflineAudioContext(2, SR * SEC, SR), core = new AC(ctx); core.setVolumes({ master: 0.8, music: 0.7, sfx: 0.8, ambience: 0.8 }, true); core.world.gain.value = 1;
     const e = new A.V.EngineVoice(core, core.direct('engine', 1, 0.06)); e.setKind(k); e.start();

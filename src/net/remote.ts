@@ -21,7 +21,7 @@ import type { Game } from '../core/game';
 import type { Look, Person, Pose, Vehicle } from '../core/api';
 import { HORN_CHOICES, decodeLook, toStyled, type PlayerLook } from '../game/looks';
 import { RNG, angleDiff, clamp } from '../core/util';
-import { KINDS, SPECS, isBoatKind, type VehicleKind } from '../ent/vehicleSpecs';
+import { SPECS, baseKind, isBoatKind, kindFrom, type VehicleKind } from '../ent/vehicleSpecs';
 import type { Boat, BoatKind } from '../ent/boat';
 import { trainRemote } from '../world/train';
 import { DAMAGE_WRECK, POSES, RAG_FLOATS, stepHealth, PlayerEvent, PlayerFlag, PlayerMode, type PlayerState } from './protocol';
@@ -81,10 +81,10 @@ interface Sample {
   x: number; y: number; z: number; yaw: number;
   vx: number; vz: number;
   pitch: number; roll: number; steer: number;
-  mode: number; pose: number; flags: number; vehicle: number; color: number; damage: number;
+  mode: number; pose: number; flags: number; vehicle: number; real: boolean; color: number; damage: number;
 }
 
-const blank = (): Sample => ({ t: 0, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, pitch: 0, roll: 0, steer: 0, mode: 0, pose: 0, flags: 0, vehicle: 0, color: 0, damage: 0 });
+const blank = (): Sample => ({ t: 0, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, pitch: 0, roll: 0, steer: 0, mode: 0, pose: 0, flags: 0, vehicle: 0, real: false, color: 0, damage: 0 });
 
 /** One ragdoll sample (protocol readRagTail: com xyz, quaternion xyzw, limbs) on the receiver's timeline. */
 interface RagSample { t: number; f: Float32Array }
@@ -505,7 +505,7 @@ export class Remote {
     const a = buf.length >= KEEP ? (buf.shift() as Sample) : blank();
     a.t = t; a.x = s.x; a.y = s.y; a.z = s.z; a.yaw = s.yaw; a.vx = s.vx; a.vz = s.vz;
     a.pitch = s.pitch; a.roll = s.roll; a.steer = s.steer;
-    a.mode = s.mode; a.pose = s.pose; a.flags = s.flags; a.vehicle = s.vehicle; a.color = s.color; a.damage = s.damage;
+    a.mode = s.mode; a.pose = s.pose; a.flags = s.flags; a.vehicle = s.vehicle; a.real = s.real; a.color = s.color; a.damage = s.damage;
     buf.push(a);
     // (A ragdoll tail, if this frame has one, follows at once: pushRag. Without one, a flight has ended here.)
     this.pushT = t;
@@ -577,7 +577,7 @@ export class Remote {
     this.rideBus = c.mode === PlayerMode.Passenger && c.vehicle === 0 ? (c.color >>> 8) & 0xff : 0;
     this.flags = c.flags;
     this.pose = POSES[c.pose] ?? 'stand';
-    const kind = c.mode === PlayerMode.Driving && c.vehicle > 0 ? KINDS[c.vehicle - 1] ?? null : null;
+    const kind = c.mode === PlayerMode.Driving && c.vehicle > 0 ? kindFrom(c.vehicle - 1, c.real) ?? null : null;
     this.kind = kind;
     this.color = c.color;
     const fwd = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
@@ -717,7 +717,8 @@ export class Remote {
     if (now - co.at > COAST_MS) { this.endCoast(); return; }
     // The town's copy has arrived (a shared car on a guest's screen, the host's own standing of it on the host's).
     for (const o of g.vehicles.list) {
-      if (o.spec.kind === v.spec.kind && !o.removed && Math.abs(o.x - v.x) + Math.abs(o.z - v.z) < COAST_TWIN) {
+      // (An older host stands an F-150 as the pickup it takes it for: baseKind.)
+      if (baseKind(o.spec.kind) === baseKind(v.spec.kind) && !o.removed && Math.abs(o.x - v.x) + Math.abs(o.z - v.z) < COAST_TWIN) {
         Remote.coasts.twinned++; this.endCoast(); return;
       }
     }
@@ -740,7 +741,7 @@ export class Remote {
   /** The car they got out of, if it is of this kind and about here, is the one being stood now (cars.ts, the host). */
   endCoastNear(kind: VehicleKind, x: number, z: number): void {
     const co = this.coast;
-    if (co && co.v.spec.kind === kind && Math.abs(co.v.x - x) + Math.abs(co.v.z - z) < COAST_TWIN * 2) { Remote.coasts.twinned++; this.endCoast(); }
+    if (co && baseKind(co.v.spec.kind) === baseKind(kind) && Math.abs(co.v.x - x) + Math.abs(co.v.z - z) < COAST_TWIN * 2) { Remote.coasts.twinned++; this.endCoast(); }
   }
 
   private drop(): void {

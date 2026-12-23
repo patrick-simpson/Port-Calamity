@@ -67,6 +67,11 @@ export const ENGINES: Record<VehicleKind, EngineSpec> = {
   bolt: { cyl: 0, idle: 0, redline: 9000, gears: [1], shift: 0, p: 1, half: 0, low: 0, odd: 0, bright: 6000, breath: 0, clatter: 0, beat: 0, level: 0.5 },
   // The C-Max: a hybrid's quiet two-litre four behind plenty of lagging. Soft shifts, no clatter, never loud.
   cmax: { cyl: 4, idle: 760, redline: 4800, gears: FIVE, shift: 0.5, p: 0.9, half: 0.3, low: 0.14, odd: 0.07, bright: 2400, breath: 0.35, clatter: 0, beat: 0.003, level: 0.6 },
+  // The three real ones: the F-150's twin-turbo V6 (a petrol engine, so none of the Dockhand's clatter), the Outback's flat
+  // four with its uneven burble, the RAV4's plain, busy four.
+  f150: { cyl: 6, idle: 680, redline: 5600, gears: SIX, shift: 0.3, p: 0.95, half: 0.35, low: 0.16, odd: 0.08, bright: 3200, breath: 0.55, clatter: 0, beat: 0.004, level: 0.85 },
+  outback: { cyl: 4, idle: 700, redline: 5800, gears: FIVE, shift: 0.42, p: 0.95, half: 0.42, low: 0.16, odd: 0.08, bright: 3000, breath: 0.32, clatter: 0, beat: 0.005, level: 0.75 },
+  rav4: { cyl: 4, idle: 740, redline: 6400, gears: SIX, shift: 0.3, p: 0.9, half: 0.14, low: 0.06, odd: 0.03, bright: 3700, breath: 0.35, clatter: 0, beat: 0.002, level: 0.78 },
   // Boats (ent/boat.ts) have no gearbox: one gear, and the propeller slips (Boat.slip) so the revs run ahead of the hull
   // pulling away and race when it leaves the water. The runabout's outboard is a V6 with a wet, throaty exhaust; the
   // jet ski a buzzy, bright twin.
@@ -449,6 +454,9 @@ export const HORNS: Record<VehicleKind, HornSpec> = {
   // The Bolt's is polite.
   bolt: { f: [415, 523], attack: 0.016, bright: 2000, level: 0.71 },
   cmax: { f: [400, 500], attack: 0.012, bright: 2500, level: 0.8 },
+  f150: { f: [370, 440], attack: 0.013, bright: 2400, level: 0.92 },
+  outback: { f: [400, 500], attack: 0.012, bright: 2600, level: 0.82 },
+  rav4: { f: [430, 538], attack: 0.01, bright: 2800, level: 0.8 },
   // A boat's horn is a low single blast; the jet ski's a toy beeper.
   speedboat: { f: [233, 294], attack: 0.06, bright: 1500, level: 0.95 },
   jetski: { f: [740], attack: 0.006, bright: 3800, level: 0.6 },

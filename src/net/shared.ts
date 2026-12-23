@@ -33,7 +33,7 @@
 import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import { angleDiff } from '../core/util';
-import { SPECS, fromWire, wireKind } from '../ent/vehicleSpecs';
+import { SPECS, fromWire, paintFromWire, wireKind } from '../ent/vehicleSpecs';
 import { paintOf } from '../ent/weapons';
 import { Ambient } from '../sim/ambient';
 import type { Anchor, RoadPed, Traffic } from '../sim/traffic';
@@ -350,7 +350,7 @@ export class SharedTraffic {
       n++;
       const sp = v.speed, ctl = v.ctl;
       r.id = wid;
-      // (Through wireKind: the fire engine has no four-bit index of its own and goes as the wrecker with its paint.)
+      // (Through wireKind: the fire engine and the real cars have no four-bit index of their own and go as an older kind with a paint number it never uses.)
       const wk = wireKind(v.spec.kind, paint >= 0 ? paint : paintIndex(v));
       r.kind = wk.kind; r.paint = wk.paint;
       r.x = v.x; r.y = v.y; r.z = v.z; r.yaw = v.h;
@@ -529,7 +529,7 @@ export class SharedTraffic {
       if (s && s.v.wreck && (c.flags >> TRAFFIC_DAMAGE_SHIFT) < DAMAGE_WRECK) { this.unshow(s); s = undefined; }
       if (!s) {
         const colors = SPECS[kind].colors;
-        const v = g.vehicles.spawn(kind, c.x, c.z, c.yaw, colors[c.paint] ?? colors[0]);
+        const v = g.vehicles.spawn(kind, c.x, c.z, c.yaw, colors[paintFromWire(c.kind, c.paint)] ?? colors[0]);
         g.vehicles.setShared(v, true);
         s = this.show(c.id, c.kind, c.paint, v);
         this.place(s, c, 0);

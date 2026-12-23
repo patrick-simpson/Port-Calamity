@@ -53,6 +53,10 @@ export const TANKS: Partial<Record<VehicleKind, Tank>> = {
   // The real ones: the 2017 Bolt's 60 kWh pack; the owner's 2015 C-Max Hybrid (13.5 gal, gas only, frugal).
   bolt: { cap: 60, ev: true, min: 22 },
   cmax: { cap: 13.5, ev: false, min: 30 },
+  // Their real tanks: 26, 18.5 and 14.5 gallons.
+  f150: { cap: 26, ev: false, min: 17 },
+  outback: { cap: 18.5, ev: false, min: 22 },
+  rav4: { cap: 14.5, ev: false, min: 21 },
   scooter: { cap: 0.47, ev: true, min: 22 },
   engine: { cap: 50, ev: false, min: 13 },
 };

@@ -24,8 +24,8 @@ export type Rig = 'car' | 'truck' | 'bus' | 'bike' | 'scooter' | 'loco' | 'ferry
 /** The ids of the passenger seats in sim/rail.ts and sim/ferry.ts (their Seat classes), and of the locomotive's cab. */
 const RAIL_SEAT = 9700, FERRY_SEAT = 9701, TRAIN_CAB = 9500;
 
-const CAR_KINDS: readonly VehicleKind[] = ['sedan', 'hatch', 'coupe', 'muscle', 'sports', 'taxi', 'cruiser', 'bolt', 'cmax'];
-const TRUCK_KINDS: readonly VehicleKind[] = ['pickup', 'van', 'tow', 'engine'];
+const CAR_KINDS: readonly VehicleKind[] = ['sedan', 'hatch', 'coupe', 'muscle', 'sports', 'taxi', 'cruiser', 'bolt', 'cmax', 'outback', 'rav4'];
+const TRUCK_KINDS: readonly VehicleKind[] = ['pickup', 'van', 'tow', 'engine', 'f150'];
 
 /** Where the camera sits and faces this frame, for the rig. */
 export interface Eye {
@@ -82,6 +82,10 @@ const CAB: Partial<Record<VehicleKind, { cw: number; belt: number; e: number; ro
   bolt: { cw: 1.24, belt: 1.01, e: 0.075, roof: 1.5, hc: 1.085, nose: 2.14 },
   cmax: { cw: 1.18, belt: 0.95, e: 0.12, roof: 1.52, hc: 0.995, nose: 2.224 },
   engine: { cw: 3.75, belt: 1.66, e: 0.82, roof: 2.95, hc: 1.62, nose: 4.15 },
+  // (Worked out from the published sizes; to be read off the models when they are built.)
+  f150: { cw: 1.15, belt: 1.32, e: 0.38, roof: 1.91, hc: 1.34, nose: 2.8 },
+  outback: { cw: 0.95, belt: 1.0, e: 0.11, roof: 1.58, hc: 1.02, nose: 2.32 },
+  rav4: { cw: 1.0, belt: 1.06, e: 0.18, roof: 1.62, hc: 1.09, nose: 2.27 },
 };
 
 /** The driver's eye in the car's own frame (x left, y up, z forward): [x, y, z]. */
