@@ -238,11 +238,16 @@ def recipe(sp, g):
         return out
     # ── the wheel: X forward, Y outward, Z up, hub at the origin ──
     def wheel(lod):
-        out = []; add = out.append; SC = 1.037; k = np.array([SC, 1., SC]); seg = (32, 20, 12)[lod]; ALLOY = (.44, .445, .455)
-        half = {0: [(.2210, .0850), (.2378, .0960), (.2450, .1041), (.2700, .1127), (.2880, .1140), (.3130, .1103), (.3320, .1028), (.3475, .0912), (.3560, .0700)],
-                1: [(.2210, .0850), (.2450, .1041), (.2880, .1140), (.3320, .1028), (.3560, .0700)]}
+        out = []; add = out.append; SC = 1.012; k = np.array([SC, 1., SC]); seg = (40, 24, 12)[lod]; ALLOY = (.44, .445, .455)
+        # The rubber starts under the metal lip (SC * .2277 across, .0875 to .092 out). Tire, lip and face have their corners at the
+        # same angles: with different ones the two ran in and out of one another and the rim's edge was a saw.
+        half = {0: [(.2262, .0825), (.2335, .0918), (.2450, .1041), (.2700, .1127), (.2880, .1140), (.3130, .1103), (.3320, .1028), (.3475, .0912), (.3560, .0700)],
+                1: [(.2262, .0825), (.2450, .1041), (.2880, .1140), (.3320, .1028), (.3560, .0700)]}
+
+        def inner(r, y, n):          # a plain dark disc across the inner side: seen from behind it is a wheel, not a hoop, and nobody looks through it at the road
+            t = np.linspace(0, 2 * np.pi, n, endpoint=False); q = np.c_[r * np.cos(t), np.full(n, y), r * np.sin(t)]; return raw('Inner', 'tire', q, [(0, i, i + 1) for i in range(1, n - 1)], N=np.tile([0, -1., 0], (n, 1)), mirror=False, tint=.010, flat=False)
         if lod < 2:
-            h_ = half[lod]; prof = (h_ + [(.3620, 0.)] + [(r, -y) for r, y in h_[::-1]])[::-1]
+            h_ = half[lod]; prof = (h_ + [(.3620, 0.)] + [(r, -y) for r, y in half[1][::-1]])[::-1]        # the side toward the car is under the car: coarse
             add(lathe(prof, seg, 'Tyre', 'tire', smooth=30 if lod == 0 else 45, tint=.014, chart='tyre'))
             if lod == 0: add(sidewall([('GRIPWELL CALAMITY', 0.), ('225/65 R17', np.pi)], .2755, h_))        # a made-up brand, as on the other cars
         else:
@@ -252,19 +257,15 @@ def recipe(sp, g):
             for i in range(5): b = 1 + 4 * i; F += [(0, b + 1, b), (b, b + 1, b + 3), (b, b + 3, b + 2)]
             V = np.array(V); F = np.array(F); f = V[F]; w = np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0])[:, 1] < 0; F[w] = F[w][:, ::-1]
             add(raw('Spokes', 'rim', V, F, N=np.tile([0, 1., 0], (len(V), 1)), mirror=False, tint=ALLOY, flat=False)); t_ = np.linspace(0, 2 * np.pi, 12, endpoint=False); q = np.c_[.222 * np.cos(t_), np.full(12, .066), .222 * np.sin(t_)]; F = np.array([[0, i + 1, i] for i in range(1, 11)]); add(raw('Well', 'tire', q, F, N=np.tile([0, 1., 0], (12, 1)), mirror=False, tint=.02, flat=False))
-        n_in = (16, 12, 12)[lod]; t_ = np.linspace(0, 2 * np.pi, n_in, endpoint=False); ri = (.362, .226, .234)[lod]; q = np.c_[ri * np.cos(t_), np.full(n_in, -.1140 if lod == 2 else -.0885), ri * np.sin(t_)]
-        F = np.array([[0, i, i + 1] for i in range(1, n_in - 1)]); f = q[F]
-        if np.cross(f[0, 1] - f[0, 0], f[0, 2] - f[0, 0])[1] > 0: F = F[:, ::-1]
-        add(raw('Inner', 'tire', q, F, N=np.tile([0, -1., 0], (n_in, 1)), mirror=False, tint=.010, flat=False))        # closed on the inner side: seen from behind it is a wheel, not a hoop
-        if lod == 2: return out
-        near = lod == 0; fc = sp['Wheel_Face']; hs = fc['holes'][:10]; n_ = 30 if near else 16; il = np.arange(n_) * 240 // n_; a = sp['Wheel_Lip']['G'][il, 0]; a = a[:, [0, 2]] / np.hypot(a[:, 0], a[:, 2])[:, None] * .2260
-        add(panel(dict(fc, poly=a, holes=hs, mirror=False), deg=8, mat='rim', tint=ALLOY, tol=.0016 if near else .0058, h=.055 if near else .070, emax=.075 if near else .10, min_edge=.003, gap=-.005, hgap=0, rings=FLAT, hrings=((0, 0, 0, 1.), (0, .028, .9, .35)), wide=.0025, blur=.007, blurall=True, name='Face'))
-        root = lambda G: np.where(np.arange(G.shape[1])[None, :, None] == 0, G * [.990, .80, .990], G)
-        add(grid(sp['Wheel_Lip'], 0, 0, iu=il, iv=(0, 2, 5, 7) if near else (0, 3, 7), xf=root, out='dir:0,1,0', mat='rim', tint=ALLOY, name='Lip')); low = lambda G: np.where([False, True, False], np.minimum(G, .036), G)
-        add(grid(sp['Wheel_Barrel'], 20 if near else 11, 0, iv=(0, 4, 9, 12) if near else (0, 7, 12), xf=low, mat='rim', tint=.22, name='Barrel', out='in:0,.0,0', occ=.7))
-        add(lathe([(.0001, .040), (.158, .040), (.158, .003)][::-1], 18 if near else 8, 'Disc', 'rim', tint=.30)); add(lathe([(.0840, .040), (.0800, .056), (.0001, .056)], 9 if near else 5, 'Hat', 'trim', tint=.06, flip=False))
-        add(lathe([(.168, -.022), (.0001, -.024)][::-1], 14 if near else 8, 'Shield', 'trim', tint=.004, flip=True)); add(grid(sp['Caliper'], 5 if near else 3, 5 if near else 4, mat='trim', tint=.10, out=(0, -.02, 0)))
-        add(lathe([(.0300, .0700), (.0275, .0732), (.0001, .0743)], 12 if near else 7, 'Cap', 'rim', tint=.5, smooth=80))
+            add(inner(.362, -.1140, 12)); return out
+        near = lod == 0; fc = sp['Wheel_Face']; hs = fc['holes'][:10]; a = np.arange(seg) * 2 * np.pi / seg; a = np.c_[np.cos(a), np.sin(a)] * .2260
+        add(panel(dict(fc, poly=a, holes=hs, mirror=False), deg=8 if near else 14, mat='rim', tint=ALLOY, tol=.0016 if near else .0058, h=.055 if near else .070, emax=.075 if near else .10, min_edge=.003, gap=-.001, hgap=0, rings=FLAT, hrings=((0, 0, 0, 1.), (0, .008, .9, .35)), wide=.0025, blur=.007, blurall=True, name='Face'))
+        q = out[-1]; w = q['N'][:, 1] > .64; q['N'][w] = unit(q['V'][w] * [.5, 0, .5] + [0, 1., 0])       # one even, slightly hollow face: rounded toward every slot, with so few corners it looked like melted wax
+        add(lathe([(.2235, .0800), (.2277, .0880), (.2272, .0930), (.2250, .0934)] if near else [(.2235, .0800), (.2277, .0890), (.2250, .0934)], seg, 'Lip', 'rim', tint=ALLOY, smooth=80, flip=False)); low = lambda G: np.where([False, True, False], np.minimum(G, .068), G)      # the barrel's front ring stays under the face; it ends behind the shield, which nobody can look past
+        add(grid(sp['Wheel_Barrel'], 20 if near else 11, 0, iv=(0, 4, 8) if near else (0, 8), xf=low, mat='rim', tint=.22, name='Barrel', out='in:0,.0,0', occ=.7))
+        add(lathe([(.0001, .024), (.158, .024), (.158, .000)][::-1], 18 if near else 8, 'Disc', 'rim', tint=.30)); add(lathe([(.0840, .024), (.0800, .044), (.0001, .044)], 9 if near else 5, 'Hat', 'trim', tint=.06, flip=False))
+        add(lathe([(.2140, -.030), (.0001, -.032)][::-1], 14 if near else 8, 'Shield', 'trim', tint=.004, flip=True)); add(grid(sp['Caliper'], 5 if near else 3, 5 if near else 4, xf=lambda G: np.where([False, True, False], np.minimum(G, .034), G), mat='trim', tint=.10, out=(0, -.02, 0)))
+        add(lathe([(.0300, .0700), (.0275, .0732), (.0001, .0743)], 12 if near else 7, 'Cap', 'rim', tint=.5, smooth=80)); add(inner(.2370, -.0850, 16 if near else 12))
         if near:
             for i, a in enumerate(g['ANG']): add(lathe([(.0105, .062), (.0100, .0700), (.0001, .0712)], 6, f'Lug_{i}', 'chrome', c=(.055 * np.cos(a), 0, .055 * np.sin(a)), tint=.5, chart='Lug', smooth=30))
         for p in out[1:]: p['V'] = p['V'] * (k if p['name'] in ('Face', 'Lip', 'Barrel', 'Cap') or p['name'].startswith('Lug') else 1.)
