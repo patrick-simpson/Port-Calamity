@@ -41,7 +41,7 @@
 import type { Game } from '../core/game';
 import type { ParkedSpot, Vehicle } from '../core/api';
 import { angleDiff } from '../core/util';
-import { KINDS, SPECS, fromWire, wireKind, type VehicleKind } from '../ent/vehicleSpecs';
+import { KINDS, SPECS, baseKind, fromWire, paintFromWire, wireKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { charCar } from '../ent/weapons';
 import {
   CAR_HIT_HZ, CarClass, GRANT_BYTES, LEAVE_BYTES, LEFT_BYTES, PARKED_CHANGE_BYTES, PARKED_HEADER_BYTES, PARKED_MAX_CHANGES, PARKED_REFRESH_MS,
@@ -500,7 +500,7 @@ export class TownCars {
     const vs = this.game.vehicles;
     if (v.removed) return;
     for (const o of vs.list) {
-      if (o === v || o.removed || o.spec.kind !== v.spec.kind || o.driver === 'player') continue;
+      if (o === v || o.removed || baseKind(o.spec.kind) !== baseKind(v.spec.kind) || o.driver === 'player') continue;
       if (Math.abs(o.x - v.x) + Math.abs(o.z - v.z) < TWIN_REACH) { this.stats.twins++; vs.remove(v); return; }
     }
     vs.setShared(v, false);
@@ -570,7 +570,7 @@ export class TownCars {
       if (r && r.vehicle && now - l.at < GHOST_MS) continue;
       ha.splice(k--, 1);
       const kind = fromWire(l.car.kind, l.car.paint) ?? 'sedan', colors = SPECS[kind].colors;
-      const w = this.stand(kind, colors[l.car.paint] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck);
+      const w = this.stand(kind, colors[paintFromWire(l.car.kind, l.car.paint)] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck);
       if (w) this.stats.stood++;
       if (r) { this.conn.send(encodeLeft(l.id, l.token, w)); this.stats.answerBytes += LEFT_BYTES; }
     }

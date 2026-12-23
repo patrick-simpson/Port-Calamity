@@ -1,0 +1,123 @@
+// Pictures of one car kind in the game, always from the same cameras, for a before and an after side by side.
+//   PW_GPU=low node tools/photo/cars.mjs <outdir> [--kind bolt] [--models <dir>] [--q high] [--only near,wet] [--w 1920 --h 1080]
+// --models <dir>   files in that folder stand in for the same names in public/models (an older car, or a trial export)
+// --q low|medium|high
+// --steps 3       game steps after each camera move (more lets the screen reflections settle)
+// --dist 1         the built game in dist/ (compressed models and texture sheets) in place of the source
+// --cams <json>    also these cameras, saved as match_<name>.png: { "side": [[eye], [target], lens in mm] } in the car's own frame
+//                  (x left, y up, z forward from the middle of the wheels), to set beside a render of the detailed car
+// Sets (--only): near (six cameras, black), close (lamp, tail, wheel, cabin, grille, badge), street, far, pop (the same
+// camera just inside and outside each switch of level), night, wet, winter, crash, driver (at the wheel, and
+// what the driver sees, ahead, to both sides and down), colors (white, orange, black), gaps (where a car can be open: from behind, over the roof's back
+// edge, low from behind, from the front and past the wheels; white, black, orange), gapsstreet (low from behind and from
+// the front at the street level; small in the picture, so give --w 3840 --h 2160), flakes (light snow, front and grille).
+import fs from 'node:fs';
+import path from 'node:path';
+import { boot } from '../pw.mjs';
+
+const a = process.argv.slice(2), out = path.resolve(a[0]), opt = {};
+for (let i = 1; i < a.length; i++) { const k = a[i].replace(/^--/, ''); opt[k] = a[i + 1] && !a[i + 1].startsWith('--') ? a[++i] : '1'; }
+const kind = opt.kind ?? 'bolt', only = opt.only ? opt.only.split(',') : null, want = (n) => !only || only.includes(n);
+fs.mkdirSync(out, { recursive: true });
+const BLACK = 0x0b0c0e, WHITE = 0xf1f2f0, ORANGE = 0xd9581c;
+// A straight, open bit of kerbside road; the car faces +z (h = 0) unless a set says otherwise.
+const X = +(opt.x ?? -30), Z = +(opt.z ?? 60), H = +(opt.head ?? 0.0);
+
+async function open(query) {
+  const t = await boot({ start: false, wait: false, dist: !!opt.dist, width: +(opt.w ?? 1920), height: +(opt.h ?? 1080), query: `net=0&save=0&xmas=0&stage=4&${query}${opt.q ? '&q=' + opt.q : ''}${opt.query ? '&' + opt.query : ''}` });
+  if (opt.models) {
+    for (const f of fs.readdirSync(opt.models)) await t.page.route(`**/models/${f}*`, (r) => r.fulfill({ path: path.join(opt.models, f), contentType: f.endsWith('.glb') ? 'model/gltf-binary' : 'image/webp' }));
+    t.errors.length = 0;
+    await t.page.goto(t.url, { waitUntil: 'load' });
+  }
+  await t.page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.error), null, { timeout: 180000 });
+  await t.page.evaluate(() => { window.__game.start(); window.__game.freeze(true); window.__game.step(2); });
+  await t.game((g, [x, z]) => { g.setTime(13); g.setWeather('clear'); g.teleport(x - 14, z - 30, 0); g.step(30); }, [X, Z]);
+  // Traffic off the set: everything already here goes.
+  await t.game((g, [x, z]) => { for (const v of [...g.game.vehicles.list]) if (Math.hypot(v.x - x, v.z - z) < 130) g.game.vehicles.remove(v); }, [X, Z]);
+  // Nobody walks through the picture; the player may still sit at the wheel.
+  await t.game((g) => { const me = g.game.player.person ?? g.game.player.body; for (const p of g.game.people.list) if (p !== me && !p.occupant) Object.defineProperty(p, 'visible', { get: () => false, set() {}, configurable: true }); });
+  // Wait for the kind's own file (three levels) or, on phones, the far file.
+  await t.page.waitForFunction((k) => { const v = window.__game.game.vehicles, q = window.__game.game.quality.name; const s = v.assets?.get(k); return s && (q === 'low' || s.lods.length === 3); }, kind, { timeout: 120000, polling: 500 }).catch(() => console.log('NOTE the kind never arrived'));
+  await t.page.waitForTimeout(2500);
+  // The picture only: no cards, map or keys.
+  await t.page.addStyleTag({ content: 'body *:not(canvas):not(:has(canvas)) { visibility: hidden !important; }' });
+  return t;
+}
+const T = {};
+async function car(t, color, h = H, x = X, z = Z) {
+  return t.game((g, [k, x, z, h, c]) => {
+    const vs = g.game.vehicles;
+    for (const v of [...vs.list]) if (Math.hypot(v.x - x, v.z - z) < 130) vs.remove(v);
+    const v = vs.spawn(k, x, z, h, c); v.dirt = 0.05; window.__car = v; g.step(20);
+    return [v.x, v.y, v.z, v.h];
+  }, [kind, x, z, h, color]);
+}
+// A camera given in the car's own frame: x left, y up, z forward.
+async function snap(t, name, eye, at, zoom = 1) {
+  await t.game((g, [e, a, n]) => {
+    const v = window.__car, s = Math.sin(v.h), c = Math.cos(v.h), w = (p) => [v.x + p[0] * c + p[2] * s, v.y + p[1], v.z - p[0] * s + p[2] * c];
+    const list = g.game.vehicles.list; for (const o of [...list]) if (o !== v && Math.hypot(o.x - v.x, o.z - v.z) < 90) g.game.vehicles.remove(o);
+    g.view(...w(e), ...w(a)); g.step(n);
+  }, [eye, at, +(opt.steps ?? 3)]);
+  // The middle half of the frame: what a player sees at that size, without the empty road round it.
+  const W = +(opt.w ?? 1920), h = +(opt.h ?? 1080);
+  await t.page.screenshot({ path: path.join(out, name + '.png'), clip: { x: W / 2 - W / 4 / zoom, y: h / 2 - h / 4 / zoom, width: W / 2 / zoom, height: h / 2 / zoom } });
+}
+const NEAR = { front34: [[2.9, 1.35, 4.6], [0.1, 0.72, 0.3]], front: [[0, 1.0, 6.2], [0, 0.72, 0]], side: [[6.6, 1.1, 0], [0, 0.78, 0]], rear34: [[-3.0, 1.5, -4.7], [0, 0.78, -0.3]], rear: [[0, 1.15, -6.0], [0, 0.8, 0]], high: [[3.2, 3.6, 4.2], [0, 0.7, 0]] };
+const CLOSE = { lamp: [[1.6, 1.0, 3.1], [0.62, 0.78, 1.75]], tail: [[1.7, 1.1, -3.1], [0.6, 0.9, -1.8]], wheel: [[1.9, 0.55, 1.9], [0.8, 0.35, 1.3]], cabin: [[2.0, 1.5, 1.5], [0, 1.0, 0.1]], grille: [[0.7, 0.8, 3.4], [0.1, 0.6, 2.0]], badge: [[1.5, 1.2, 2.2], [0.8, 0.9, 1.1]], roof: [[1.6, 2.4, -2.2], [0, 1.4, -0.8]] };
+const GAPS = { chase: [[0, 2.6, -7.1], [0, 1.0, 0]], tail: [[-1.7, 1.7, -3.7], [-0.25, 1.3, -1.5]], roof: [[1.6, 2.4, -3.0], [0.1, 1.45, -1.2]], lowrear: [[1.7, 0.3, -4.2], [0, 0.5, -0.5]], lowfront: [[1.7, 0.3, 4.2], [0, 0.5, 0.5]], lowside: [[2.7, 0.3, 0.6], [-0.7, 0.35, -1.0]] };
+const scale = (v, k) => [v[1].map((q, i) => q + (v[0][i] - q) * k), v[1]];
+async function set(t, pre, views, k = 1, zoom = 1) { for (const n of Object.keys(views)) await snap(t, `${pre}_${n}`, ...scale(views[n], k), zoom); }
+
+let errs = [];
+let t = await open('season=summer&road=dry');
+await car(t, BLACK);
+if (want('near')) await set(t, 'near', NEAR);
+if (want('close')) await set(t, 'close', CLOSE);
+if (want('street')) await set(t, 'street', { front34: NEAR.front34, side: NEAR.side, rear34: NEAR.rear34 }, 3.1, 3);
+if (want('far')) await set(t, 'far', { front34: [[5, 3, 70], [0, 0.7, 0]], rear34: [[-5, 3, -70], [0, 0.7, 0]] }, 1, 6);
+if (want('pop')) for (const [n, d] of [['in', 12.6], ['out', 16.4]]) await snap(t, `pop_near_${n}`, [d * 0.5, 1.6, d * 0.85], [0, 0.7, 0]);
+if (opt.cams) {
+  const fov = await t.game((g) => g.game.camera.fov), wide = Math.tan(fov * Math.PI / 360) * +(opt.w ?? 1920) / +(opt.h ?? 1080);
+  for (const [n, [eye, at, mm]] of Object.entries(JSON.parse(fs.readFileSync(opt.cams, 'utf8')))) await snap(t, 'match_' + n, eye, at, 0.5 * wide / (18 / mm));
+}
+if (want('driver')) {
+  await t.game((g) => { const v = window.__car; g.teleport(v.x + 2, v.z, 0); g.step(5); g.drive(v.id); g.step(20); });
+  await set(t, 'driver', { side: [[4.0, 1.3, 0.8], [0, 1.0, 0]], front: [[1.6, 1.5, 4.2], [0, 0.95, 0]] });
+  // The view from the driver's seat: three presses of the camera key.
+  await t.game((g) => { const c = g.game.cam; g.view(); for (let i = 0; i < 6 && !c.cabv; i++) { g.game.input.pressed.add('camera'); g.step(2); } g.step(40); });
+  await t.page.screenshot({ path: path.join(out, 'driver_view.png') });
+  // And looking about: round the driver the game draws the car's far level behind a plain cab, and nothing of it may come through.
+  for (const [n, yaw, pitch] of [['left', 0.8, 0.12], ['leftdown', 1.1, 0.45], ['right', -0.8, 0.12], ['rightdown', -1.1, 0.35], ['down', 0, 0.45]]) {
+    await t.game((g, [y, p]) => { const c = g.game.cam; for (let i = 0; i < 20; i++) { c.freeYaw = y; c.freePitch = p; c.lookIdle = 0; g.step(2); } }, [yaw, pitch]);
+    await t.page.screenshot({ path: path.join(out, `driver_view_${n}.png`) });
+  }
+  // The driver gets out and leaves the set.
+  await t.game((g, [x, z]) => { g.teleport(x - 14, z - 30, 0); window.__car = null; g.step(5); }, [X, Z]);
+}
+if (want('colors')) for (const [n, c] of [['white', WHITE], ['orange', ORANGE], ['black', BLACK]]) { await car(t, c); await set(t, 'color_' + n, { front34: NEAR.front34, rear34: NEAR.rear34, side: NEAR.side }); await set(t, 'colorstreet_' + n, { front34: NEAR.front34 }, 3.1, 3); }
+if (want('gaps') || want('gapsstreet')) for (const [n, c] of [['white', WHITE], ['black', BLACK], ['orange', ORANGE]]) {
+  await car(t, c); if (want('gaps')) await set(t, 'gaps_' + n, GAPS);
+  if (want('gapsstreet') && opt.q !== 'low') await set(t, 'gapsstreet_' + n, { lowrear: [[3.4, 0.3, -17], [0, 0.6, 0]], lowfront: [[3.4, 0.3, 17], [0, 0.6, 0]] }, 1, 3.6);
+}
+if (want('crash')) {
+  for (const [n, lx, lz, sp] of [['front', 0.2, 2.1, 14], ['side', 0.88, 0.3, 14], ['hard', 0, 2.1, 22]]) {
+    await car(t, ORANGE);
+    await t.game((g, [lx, lz, sp]) => { const c = window.__car, s = Math.sin(c.h), co = Math.cos(c.h); c.hitT = 0; g.game.vehicles.impact(c, sp, null, c.x + (lx * co + lz * s), c.z + (-lx * s + lz * co), 0); g.step(240); }, [lx, lz, sp]);
+    await set(t, 'crash_' + n, { front34: NEAR.front34, side: NEAR.side });
+  }
+}
+if (want('night')) {
+  await car(t, BLACK);
+  await t.game((g) => { g.setTime(22); const v = window.__car; v.lights = true; g.step(10); });
+  await t.game((g) => { Object.defineProperty(window.__car, 'lights', { get: () => true, set() {}, configurable: true }); g.step(10); });
+  await set(t, 'night', { front34: NEAR.front34, rear34: NEAR.rear34 });
+  await set(t, 'nightclose', { lamp: CLOSE.lamp, tail: CLOSE.tail });
+  await set(t, 'nightstreet', { front34: NEAR.front34 }, 3.1, 3);
+}
+errs.push(...t.errors); await t.close();
+if (want('wet')) { t = await open('season=summer'); await car(t, BLACK); await t.game((g) => { g.setWeather('rain', true); g.step(600); }); await set(t, 'wet', { front34: NEAR.front34, side: NEAR.side }); errs.push(...t.errors); await t.close(); }
+if (want('winter')) { t = await open('season=winter&snow=1'); await car(t, BLACK); await t.game((g) => g.step(300)); await set(t, 'winter', { front34: NEAR.front34, high: NEAR.high }); errs.push(...t.errors); await t.close(); }
+if (want('flakes')) { t = await open('season=winter&snow=' + (opt.snow ?? '0.45')); await car(t, BLACK); await t.game((g) => g.step(300)); await set(t, 'flakes', { front: [[0.5, 0.75, 4.6], [0, 0.6, 2.0]], grille: [[0.35, 0.6, 3.3], [0, 0.52, 2.0]] }); errs.push(...t.errors); await t.close(); }
+console.log(JSON.stringify({ out, errors: errs.filter((e) => !/403|font/.test(e)).slice(0, 8) }));

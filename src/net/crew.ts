@@ -65,7 +65,7 @@
 import type { Game } from '../core/game';
 import type { Person, Vehicle } from '../core/api';
 import { money } from '../core/util';
-import { KINDS, SPECS } from '../ent/vehicleSpecs';
+import { REAL_BIT, SPECS, kindCode, kindFrom } from '../ent/vehicleSpecs';
 import { charCar } from '../ent/weapons';
 import { progress } from '../world/progress';
 import { FAILS, actorLook, type CrewLink, type CrewMember, type Guest, type Mission, type Runner, type ViewMark } from '../game/script';
@@ -451,7 +451,7 @@ export class TownCrew implements CrewLink {
     if (!gu || !m || this.runner.missions.indexOf(m) + 1 !== s.mission) return;
     let text: string | null = null;
     if (s.what === 1) { const st = m.steps[s.arg]; text = st && 'text' in st && st.t !== 'say' ? st.text : null; }
-    else if (s.what === 2) { const k = KINDS[s.arg]; text = `Get back in the ${k ? SPECS[k].name : 'car'}.`; }
+    else if (s.what === 2) { const k = kindFrom(s.arg & ~REAL_BIT, s.arg >= REAL_BIT); text = `Get back in the ${k ? SPECS[k].name : 'car'}.`; }
     else if (s.what === 3) text = 'Get back inside the ring. The clock is not running out here.';
     gu.objective = text;
     gu.timerMode = s.mode;
@@ -605,7 +605,7 @@ export class TownCrew implements CrewLink {
       return;
     }
     const flags = (v.wreck ? 1 : 0) | (v.sunk || v.removed ? 2 : 0);
-    if (this.send(encodeCrewBack(b.boss, { flags, health: v.health, kind: KINDS.indexOf(v.spec.kind), x: v.x, y: v.y, z: v.z, yaw: v.h, vx: v.vx, vz: v.vz }))) this.stats.back++;
+    if (this.send(encodeCrewBack(b.boss, { flags, health: v.health, kind: kindCode(v.spec.kind) & ~REAL_BIT, x: v.x, y: v.y, z: v.z, yaw: v.h, vx: v.vx, vz: v.vz }))) this.stats.back++;
     v.held = false;
     if (!v.removed) this.game.vehicles.remove(v);
   }

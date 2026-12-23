@@ -222,12 +222,16 @@ export const KEEPALIVE_FRAME: Uint8Array = new Uint8Array([Frame.Keepalive]);
 //   0 kind  1 id  2 t u16 (sender's clock ms, low 16 bits)  4 x f32  8 y f32  12 z f32  16 yaw u16
 //   18 vx i16 (cm/s)  20 vz i16 (cm/s)  22 mode u8  23 flags u8  24 vehicle u8  25 steer i8
 //   26 pitch i16  28 roll i16 (1/10000 rad)  30 colour u24  33 pose (low 3 bits) | damage (next 4 bits; stage 3, step 4)
+//   Bit 7 of byte 33 (Dec 22): "the real car that goes by this kind" (STATE_REAL; ent/vehicleSpecs.ts kindCode). An F-150 is
+//   sent as a pickup with the bit, so an older page, which masks the bit away, shows a pickup in the right colour. Byte 33 is
+//   now FULL: pose 0-2, damage 3-6, real 7. New damage data belongs in a tail after the 34 bytes, not here.
 // The damage is the car's, in the same 16 steps as a traffic record's (see DAMAGE_BURN below): a pose never needed
 // more than 3 bits, so the frame is the same size and a page that does not know the damage reads a pose it does not
 // use while the sender is driving.
 export const PLAYER_STATE_BYTES = 34;
 export const POSE_MASK = 7;
 export const STATE_DAMAGE_SHIFT = 3;
+export const STATE_REAL = 0x80;
 
 export const PlayerMode = { OnFoot: 0, Swimming: 1, Driving: 2, Passenger: 3, Down: 4 } as const;
 /**
@@ -259,8 +263,10 @@ export interface PlayerState {
   mode: number;
   /** PlayerFlag bits. */
   flags: number;
-  /** Vehicle kind index + 1 when driving, else 0. */
+  /** Vehicle kind index + 1 when driving, else 0. (A kind older pages do not know: the older one it goes by, and `real`.) */
   vehicle: number;
+  /** Driving: the real car that goes by that kind (STATE_REAL). */
+  real: boolean;
   /** Driving: steering input, -1 full left .. +1 full right. */
   steer: number;
   /** Driving: the car's pitch and roll, radians (about +-3.2). */
@@ -275,7 +281,7 @@ export interface PlayerState {
 }
 
 export function blankPlayerState(): PlayerState {
-  return { id: 0, t: 0, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, mode: 0, flags: 0, vehicle: 0, steer: 0, pitch: 0, roll: 0, color: 0, pose: 0, damage: 0 };
+  return { id: 0, t: 0, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, mode: 0, flags: 0, vehicle: 0, real: false, steer: 0, pitch: 0, roll: 0, color: 0, pose: 0, damage: 0 };
 }
 
 const TAU = Math.PI * 2;
@@ -308,7 +314,7 @@ export function encodePlayerState(s: PlayerState, out?: ArrayBuffer): ArrayBuffe
   d.setUint8(30, (c >> 16) & 0xff);
   d.setUint8(31, (c >> 8) & 0xff);
   d.setUint8(32, c & 0xff);
-  d.setUint8(33, (s.pose & POSE_MASK) | ((s.damage & 15) << STATE_DAMAGE_SHIFT));
+  d.setUint8(33, (s.pose & POSE_MASK) | ((s.damage & 15) << STATE_DAMAGE_SHIFT) | (s.real ? STATE_REAL : 0));
   return buf;
 }
 
@@ -345,6 +351,7 @@ export function decodePlayerState(buf: ArrayBuffer, out?: PlayerState): PlayerSt
   const pd = d.getUint8(33);
   s.pose = pd & POSE_MASK;
   s.damage = (pd >> STATE_DAMAGE_SHIFT) & 15;
+  s.real = (pd & STATE_REAL) !== 0;
   if (!onMap(s.x, s.y, s.z)) return null;
   return s;
 }
@@ -713,6 +720,8 @@ export const PARKED_TOWN_SHARE = 0.55;
 //   2 x u16  4 z u16 (5 cm steps from TRAFFIC_X0, TRAFFIC_Z0)  6 y i16 (cm)  8 yaw u16
 //   10 speed i8 (1/4 m/s along the nose)  11 steer i8  12 pitch i8  13 roll i8 (1/200 rad)
 //   14 flags (low 4 bits, TrafficFlag) | damage (high 4 bits: 0 = showroom .. 15 = finished; stage 2, step 2)
+// (Dec 22) Four bits hold 16 kinds and all 16 are taken. The fire engine, the F-150, the Outback and the RAV4 go as an older
+// kind with a paint number that kind never uses: ent/vehicleSpecs.ts wireKind, fromWire, paintFromWire.
 // kind is an index into the game's vehicle roster and paint an index into that kind's colours: both are the
 // client's own tables, which every page of one protocol version shares.
 export const TRAFFIC_HEADER_BYTES = 6;
@@ -1481,14 +1490,16 @@ export function decodeProps(buf: ArrayBuffer): number[] | null {
 //
 // Held (Event), 4 + 15 per car bytes:
 //   0 kind (Frame.Event)  1 id  2 PlayerEvent.Held  3 n u8 (0..HELD_MAX; 0 = "none any more")
-//   4.. per car: slot (low 3 bits: the same car keeps its slot) | damage (high 4 bits, the 16 steps of DAMAGE_BURN)
+//   4.. per car: slot (low 3 bits: the same car keeps its slot) | bit 3 the real car that goes by this kind (Dec 22, as
+//       STATE_REAL; an older page masks it away) | damage (high 4 bits, the 16 steps of DAMAGE_BURN): the byte is FULL
 //     kind u8  colour u24 (a mission paints its cars as it likes)  x u16  z u16 (5 cm steps from TRAFFIC_X0,
 //     TRAFFIC_Z0)  y i16 (cm)  yaw u16  pitch i8  roll i8 (1/200 rad)
 export const HELD_MAX = 6;
 export const HELD_HEADER_BYTES = 4;
 export const HELD_CAR_BYTES = 15;
-export interface HeldCar { slot: number; damage: number; kind: number; color: number; x: number; y: number; z: number; yaw: number; pitch: number; roll: number }
-export function blankHeldCar(): HeldCar { return { slot: 0, damage: 0, kind: 0, color: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 }; }
+export const HELD_REAL = 8;
+export interface HeldCar { slot: number; damage: number; kind: number; real: boolean; color: number; x: number; y: number; z: number; yaw: number; pitch: number; roll: number }
+export function blankHeldCar(): HeldCar { return { slot: 0, damage: 0, kind: 0, real: false, color: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 }; }
 export function encodeHeld(cars: readonly HeldCar[], n: number): ArrayBuffer {
   const m = Math.min(n, HELD_MAX);
   const buf = makeFrame(Frame.Event, HELD_HEADER_BYTES - FRAME_HEADER_BYTES + m * HELD_CAR_BYTES);
@@ -1496,7 +1507,7 @@ export function encodeHeld(cars: readonly HeldCar[], n: number): ArrayBuffer {
   d.setUint8(2, PlayerEvent.Held); d.setUint8(3, m);
   for (let i = 0, o = HELD_HEADER_BYTES; i < m; i++, o += HELD_CAR_BYTES) {
     const c = cars[i], col = c.color >>> 0;
-    d.setUint8(o, (c.slot & 7) | ((c.damage & 15) << 4));
+    d.setUint8(o, (c.slot & 7) | (c.real ? HELD_REAL : 0) | ((c.damage & 15) << 4));
     d.setUint8(o + 1, c.kind & 0xff);
     d.setUint8(o + 2, (col >> 16) & 0xff); d.setUint8(o + 3, (col >> 8) & 0xff); d.setUint8(o + 4, col & 0xff);
     d.setUint16(o + 5, clampU16((c.x - TRAFFIC_X0) / TRAFFIC_STEP), true);
@@ -1521,7 +1532,7 @@ export function decodeHeld(buf: ArrayBuffer): { id: number; cars: HeldCar[] } | 
   for (let i = 0, o = HELD_HEADER_BYTES; i < n; i++, o += HELD_CAR_BYTES) {
     const sd = d.getUint8(o);
     cars.push({
-      slot: sd & 7, damage: sd >> 4, kind: d.getUint8(o + 1),
+      slot: sd & 7, damage: sd >> 4, kind: d.getUint8(o + 1), real: (sd & HELD_REAL) !== 0,
       color: (d.getUint8(o + 2) << 16) | (d.getUint8(o + 3) << 8) | d.getUint8(o + 4),
       x: d.getUint16(o + 5, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(o + 7, true) * TRAFFIC_STEP + TRAFFIC_Z0,
       y: d.getInt16(o + 9, true) / 100, yaw: (d.getUint16(o + 11, true) / 65535) * TAU,

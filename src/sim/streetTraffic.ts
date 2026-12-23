@@ -21,7 +21,7 @@ import type { District, RoadEdge, RoadNode } from '../world/plan';
 import type { StreetGraph } from '../world/streets';
 import { signalState } from '../world/signals';
 import { setGroundHint, streetSurface } from '../world/plan';
-import { SPECS, type VehicleKind } from '../ent/vehicleSpecs';
+import { SPECS, realCar, type VehicleKind } from '../ent/vehicleSpecs';
 import type { Anchor, Driver, RoadPed } from './traffic';
 import { StreetSignals } from '../world/streetSignals';
 import { season } from '../world/season';
@@ -285,7 +285,7 @@ export class StreetDrivers {
     if (S) setGroundHint(S.flat(x, z) + S.liftAt(e, s) + 0.3);
     // Fun queue 2, item 34: visitors in bright paints in high summer, slow leaf-peepers in the fall (no dice in the other seasons).
     const ph = season.phase, vis = (ph === 'summer' || ph === 'fall') && (kind === 'sedan' || kind === 'hatch' || kind === 'van' || kind === 'coupe') && rng.chance(ph === 'summer' ? 0.34 : 0.22);
-    const v = g.vehicles.spawn(kind, x, z, Math.atan2(p.tx, p.tz), vis ? VISITOR_PAINT[rng.int(0, VISITOR_PAINT.length - 1)] : undefined);
+    const v = g.vehicles.spawn(realCar(kind, x, z), x, z, Math.atan2(p.tx, p.tz), vis ? VISITOR_PAINT[rng.int(0, VISITOR_PAINT.length - 1)] : undefined);
     if (S) setGroundHint();
     v.driver = 'ai';
     d.v = v; d.wid = host.newWid();

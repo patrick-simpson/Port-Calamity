@@ -29,7 +29,7 @@ import { Batch } from './batch';
 import { farKerbs } from '../sim/farTraffic';
 import type { Vehicle } from '../core/api';
 import { RNG, money } from '../core/util';
-import { commonKind, type VehicleKind } from '../ent/vehicleSpecs';
+import { commonKind, realCar, type VehicleKind } from '../ent/vehicleSpecs';
 import { cabSpots } from '../game/cabRank';
 import { BRIDGE_SPANS, groundAt, roadY, setBridgeSpans, type CityPlan } from './plan';
 import { SITES, STAGE_NAMES, TOWN_NAME } from './mainland';
@@ -467,6 +467,7 @@ export class ProgressWorks {
       let roll = rng.next(), kind = commonKind(rng.next()), tint = rng.next();
       // The cab ranks (game/cabRank.ts): a taxi stands here, always.
       if (cabs.has(s)) { kind = 'taxi'; roll = 0; tint = 0; }
+      kind = realCar(kind, s.x, s.z);
       this.parked.push({ x: s.x, z: s.z, h: s.h, kind, tint, edge: (sg ?? plan).nearestEdge(s.x, s.z).edge.id, v: null, roll });
     }
     // Open items V2: the same places, kinds and paints are drawn past the parking radius (sim/farTraffic.ts).

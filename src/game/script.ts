@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { kid } from '../core/kid';
 import type { Game } from '../core/game';
 import type { Look, Person, Vehicle } from '../core/api';
-import { KINDS, type VehicleKind } from '../ent/vehicleSpecs';
+import { kindCode, type VehicleKind } from '../ent/vehicleSpecs';
 import type { WeaponId } from '../ent/weapons';
 import type { Blip } from '../ui/hud';
 import { groundAt } from '../world/plan';
@@ -874,7 +874,8 @@ export class Runner {
           // Out of the one she needs: the business is getting back into it.
           this.target = { x: v.x, z: v.z };
           this.mark(v.x, v.z, 'goal', 3, 16);
-          this.obj(2, KINDS.indexOf(v.spec.kind), `Get back in the ${v.spec.name}.`);
+          // (With the bit an older helper's page has no such kind, and reads "Get back in the car.")
+          this.obj(2, kindCode(v.spec.kind), `Get back in the ${v.spec.name}.`);
           return false;
         }
         this.obj(1, this.i, s.text);

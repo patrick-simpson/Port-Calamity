@@ -13,6 +13,10 @@
 | `flora_atlas` + `flora_mask`, `flora_far` + `flora_far_mask` | `flora_atlas.ktx2`, `flora_far.ktx2` | the mask's red channel joined in as alpha offline (`alpha` in config.json, what floraAssets.ts did in JS); `flora_mask` itself gets none. |
 | (generated) | `ktx.json` | picture name -> `.ktx2` name. The build also bakes it into the code as `__KTX__`. |
 
+The scripts get one small step as well: `shadernotes.mjs` takes the notes (whole lines that start with `//`) out of the shaders, which the
+minifier cannot do, because a shader is a piece of text to it. 15 kB less, gzipped, before the title card lets anyone start. The source keeps
+its notes, and the dev server serves them.
+
 The cars' normal/occlusion atlases are made offline: `node tools/assets/carsheet.mjs` (cars.py runs it after every export) gathers
 every kind's `<kind>_n.webp` / `<kind>_o.webp` into `cars_sheet_n.webp` and `cars_sheet_o.webp` (4 x 4 cells of 1024, the layout of
 `vehicleAssets.ts`). Those two are NOT on the `raw` list, so the build turns them into KTX2 (both ETC1S: normals at qlevel 255 / clevel 5, 0.8 MB; occlusion at qlevel 128, 1.7 MB; `etc1sLevels` in config.json. UASTC+RDO+zstd for the normals was 3.2 MB at best, so the cars' relief rides ETC1S, with no visible banding in a close-up. Phones never fetch them) and the

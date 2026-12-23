@@ -434,8 +434,9 @@ void main() {
   vCol = aCol.rgb;
   vec4 mv = viewMatrix * vec4(aPos, 1.0);
   mv.xy += position.xy * aCol.w;
-  // Pulled toward the eye so the sprite is not cut in half by the lens it sits on.
-  mv.z += 0.3;
+  // Pulled toward the eye so the sprite is not cut in half by the lens it sits on: along the line of sight, so it stays
+  // on the lamp (straight along the view it drifted outward, and close up the far lamp's glow hung beside the car).
+  mv.xyz *= 1.0 + 0.3 / mv.z;
   gl_Position = projectionMatrix * mv;
 }`;
 const POOL_VS = /* glsl */`

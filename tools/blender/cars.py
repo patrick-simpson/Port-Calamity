@@ -2742,6 +2742,10 @@ if __name__ == '__main__':
         with _ctx(): wheel_texture()
         sys.exit(0)
     kinds = [a for a in argv if not a.startswith('--')] or list(VEHICLES)
+    # A kind with a recipe in realcars/ is a real car made by realcars.py: the drawing here would write over it.
+    real = [k for k in kinds if os.path.exists(os.path.join(ROOT, 'tools', 'blender', 'realcars', k + '.py'))]
+    if real and '--generic' not in argv and '--far' not in argv:
+        print('left alone, see realcars.py (--generic draws them anyway):', *real); kinds = [k for k in kinds if k not in real]
     for a in argv:
         if a.startswith('--paint='):
             for k in kinds: VEHICLES[k] = dict(VEHICLES[k], paint=tuple(float(x) for x in a[8:].split(',')))

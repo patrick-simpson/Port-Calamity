@@ -23,7 +23,7 @@
 import * as THREE from 'three';
 import type { Game } from '../core/game';
 import type { Person, Vehicle } from '../core/api';
-import type { VehicleKind } from '../ent/vehicleSpecs';
+import { isPickupKind, type VehicleKind } from '../ent/vehicleSpecs';
 import type { Blip } from '../ui/hud';
 import type { RoadEdge } from '../world/plan';
 import { groundAt, isWater, WATER_Y } from '../world/plan';
@@ -81,9 +81,9 @@ const SCUFF_LINES = ['The box is shaped differently from how boxes are.', 'Was i
 /** Carry capacity by kind: vans and pickups carry more. Boats and the bus are not offered. */
 function capacity(k: VehicleKind): number {
   if (k === 'van') return 6;
-  if (k === 'pickup' || k === 'tow') return 5;
+  if (isPickupKind(k) || k === 'tow') return 5;
   if (k === 'speedboat' || k === 'jetski' || k === 'bus') return 0;
-  if (k === 'sedan' || k === 'cmax' || k === 'taxi' || k === 'cruiser') return 4;
+  if (k === 'sedan' || k === 'cmax' || k === 'taxi' || k === 'cruiser' || k === 'outback' || k === 'rav4') return 4;
   return 3;
 }
 
@@ -607,7 +607,7 @@ export class Delivery {
   private buildLoad(v: Vehicle, d: Depot): void {
     if (this.load) { this.load.removeFromParent(); }
     const grp = new THREE.Group(), sp = v.spec, H = sp.height, L = sp.length, k = sp.kind;
-    const bed = k === 'pickup' || k === 'tow';
+    const bed = isPickupKind(k) || k === 'tow';
     const items: THREE.Object3D[] = [];
     const n = this.parcels.length;
     for (let i = 0; i < n; i++) {
