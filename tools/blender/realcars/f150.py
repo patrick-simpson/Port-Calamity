@@ -35,7 +35,8 @@ SKIP = r'(FL|FR|RL|RR)_.*|Ground|Backdrop|Stone.*|Trees'        # the wheels (pl
 TWIN = {'Arch_Liner_F_Out': ('Arch_Liner_F',), 'Arch_Liner_R_Out': ('Arch_Liner_R',), 'Bed_Front_Out': ('Bed_Front',), 'Plate': ('Plate_R',), 'Plate_No': tuple('Plate_Char_%d' % i for i in range(7))}                   # small part -> the detailed objects it stands for
 REACH = [(('Seat_', 'Rear_', 'Headrest', 'Console', 'Room_Mirror', 'Camera_Pod'), .040, .100)]
 PLAIN = {}
-DRIVER = (.37, .55, 0.)
+# the driver's hips: across (left), up (CUSHION in vehicleSpecs.ts gives the real height), forward of the middle of the wheels. The seat base runs x -1.89 to -1.33 in the big car's frame.
+DRIVER = (.40, .55, .15)
 SHIFT = {}
 SNOWFREE = ('Lamp_', 'Fog_', 'Tail_', 'Rev_', 'Stop_', 'Amber', 'Side_Clear', 'Grille_Shut')
 
@@ -277,13 +278,12 @@ def recipe(sp, g):
         Gd = lambda k, nu, nv, mat, tint=None, **kw: add(grid(sp[k], nu, nv, mat=mat, tint=tint, **kw))
         Gd('Headlining', 2, 2, 'interior', LIGHT, out='in:-2,0,1.0'); Gd('Floor_Pan', 2, 2, 'trim', .02, out='up'); Gd('Carpet', 2, 2, 'interior', .012, out='up'); Gd('Dash_Top', 3, 2, 'interior', .022, out='up')
         for q in 'FR': Gd('Door_Mid_' + q, 3, 2, 'interior', .12, out='in:-1.6,0,1.0')
-        Gd('Bed_Tub', 4, 4, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out=(-3.9, .4, 1.1), name='Bed_Front_Out', chart='Bed_Front'); Gd('Gate_Inner', 2, 2, 'trim', .026, out='dir:1,0,0'); Gd('Rail_Cap', 8, 2, 'trim', CLAD, out='up')
+        Gd('Bed_Tub', 4, 4, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out=(-3.9, .4, 1.1), name='Bed_Front_Out', chart='Bed_Front'); Gd('Gate_Inner', 2, 2, 'trim', .026, out='dir:1,0,0'); Gd('Rail_Cap', 6, 2, 'trim', CLAD, out='up')
         Gd('Firewall', 3, 2, 'trim', DARK, out='dir:1,0,0'); Gd('Radiator', 3, 2, 'trim', DARK, out='dir:1,0,0')
         add(grid(np.array([[(-.38, .60, .42), (-.38, .60, 1.12)], [(.62, .60, .42), (.62, .60, 1.12)]]), 2, 2, name='Nose_Side', mat='trim', tint=DARK, out='dir:0,1,0', mirror=True))
         for k in ('Arch_Liner_F', 'Arch_Liner_R'):
             x_ = 0. if k[-1] == 'F' else -3.683; Gd(k, 4, 4, 'trim', .008, out='in:%f,.7,.4' % x_); Gd(k, 4, 4, 'trim', .008, out=(x_, .7, .4), name=k + '_Out', chart=k)
         for k in ('Mirror_Shell',): Gd(k, 5, 3, 'trim', CLAD, mark=DOOR_L)
-        Gd('Step_Board', 6, 3, 'trim', .03)
         return out
     return dict(level=level, wheel=wheel, far=far)
 
