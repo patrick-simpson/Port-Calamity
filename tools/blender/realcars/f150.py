@@ -262,6 +262,11 @@ def recipe(sp, g):
                  ('TailUp', PG('Tail_Up_Cover'), 'lamp_brake', REDHOT), ('Tail', PG('Tail_Rim'), 'lamp_tail', RED), ('Grille', PG('Grille_Frame_0'), 'trim', .05),
                  ('Chrome', unary_union([PG('Band'), PG('Bumper_F'), PG('Bumper_R')]), 'chrome', CHROME), ('Clad', unary_union([PG('Valance'), PG('Air_Dam')]), 'trim', CLAD)]
         add(regions(LOW, whole, areas, ('paint', None), h=.62, blur=.08, tol=.0150, emax=.8, open_=ends))
+        # the same sheet seen from inside, above the sills: the pillars and rails of the far side must not let the sky through a window
+        up = whole.intersection(unary_union([box(2.1, 1.12, 4.58, 3), box(1.85, 1.40, 4.58, 3)]))
+        for q in regions(LOW, up, [('Hole_F', PG('Glass_Side_F').buffer(.008), 'trim', .1), ('Hole_R', PG('Glass_Side_R').buffer(.008), 'trim', .1)], ('trim', .03), h=.62, blur=.08, tol=.0150, emax=.8, open_=ends, name='Pillar_In', off=-.06):
+            if q['name'].startswith('Hole'): continue
+            q['F'] = q['F'][:, ::-1]; q['N'] = -q['N']; q['name'] = 'Pillar_In'; q['chart'] = 'Skin'; q['mat'] = 'trim'; add(q)
         F_ = dict(rings=FLAT, h=.42, emax=.60, tol=.0055, min_edge=.02, blur=.02, blurall=True, wide=.006); top = dict(F_, tol=.0068, gap=-.014)
         sp['Roof']['bump'] = None; sp['Tailgate']['bump'] = None
         for k in ('Hood', 'Roof'): add(panel(sp[k], mat='paint', **top))
@@ -270,10 +275,11 @@ def recipe(sp, g):
         Gd = lambda k, nu, nv, mat, tint=None, **kw: add(grid(sp[k], nu, nv, mat=mat, tint=tint, **kw))
         Gd('Headlining', 2, 2, 'interior', LIGHT, out='in:-2,0,1.0'); Gd('Floor_Pan', 2, 2, 'trim', .02, out='up'); Gd('Carpet', 2, 2, 'interior', .012, out='up'); Gd('Dash_Top', 3, 2, 'interior', .022, out='up')
         for q in 'FR': Gd('Door_Mid_' + q, 3, 2, 'interior', .12, out='in:-1.6,0,1.0')
-        Gd('Bed_Tub', 4, 4, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Gate_Inner', 2, 2, 'trim', .026, out='dir:1,0,0'); Gd('Rail_Cap', 8, 2, 'trim', CLAD, out='up')
+        Gd('Bed_Tub', 4, 4, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out=(-3.9, .4, 1.1), name='Bed_Front_Out', chart='Bed_Front'); Gd('Gate_Inner', 2, 2, 'trim', .026, out='dir:1,0,0'); Gd('Rail_Cap', 8, 2, 'trim', CLAD, out='up')
         Gd('Firewall', 3, 2, 'trim', DARK, out='dir:1,0,0'); Gd('Radiator', 3, 2, 'trim', DARK, out='dir:1,0,0')
         add(grid(np.array([[(-.38, .60, .42), (-.38, .60, 1.12)], [(.62, .60, .42), (.62, .60, 1.12)]]), 2, 2, name='Nose_Side', mat='trim', tint=DARK, out='dir:0,1,0', mirror=True))
-        for k in ('Arch_Liner_F', 'Arch_Liner_R'): Gd(k, 4, 4, 'trim', .008, out='in:%f,.7,.4' % (0. if k[-1] == 'F' else -3.683))
+        for k in ('Arch_Liner_F', 'Arch_Liner_R'):
+            x_ = 0. if k[-1] == 'F' else -3.683; Gd(k, 4, 4, 'trim', .008, out='in:%f,.7,.4' % x_); Gd(k, 4, 4, 'trim', .008, out=(x_, .7, .4), name=k + '_Out', chart=k)
         for k in ('Mirror_Shell',): Gd(k, 5, 3, 'trim', CLAD, mark=DOOR_L)
         Gd('Step_Board', 6, 3, 'trim', .03)
         return out
