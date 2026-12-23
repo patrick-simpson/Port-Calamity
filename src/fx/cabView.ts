@@ -486,7 +486,9 @@ export class CabView {
     const hl = clamp(cab.nose - cab.cw - 0.3, 0.3, 2.2);
     const bonnet = box(r, hm, mid, cab.hc - EYE[1] - 0.02, dz + 0.1 + hl / 2, wide * 0.86, 0.02, hl);
     bonnet.rotation.x = 0.06;
-    box(r, MAT.trim, mid, P.dy - 0.005, dz + 0.04, wide - 0.12, 0.03, 0.14);
+    // (As high as the bonnet's near edge, or the road shows through under it in the cars whose bonnet starts well above the belt line.)
+    const lip = Math.max(P.dy + 0.01, cab.hc - EYE[1] - 0.005);
+    box(r, MAT.trim, mid, (P.dy - 0.02 + lip) / 2, dz + 0.04, wide - 0.12, lip - P.dy + 0.02, 0.14);
     // The instrument hump and its hood, standing up out of the dash in front of the driver.
     const cz = z0 + 0.14;
     const hood = box(r, MAT.trim, 0, P.dy + 0.095, cz - 0.02, 0.5, 0.022, 0.3);

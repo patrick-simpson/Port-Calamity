@@ -300,7 +300,7 @@ export const PASSENGER_SEATS: Record<VehicleKind, readonly (readonly [number, nu
   bus: [[0.65, -1.6, 0], [-0.65, -1.6, 0], [0.65, -2.7, 0], [-0.65, -2.7, 0], [0.65, -3.8, 0], [-0.65, -3.8, 0], [0.65, -4.9, 0], [-0.65, -4.9, 0]],
   cruiser: [FRONT()],
   bolt: [FRONT(), ...REAR2(0.88, 0, 0.48), [0, -0.88, 0]],
-  cmax: [FRONT(), ...REAR2(0.88, 0, 0.5), [0, -0.88, 0]],
+  cmax: [FRONT(-0.02), ...REAR2(0.88, 0, 0.43), [0, -0.88, 0]],
   // The runabout's passenger seat beside the helm and its stern bench; the jet ski's pillion behind the rider.
   speedboat: [[1.0, 0, 0], [0.5, -1.55, 0], [-0.2, -1.55, 0]],
   jetski: [[0.4, -0.6, 0.06]],
@@ -319,7 +319,7 @@ export const PASSENGER_SEATS: Record<VehicleKind, readonly (readonly [number, nu
  */
 export const CUSHION: Record<VehicleKind, number> = {
   sedan: 0.42, hatch: 0.47, coupe: 0.33, muscle: 0.35, sports: 0.2, pickup: 0.8, van: 1.0, taxi: 0.45,
-  tow: 0.9, bus: 1.25, cruiser: 0.44, bolt: 0.55, cmax: 0.56,
+  tow: 0.9, bus: 1.25, cruiser: 0.44, bolt: 0.55, cmax: 0.48,
   // Above the waterline (a boat's y): the helm seat and the jet ski's saddle.
   speedboat: 0.46, jetski: 0.7, train: 2.6,
   // Saddle height; the scooter rider stands on the deck (its top, 0.19 m).
