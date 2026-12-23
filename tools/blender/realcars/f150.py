@@ -167,7 +167,7 @@ def recipe(sp, g):
         def lamps():
             P('Lamp_Back', mat='chrome', tint=.42, h=.2, tol=.003, rings=FLAT)
             P('Lamp_Lens', mat='lamp_head', tint=(.62, .66, .70), h=.13, emax=.16, tol=tol, rings=FLAT, gap=0)
-            P('Lamp_Edge', mat='trim', tint=DARK, h=.3, tol=.004, rings=FLAT, emax=.25); P('Lamp_Bezel', mat='chrome', tint=CHROME, h=.3, tol=.004, rings=FLAT, emax=.25)
+            P('Lamp_Edge', mat='chrome', tint=.5, h=.3, tol=.004, rings=FLAT, emax=.25); P('Lamp_Bezel', mat='chrome', tint=CHROME, h=.3, tol=.004, rings=FLAT, emax=.25)
             P('Amber', mat='lamp_ind', tint=AMBER, h=.2, tol=.002, rings=FLAT, gap=0)
             P('Fog_Bezel', mat='trim', tint=CLAD, h=.2, tol=.002, rings=FLAT); P('Fog_Lens', mat='lamp_head', tint=(.62, .66, .70), h=.2, tol=.002, rings=FLAT, gap=0)
 
