@@ -322,10 +322,16 @@ def calmed(p, k=1, w=.5):
     return dict(p, N=N)
 
 
+BOWLS = ('HL_Face', 'HL_Turn', 'HL_Vane', 'Fog_Face', 'TB_Turn', 'TH_Rev', 'TH_Clear', 'CHMSL', 'Mirror_Lamp')
+
+
 def touch(ao, D):
     """what the big car draws as a dark line or an opening and the small one has not: the fuel door's joint, and the cells of the street level's grille"""
     from sheet import raster
     from scipy.ndimage import gaussian_filter
+    lit = set()
+    for p in [p for L in D['levels'] for p in L if not p.get('side') and p['name'].startswith(BOWLS)]:         # the bowls of the lamps are bright inside, under the little light that falls into them
+        if p['chart'] not in lit: lit.add(p['chart']); r, c, _u = raster(p, p['UV'][:, 0], len(ao)); ao[r, c] = .55 + .45 * ao[r, c]
     for L in D['levels']:
         for p in L:
             if p.get('side') or 'dark' not in p: continue
