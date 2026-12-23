@@ -71,6 +71,29 @@ def views(parts, path, w=1000, mid=-1.3, **k):
     im.save(path, quality=92)
 
 
+def dash(kind, wz=(.58, .64)):
+    """the plain cab the game draws round the driver in the dashboard view (src/fx/cabView.ts buildDash), read off the game's own
+    tables: the eye, how far out the inside of the doors is, where the dash begins and ends ahead. The game's frame, m."""
+    import os, re
+    src = lambda f: open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'src', f), encoding='utf8').read(); num = lambda t: {k: float(v) for k, v in re.findall(r'(\w+): (-?[\d.]+)', t)}
+    ts = src('fx/cabView.ts'); c = num(re.search(r'\n  %s: \{ (cw: [^}]*)\}' % kind, ts)[1]); w = float(re.search(r"kind: '%s'.*?width: ([\d.]+)" % kind, src('ent/vehicleSpecs.ts'), re.S)[1]); truck = "'%s'" % kind in re.search(r'TRUCK_KINDS[^\n]*', ts)[0]
+    eye = np.array([.37 * (w / 2) / .917, min(1.2 + c['e'], c['roof'] - .215), c['cw'] - .98]); return eye, w / 2 - .10, (eye[2] + wz[truck] + .16, max(c['cw'] + .1, eye[2] + wz[truck] + .5))
+
+
+def inside(parts, kind, back, step=.012):
+    """In the dashboard view the driver's own car is the far level, behind the plain cab of dash(). What of it stands in front of the
+    doors' inside, with its front to the driver, shows on the door panel. Returns {part: pixels on a 1080 screen}; {} is right."""
+    eye, wall, front = dash(kind); out = {}
+    for p in parts:
+        V = np.stack([p['V'][:, 1], p['V'][:, 2], p['V'][:, 0] + back], 1); T = V[p['F']]; n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); T = T[((eye - T[:, 0]) * n).sum(1) > 0]
+        for t in T:
+            k = int(np.ceil(max(np.linalg.norm(t - np.roll(t, 1, 0), axis=1)) / step)) + 1; i, j = np.meshgrid(np.arange(k), np.arange(k)); q = i + j < k; u, v = (i[q] + 1 / 3) / k, (j[q] + 1 / 3) / k
+            x = t[0] + u[:, None] * (t[1] - t[0]) + v[:, None] * (t[2] - t[0]); d = eye - x; r = np.linalg.norm(d, axis=1); n = np.cross(t[1] - t[0], t[2] - t[0]); a = np.abs(d @ n) / 2 / len(x) / r ** 3
+            x = (np.abs(x[:, 0]) < wall) & (np.abs(x[:, 0]) > wall - .2) & (x[:, 1] > eye[1] - .7) & (x[:, 1] < eye[1]) & (x[:, 2] > eye[2] - .3) & (x[:, 2] < front[0])
+            if x.any(): out[p['name']] = out.get(p['name'], 0) + float(a[x].sum()) * (540 / np.tan(np.radians(36))) ** 2
+    return {k: round(v) for k, v in out.items() if v >= 1}
+
+
 def leaks(parts, eyes, at=(-1.3, 0, .8), fov=34, size=(1500, 1000), path=None, most=6):
     """Looks for openings: from every eye it counts the pixels where the road or the sky shows through the car, because only the
     back of a face is there (the game leaves backs out) or nothing at all. Glass counts as solid. Prints the worst views and the
