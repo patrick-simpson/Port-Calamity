@@ -91,7 +91,11 @@ for (const big of [false, true]) {
 const few = (p) => ev((p) => { const s = window.__game.game.touchUI.prefs; s.resetAll(); if (Object.keys(p).length) s.set(p); window.__game.step(3); }, p);
 /** The HUD's own pieces, where they are up. */
 const hud = () => ev(() => ['.hud-radar', '.hud-cash', '.hud-speed', '.hud-arm', '.hud-turn'].map((q) => { const e = document.querySelector('#hud ' + q); if (!e) return null; const r = e.getBoundingClientRect(); return e.offsetParent !== null && r.width ? { n: 'hud ' + q.slice(5), x: r.x, y: r.y, w: r.width, h: r.height } : null; }).filter(Boolean));
-const more = async (open) => { await ev((open) => { const g = window.__game.game; if (g.touchUI.trayOpen !== open) { const e = document.querySelector('.t-more'), r = e.getBoundingClientRect(), o = { bubbles: true, pointerId: 61, clientX: r.x + 5, clientY: r.y + 5 }; e.dispatchEvent(new PointerEvent('pointerdown', o)); e.dispatchEvent(new PointerEvent('pointerup', o)); } window.__game.step(2); }, open); await t.page.waitForTimeout(open ? 220 : 200); };
+const more = async (open) => { await ev((open) => { const g = window.__game.game; if (g.touchUI.trayOpen !== open) { const e = document.querySelector('.t-more'), r = e.getBoundingClientRect(), o = { bubbles: true, pointerId: 61, clientX: r.x + 5, clientY: r.y + 5 }; e.dispatchEvent(new PointerEvent('pointerdown', o)); e.dispatchEvent(new PointerEvent('pointerup', o)); } window.__game.step(2); }, open);
+  // (The fade is over when the page says so, however slow the laptop is.)
+  await t.page.waitForTimeout(60);
+  await ev(async () => { await Promise.all(document.querySelector('.t-tray').getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))); });
+  await t.page.waitForTimeout(60); };
 // A prompt from the game, held up: the jobs and shops of the street would otherwise take the line back.
 await ev(() => { const h = window.__game.game.hud, was = h.prompt.bind(h); window.__ask = null; h.prompt = (s) => was(window.__ask ?? s); });
 const ask = (line) => ev((line) => { window.__ask = line; window.__game.game.hud.prompt(line); window.__game.step(3); }, line);
