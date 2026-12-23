@@ -104,7 +104,8 @@ export class Taxi {
     this.closeCard();
     this.on = true; this.lines = 0;
     if (!this.nextFare()) { this.on = false; return false; }
-    this.game.hud.toast('On duty. Wave-down fares appear on the radar. Stop beside one, then follow the route to the address. A smooth ride tips; a rough one does not. G (stopped) goes off duty.', 8);
+    this.game.hud.toast(this.game.input.touch ? 'On duty. Fares wave from the sidewalk, and the radar shows where. Drive smoothly for a tip. To finish, stop and press USE.'
+      : 'On duty. Wave-down fares appear on the radar. Stop beside one, then follow the route to the address. A smooth ride tips; a rough one does not. G (stopped) goes off duty.', 8);
     return true;
   }
 
@@ -200,7 +201,7 @@ export class Taxi {
     r.tip = this.tipOf(r.smooth, r.fare);
     this.drawMeter(v);
     hud.objective(`Take the fare to ${this.destName}, ${g.plan.streetAt(d.x, d.z)}.`);
-    hud.timer('Meter', `${money(r.fare + r.bonus + r.tip)}`, r.smooth < ROUGH_AT + 15 && !kid.on);
+    hud.timer('Meter', `${money(r.fare + r.bonus + r.tip)}`, r.smooth < ROUGH_AT + 15 && !kid.on, r.smooth / 100);
     if (!here) return;
     this.arrive(v);
   }

@@ -23,6 +23,7 @@ import { ARROW, distText, type Guidance } from '../game/nav';
 
 import { ACC, subs, type Cue } from '../core/access';
 import { touchPrefs } from './touch';
+import { linesIn, measure, widthFor } from './fitText';
 import { roads } from '../world/roadCond';
 /** Pardon's entrance (world) and the store's red: the radar badge, and the map's in menu.ts. */
 export const PARDONS_AT = { x: -612, z: -1160 }, PARDONS_RED = '#cc2229';
@@ -983,7 +984,9 @@ export class Hud implements HudApi {
   /** The subtitle strip for spoken clips (Settings > Accessibility) and the piece on it. */
   private ccEl!: HTMLElement; private ccCue: Cue | null = null;
   private objShown: string | null = null;
-  private timerEl!: HTMLElement; private timerTx = '';
+  private timerEl!: HTMLElement; private timerTx = ''; private timerLv = -1;
+  // Few, on a phone: the middle column, the room the touch layer measured (its reading number), and the spoken line's place.
+  private midEl!: HTMLElement; private roomRev = 0; private narrow = false; private sayTop = false; private retY = 0;
 
   constructor(private game: Game) {
     const root = (document.getElementById('hud') ?? document.body.appendChild(document.createElement('div'))) as HTMLElement;
@@ -1039,11 +1042,13 @@ export class Hud implements HudApi {
   <div class="hud-reticle"><i></i><i></i><i></i><i></i><b></b></div>
   <div class="hud-hitmark"><i></i></div>
   <div class="hud-hint"></div>
+  <div class="hud-mid">
   <div class="hud-objective"><span class="hud-lbl">Current business</span><span class="hud-objective-tx"></span></div>
-  <div class="hud-timer hud-slip"><span class="hud-lbl"></span><b></b></div>
+  <div class="hud-timer hud-slip"><span class="hud-lbl"></span><b></b><i></i></div>
   <div class="hud-sub" aria-live="polite"><b></b><span></span></div>
   <div class="hud-cc" aria-live="polite"><b></b><span></span></div>
   <div class="hud-place"><div class="hud-place-in"><div class="hud-place-t"></div><div class="hud-place-s"></div></div></div>
+  </div>
   <div class="hud-stamp"><div class="hud-stamp-in"><div class="hud-stamp-t"></div><div class="hud-stamp-s"></div></div></div>
   <div class="hud-keys hud-slip">
     <div class="hud-keys-hd"><b>QUICK REFERENCE</b><span class="hud-lbl">Form K-1</span></div>
@@ -1117,6 +1122,7 @@ export class Hud implements HudApi {
     this.subEl = q('.hud-sub');
     this.ccEl = q('.hud-cc');
     this.timerEl = q('.hud-timer');
+    this.midEl = q('.hud-mid');
     addEventListener('resize', () => { this.resized = true; });
     addEventListener('keydown', (e) => {
       if (e.code !== 'KeyK' || e.repeat || this.state !== 'play' || this.touch) return;
@@ -1209,8 +1215,10 @@ export class Hud implements HudApi {
    */
   radio(call: string, name = '', seconds = 3.5): void {
     let el = this.radioEl;
+    // (Few: it takes its turn in the middle column, under the objective.)
+    const home = this.few ? this.midEl : this.root;
     if (!el) {
-      el = this.radioEl = this.root.appendChild(document.createElement('div'));
+      el = this.radioEl = home.appendChild(document.createElement('div'));
       el.className = 'hud-radio';
       el.setAttribute('aria-live', 'polite');
       el.style.cssText = 'position:absolute;right:1.2em;top:36%;padding:0.35em 0.9em 0.4em;background:var(--ink,#14213d);color:var(--bone,#f2e8cf);'
@@ -1219,6 +1227,8 @@ export class Hud implements HudApi {
       el.appendChild(document.createElement('b'));
       el.appendChild(document.createElement('span')).style.cssText = 'display:block;font-family:var(--f-text,sans-serif);font-size:0.8em;letter-spacing:0.03em;text-transform:none;opacity:0.85;';
     }
+    if (el.parentElement !== home) home.appendChild(el);
+    this.root.classList.add('tuned');
     (el.children[0] as HTMLElement).textContent = '♪ ' + call;
     (el.children[1] as HTMLElement).textContent = name;
     (el.children[1] as HTMLElement).style.display = name ? 'block' : 'none';
@@ -1308,12 +1318,60 @@ export class Hud implements HudApi {
   /** A line of dialogue with the speaker's name, low in the middle. Not in HudApi yet. null clears it. */
   subtitle(who: string | null, text = '', seconds = 5): void {
     const el = this.subEl;
-    if (who === null) { this.subT = 0; el.classList.remove('on'); return; }
+    if (who === null) { this.hushed(); return; }
     (el.children[0] as HTMLElement).textContent = who;
     (el.children[1] as HTMLElement).textContent = text;
     el.classList.add('on');
     this.subT = seconds;
+    this.sayTop = false;
+    this.layLine();
   }
+  private hushed(): void { this.subT = 0; this.subEl.classList.remove('on'); if (this.sayTop) { this.sayTop = false; this.root.classList.remove('saytop'); } }
+
+  /**
+   * Few: where the spoken line goes and how large. Between the thumbs at the bottom, in the prompt bar's place; with a prompt there,
+   * at the top under the objective, where it then stays until it has been said. As large as goes into the height of the bar, and never
+   * under 12 px: past that it takes another line, and with more lines than would stand clear of the car it goes to the top as well. Runs
+   * when the words, the prompt or the layout change.
+   */
+  private layLine(): void {
+    if (!this.few || this.subT <= 0) return;
+    const a = this.game.touchUI.at, el = this.subEl;
+    if (this.promptText !== null) this.sayTop = true;
+    this.root.classList.toggle('saytop', this.sayTop);
+    const left = this.sayTop ? a.topL : a.barL, room = this.sayTop ? a.topW : a.barW, edge = 23;
+    const e = measure((el.children[1] as HTMLElement).textContent ?? '', 500, (el.children[0] as HTMLElement).textContent ?? '');
+    const base = Math.min(17, Math.max(13, a.u * 0.225)), tall = this.sayTop ? base * 1.18 * 3 + 8 : a.barH + 6;
+    let px = base, n = 1;
+    for (; ; px = Math.max(12, px - 0.5)) {
+      n = linesIn(e, (room - edge) / px);
+      if (px <= 12 || n * px * 1.18 + 8 <= tall) break;
+    }
+    if (!this.sayTop && n * px * 1.18 + 8 > a.barH + 18) { this.sayTop = true; this.layLine(); return; }
+    const w = Math.min(room, Math.ceil(widthFor(e, n) * px + edge + 2));
+    const x = Math.min(Math.max(a.vw / 2 - w / 2, left), left + room - w), st = el.style;
+    st.setProperty('--sx', Math.round(x) + 'px');
+    st.setProperty('--sw', w + 'px');
+    st.setProperty('--sf', px.toFixed(1) + 'px');
+  }
+
+  /** Few: the touch layer has measured a new layout. */
+  private takeRoom(): void {
+    const a = this.game.touchUI.at, st = this.root.style;
+    this.roomRev = a.rev;
+    st.setProperty('--fb', a.barB + 'px');
+    st.setProperty('--nr', a.aside + 'px');
+    const narrow = a.vw < 720;
+    if (narrow !== this.narrow) { this.narrow = narrow; if (!Number.isNaN(this.cash)) this.amt.textContent = this.purse(this.cash); }
+    this.layObjective();
+    this.layLine();
+  }
+
+  /** Few: something besides the objective and its timer is in the top middle ("Drive me there" waits for it). */
+  get topBusy(): boolean { return this.radioUntil > 0 || this.ccCue !== null || (this.sayTop && this.subT > 0) || (this.placeShow > 0 && this.timerTx !== ''); }
+
+  /** Cash on hand. A million and more is written short where the screen is narrow, or it would lie over the objective. */
+  private purse(cents: number): string { return this.few && this.narrow && cents >= 1e8 ? `$${(Math.floor(cents / 1e6) / 100).toFixed(2)}M` : cashText(cents); }
 
   /** Subtitles for spoken clips: the piece core/access.ts says is on now. Written only when it changes. */
   private tickCaptions(): void {
@@ -1327,9 +1385,14 @@ export class Hud implements HudApi {
     (el.children[1] as HTMLElement).textContent = cue.text;
   }
 
-  /** The countdown slip under the objective strip: timer('Past due in', '1:05', urgent). null puts it away. */
-  timer(label: string | null, value = '', urgent = false): void {
+  /**
+   * The countdown slip under the objective strip: timer('Past due in', '1:05', urgent). null puts it away. `level` (0 to 1) is how well
+   * something is going, a smooth cab ride or a cake still in one piece: with few buttons on a phone, a thin line along the foot of the slip.
+   */
+  timer(label: string | null, value = '', urgent = false, level = -1): void {
     const el = this.timerEl, key = label === null ? '' : `${label}|${value}|${urgent}`;
+    const lv = label === null || level < 0 ? -1 : Math.round(clamp01(level) * 50) / 50;
+    if (lv !== this.timerLv) { this.timerLv = lv; el.classList.toggle('lv', lv >= 0); if (lv >= 0) (el.children[2] as HTMLElement).style.transform = `scaleX(${lv})`; }
     if (key === this.timerTx) return;
     this.timerTx = key;
     el.classList.toggle('on', label !== null);
@@ -1350,7 +1413,15 @@ export class Hud implements HudApi {
     if (text === this.objShown) return;
     this.objShown = text;
     this.objEl.classList.toggle('on', !!text);
-    if (text) this.objTx.textContent = text;
+    if (text) { this.objTx.textContent = text; this.layObjective(); }
+  }
+
+  /** Few: a strip no wider than its words, in as few lines as the top middle has room for. */
+  private layObjective(): void {
+    if (!this.few || !this.objShown) return;
+    const a = this.game.touchUI.at, px = a.em * 1.4, e = measure(this.objShown);
+    const room = Math.max(a.em * 22, Math.min(a.vw - 28, a.vw > 560 ? a.vw - 160 - a.em * 37 : a.vw, a.em * (a.vw > 560 ? 34 : 60))) - a.em * 1.8;
+    this.objEl.style.setProperty('--ow', Math.ceil(widthFor(e, linesIn(e, room / px)) * px + 2) + 'px');
   }
 
   // ── Per frame ──────────────────────────────────────────────────────────────
@@ -1377,7 +1448,12 @@ export class Hud implements HudApi {
       this.root.classList.toggle('few', few);
       this.resized = true;                    // the radar is a different size
       this.hintKey = '\u0000';                // and the prompt is written somewhere else
+      this.roomRev = 0;
+      if (!few) { this.sayTop = false; this.root.classList.remove('saytop'); }
+      if (!Number.isNaN(this.cash)) this.amt.textContent = this.purse(this.cash);
+      if (this.radioEl) (few ? this.midEl : this.root).appendChild(this.radioEl);
     }
+    if (few && g.touchUI.at.rev !== this.roomRev) this.takeRoom();
 
     // Cash.
     const cash = Math.round(p.money * 100);
@@ -1389,7 +1465,7 @@ export class Hud implements HudApi {
         this.restart(this.amt);
       }
       this.cash = cash;
-      this.amt.textContent = cashText(cash);
+      this.amt.textContent = this.purse(cash);
     }
 
     // Clock and weather.
@@ -1455,7 +1531,7 @@ export class Hud implements HudApi {
 
     this.tickSwim(p);
     this.tickArms(live);
-    if (this.subT > 0 && live && (this.subT -= dt) <= 0) this.subEl.classList.remove('on');
+    if (this.subT > 0 && live && (this.subT -= dt) <= 0) this.hushed();
     this.tickCaptions();
     if (this.backT > 0 && live && performance.now() - this.backT >= UNSTICK * 1000) { this.backT = 0; g.todo.unstick(); }
 
@@ -1545,6 +1621,11 @@ export class Hud implements HudApi {
       this.retEl.classList.toggle('on', ret > 0);
       this.retEl.classList.toggle('off-arc', ret === 2);
     }
+    if (this.few) {
+      // (A phone's view is tipped down a little for the prompt bar, core/camera.ts: the marks stay on what she would hit.)
+      const cam = this.game.camera, y = ret > 0 ? Math.round(Math.tan(this.game.cam.tipped) / Math.tan(cam.fov * Math.PI / 360) * this.game.touchUI.at.vh / 2) : this.retY;
+      if (y !== this.retY) { this.retY = y; this.root.style.setProperty('--ry', y + 'px'); }
+    }
     if (ret > 0) {
       // The marks stand off the middle by the cone's radius at arm's length on screen: wider when she moves or holds the trigger.
       const gap = Math.round((w.spec.spread + w.bloom) * 600 + Math.min(p.speed, 8) * 1.2);
@@ -1578,8 +1659,8 @@ export class Hud implements HudApi {
     const el = this.hint;
     el.textContent = '';
     const text = this.promptText;
-    // Few: the touch layer writes the line itself, as the USE bar; here only the dialogue strip makes room for it.
-    this.root.classList.toggle('asking', this.few && text !== null);
+    // Few: the touch layer writes the line itself, as the USE bar; here only the spoken line makes room for it.
+    if (this.few && text !== null && !this.sayTop) this.layLine();
     if (this.few || (text === null && !near)) { el.classList.remove('on'); return; }
     let rest = text ?? 'Get in', caps = text === null ? ['F'] : [];
     if (text !== null) {
@@ -1603,8 +1684,9 @@ export class Hud implements HudApi {
   }
 
   private tickToasts(dt: number): void {
-    // A phone's MORE tray is over the notices: they wait under it (hud.css hides them) and go on when it closes.
-    if (this.game.touchUI.trayOpen) return;
+    // A phone's MORE tray is over the notices, or "Turn the phone sideways" is in their place: they wait (hud.css hides them) and go on after.
+    const ui = this.game.touchUI;
+    if (ui.trayOpen || ui.turnOn || (this.sayTop && this.subT > 0 && ui.at.vw <= 560)) return;
     if (this.stampT > 0) {
       if ((this.stampT -= dt) <= 0) this.root.classList.remove('stamping');
       return;
@@ -1734,7 +1816,7 @@ export class Hud implements HudApi {
     // The banner's three seconds are counted in game time, not by the
     // stylesheet, so a paused or stepped game never holds a stale name.
     if (this.placeShow > 0 && (this.placeShow -= dt) <= 0) this.placeEl.classList.remove('on');
-    if (this.radioUntil && performance.now() > this.radioUntil && this.radioEl) { this.radioUntil = 0; this.radioEl.style.opacity = '0'; }
+    if (this.radioUntil && performance.now() > this.radioUntil && this.radioEl) { this.radioUntil = 0; this.radioEl.style.opacity = '0'; this.root.classList.remove('tuned'); }
     // A pinned camera is somebody composing a picture of somewhere else.
     const pinned = g.view !== null;
     if (pinned !== this.pinned) { this.pinned = pinned; this.root.classList.toggle('pinned', pinned); }
@@ -1770,6 +1852,8 @@ export class Hud implements HudApi {
     if (g.plan.placeName(x + dx * k, z + dz * k) !== name) return;
     this.place = name;
     this.placeNeed = 1.5;
+    // (Few: with a clock or a meter running there is enough up there without the name of the street.)
+    if (this.few && this.timerTx !== '') return;
     this.placeShow = 1.9;
     const inner = this.placeEl.firstElementChild as HTMLElement;
     (inner.children[0] as HTMLElement).textContent = name;

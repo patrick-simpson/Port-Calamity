@@ -13,6 +13,7 @@ import { MPH } from '../core/util';
 import type { Game } from '../core/game';
 import type { Action } from '../core/input';
 import { isBoatKind, isCycleKind } from '../ent/vehicleSpecs';
+import { measure, widthFor } from './fitText';
 
 // ── Preferences (kept in this browser only: localStorage 'pc.touch', never the game save) ──────────────────────
 // Two layouts (Settings > Buttons on the screen). FEW, the default since Dec 22 2026: what a thumb needs right now, and one
@@ -260,6 +261,22 @@ const OUT_MPH = 8, OUT_S = 0.5;
 const BURNING = 20;
 /** "Drive me there" has the glass to itself this long when a route is set; then it is inside MORE. */
 const AUTO_S = 8;
+/** "Turn the phone sideways" is up this long each time the phone is held upright. */
+const TURN_S = 8;
+
+/** Few: where there is room on the glass, in CSS pixels. Read once each time the layout changes (`rev` counts the readings), never per frame. The HUD lays its lines out by it. */
+export interface Room {
+  rev: number;
+  vw: number; vh: number;
+  /** One thumb unit, and one em of the HUD. */
+  u: number; em: number;
+  /** The bar's room, between the stick and the keys: its left edge, width, distance from the bottom edge and height. */
+  barL: number; barW: number; barB: number; barH: number;
+  /** The room in the top middle, between the radar and the notices. */
+  topL: number; topW: number;
+  /** How far left the notices stand of their usual place, clear of the keys. */
+  aside: number;
+}
 
 export class TouchUI {
   private root: HTMLElement;
@@ -325,10 +342,18 @@ export class TouchUI {
   /** A prompt that asks for nothing: plain words where the bar would be. */
   private plain!: HTMLElement;
   private plainOn = false;
-  /** As wide as the bar may be and one thumb unit tall; read once per layout, not per prompt. */
+  /** Two empty boxes the stylesheet lays out: the bar's room, and the room in the top middle. */
   private room!: HTMLElement;
-  private roomW = 0; private roomU = 62;
-  private pen: CanvasRenderingContext2D | null = null;
+  private head!: HTMLElement;
+  /** What they measured (see Room). */
+  readonly at: Room = { rev: 0, vw: 0, vh: 0, u: 62, em: 8.4, barL: 0, barW: 0, barB: 0, barH: 48, topL: 0, topW: 0, aside: 0 };
+  private stale = true;
+  /** On a bicycle, a scooter or a boat: HAND BRAKE is inside MORE, whatever the choice for a car is. */
+  private slim = false;
+  /** The phone is held upright; the card that says to turn it is up while turnT runs. */
+  private upright = false;
+  private turnT = 0;
+  turnOn = false;
 
   /** The page's own store of touch choices (for the checks and the picture tool in tools/touch). */
   get prefs(): TouchPrefsStore { return touchPrefs; }
@@ -425,6 +450,7 @@ export class TouchUI {
     this.moreKey.el.setAttribute('aria-expanded', 'false');
     this.plain = this.div('t-plain');
     this.room = this.div('t-room');
+    this.head = this.div('t-head');
     for (const k of this.keys) { this.byId.set(k.id, k); k.few ??= FEW[k.id]; }
 
     // Edit layout: a bar with the two views, Reset and Done, only while she is arranging the keys.
@@ -443,13 +469,18 @@ export class TouchUI {
     root.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // A finger that is down when the tab loses focus never sends its pointerup.
-    addEventListener('resize', () => { this.stickPx = 0; this.roomW = 0; this.askStale = true; });
+    addEventListener('resize', () => { this.stickPx = 0; this.relayout(); });
+    // (Words are measured in the page's own letters: once those have come, measure again.)
+    void document.fonts?.ready.then(() => this.relayout());
     addEventListener('blur', () => this.releaseAll());
     document.addEventListener('visibilitychange', () => this.releaseAll());
 
     const mq = matchMedia('(pointer: coarse)');
     this.coarse = mq.matches;
     mq.addEventListener('change', () => { this.coarse = mq.matches; });
+    const tall = matchMedia('(orientation: portrait)');
+    this.upright = tall.matches;
+    tall.addEventListener('change', () => { this.upright = tall.matches; this.askToTurn(); this.relayout(); this.flags(); });
 
     touchPrefs.on(() => this.applyPrefs());
     this.applyPrefs();
@@ -474,10 +505,10 @@ export class TouchUI {
     r.classList.toggle('tilt', p.tilt && this.tiltState === 'ready');
     if (p.few !== this.few) this.setFew(p.few);
     if (p.few) this.arrange();
-    this.roomW = 0; this.askStale = true;
+    this.relayout();
     const moved = this.moved;
     for (const k of this.keys) {
-      const inside = this.trayKeys.includes(k), kept = p.glass.includes(k.id);
+      const inside = this.trayKeys.includes(k), kept = this.keeps(k.id);
       const says = p.few && k.few !== undefined && !(kept && OWN_PLACE.includes(k.id)) ? k.few : k.html;
       if (says !== k.says) { k.says = says; k.el.innerHTML = says; }
       // (Inside MORE it is fillTray that decides what is there.)
@@ -493,7 +524,7 @@ export class TouchUI {
     if (!p.tilt && this.tiltWatch) this.stopTilt();
     if (!p.auto && this.autoGas) { this.autoGas = false; this.pedals(); }
     r.classList.toggle('auto', p.auto);
-    this.aside();
+    this.flags();
   }
 
   // ── Few ────────────────────────────────────────────────────────────────────
@@ -509,18 +540,47 @@ export class TouchUI {
       // The order on the page is the order they are drawn in: as they were made.
       for (const k of this.keys) if (k.html && k !== this.moreKey) { this.tray.before(k.el); k.el.classList.remove('kept', 'here'); }
       this.trayKeys = [];
-      this.root.classList.remove('rider'); this.rider = false;
+      this.root.classList.remove('rider', 'nohand', 'turn'); this.rider = false; this.slim = false;
+      this.turnT = 0; this.turnOn = false;
     }
     // "Drive me there" has a different rule in each: update() decides again.
     this.autoOn = false; this.autoKey.el.style.display = 'none';
   }
 
-  /** Few, left-handed, on foot with something to fire: the stack reaches the radar, so what the HUD keeps under it goes beside it (hud.css). */
-  private aside(): void { document.body.classList.toggle('pc-aside', this.few && this.shown && touchPrefs.v.left && this.armed && !this.driving); }
+  /** What the page around the keys has to know. */
+  private flags(): void {
+    const on = this.few && this.shown, b = document.body.classList;
+    // Left-handed, on foot with something to fire: the stack reaches the radar, so what the HUD keeps under it goes beside it (hud.css).
+    b.toggle('pc-aside', on && touchPrefs.v.left && this.armed && !this.driving && !this.upright);
+    b.toggle('pc-turn', on && this.turnOn);
+  }
+
+  /** The keys have moved, or there is more or less room: measure again, once, on the next frame. */
+  private relayout(): void { this.stale = true; this.askStale = true; }
+
+  /** Few: read the two empty boxes. Runs on the first frame of a new layout and not again until the next one. */
+  private look(): void {
+    this.stale = false;
+    const a = this.at, r = this.room.getBoundingClientRect(), t = this.head.getBoundingClientRect();
+    a.vw = this.root.clientWidth; a.vh = this.root.clientHeight;
+    a.u = r.height || 62; a.em = t.height / 10 || 8.4;
+    a.barL = r.left; a.barW = r.width; a.barB = a.vh - r.bottom;
+    a.barH = Math.min(52, Math.max(48, a.u * 0.78));   // --bh in touchFew.css
+    // On foot with something to fire MORE is on top of FIRE, as high as the notices: they move over.
+    a.aside = this.armed && !this.driving && !touchPrefs.v.left && !this.upright ? Math.max(0, a.u * 1.6 + 10 - 58) : 0;
+    a.topL = t.left; a.topW = Math.max(150, t.width - a.aside);
+    a.rev++;
+  }
+
+  /** Few: the card that says the game is wider than it is tall, for a few seconds; it does not stay on the picture. */
+  askToTurn(): void { this.turnT = this.few && this.upright ? TURN_S : 0; }
+
+  /** Is this one of the keys she keeps on the glass, here and now? */
+  private keeps(id: string): boolean { return touchPrefs.v.glass.includes(id) && !(id === 'hand' && this.slim); }
 
   /** Which small keys are inside MORE, and in what order: the ones kept on the glass first, so they sit right over MORE. Runs when a choice changes. */
   private arrange(): void {
-    const glass = touchPrefs.v.glass, kept = (id: string): boolean => glass.includes(id);
+    const kept = (id: string): boolean => this.keeps(id);
     const ids = TRAY.filter((id) => !(OWN_PLACE.includes(id) && kept(id))).sort((a, b) => Number(kept(b)) - Number(kept(a)));
     this.trayKeys = ids.map((id) => this.byId.get(id) as Key);
     this.trayKeys.forEach((k, i) => {
@@ -592,22 +652,24 @@ export class TouchUI {
     const words = a.words.replace(/ · /g, '\u00a0· ');
     if (boxed) { (el.firstElementChild as HTMLElement).textContent = a.label; (el.lastElementChild as HTMLElement).textContent = words; } else el.textContent = words;
     if (!words) return;
-    if (!this.roomW) { this.roomW = this.room.offsetWidth; this.roomU = this.room.offsetHeight || 62; }
-    const c = this.pen ??= document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
-    c.font = "600 100px 'Barlow Semi Condensed', 'Arial Narrow', sans-serif";
-    // Ems: the whole line, and the longer of two where it breaks most evenly.
-    const all = c.measureText(words).width / 100, parts = words.split(' ');
-    let two = all;
-    for (let i = 1; i < parts.length; i++) two = Math.min(two, Math.max(c.measureText(parts.slice(0, i).join(' ')).width, c.measureText(parts.slice(i).join(' ')).width) / 100);
-    const edge = boxed ? Math.round(this.roomU * 0.9) + 26 : 10, room = this.roomW - edge;
-    const base = Math.min(18, Math.max(13, this.roomU * 0.23));
-    let px = base, w = room;
+    const e = measure(words), one = widthFor(e, 1), two = widthFor(e, 2);
+    const edge = boxed ? Math.round(this.at.u * 0.9) + 26 : 24, room = this.at.barW - edge;
+    const base = Math.min(18, Math.max(13, this.at.u * 0.23));
+    let px = base, w = room, rows = 3;
     for (const k of [1, 0.93, 0.86]) {
       px = Math.max(12, base * k);
-      if (all * px + 3 <= Math.min(room, base * 15)) { w = all * px + 3; break; }
-      if (two * px + 4 <= room) { w = Math.max(two * px + 4, base * 8); break; }
+      if (one * px + 3 <= Math.min(room, base * 15)) { w = one * px + 3; rows = 1; break; }
+      if (two * px + 4 <= room) { w = Math.max(two * px + 4, base * 8); rows = 2; break; }
     }
-    el.style.setProperty('--uw', Math.min(this.roomW, Math.ceil((w + edge) / 4) * 4) + 'px');
+    // Too long for two lines at any size worth reading: a third, before a word of it is lost, in letters that keep the bar as high as it is.
+    if (rows === 3) {
+      const three = widthFor(e, 3);
+      px = Math.max(12, Math.min(px, (this.at.barH - 7.5) / 3.42));
+      while (px > 12 && three * px + 4 > room) px = Math.max(12, px - 0.5);
+      w = Math.min(room, three * px + 4);
+    }
+    el.classList.toggle('three', rows === 3);
+    el.style.setProperty('--uw', Math.min(this.at.barW, Math.ceil((w + edge) / 4) * 4) + 'px');
     el.style.setProperty('--uf', px.toFixed(1) + 'px');
   }
 
@@ -620,8 +682,20 @@ export class TouchUI {
       this.rider = rider;
       this.root.classList.toggle('rider', rider);
       this.releaseAll(false);
-      this.roomW = 0; this.askStale = true;
+      this.relayout();
     }
+    const slim = driving && !rider && pl.vehicle !== null && (isCycleKind(pl.vehicle.spec.kind) || isBoatKind(pl.vehicle.spec.kind));
+    if (slim !== this.slim) {
+      this.slim = slim;
+      this.root.classList.toggle('nohand', slim);
+      this.dropKey(this.byId.get('hand') as Key);
+      this.applyPrefs();
+    }
+    // (Something said or announced up there comes first: the card waits, and its seconds with it.)
+    const turn = this.turnT > 0 && !this.game.hud.topBusy;
+    if (turn && !paused) this.turnT -= dt;
+    if (turn !== this.turnOn) { this.turnOn = turn; this.root.classList.toggle('turn', turn); this.flags(); }
+    if (this.stale) this.look();
     if (this.trayOpen) {
       let busy = false;
       for (const k of this.trayKeys) if (k.n > 0) { busy = true; break; }
@@ -992,9 +1066,13 @@ export class TouchUI {
       this.shown = show;
       this.root.classList.toggle('show', show);
       document.body.classList.toggle('pc-few', show && this.few);
-      this.aside();
+      if (show) this.askToTurn(); else { this.turnT = 0; this.turnOn = false; this.root.classList.remove('turn'); }
+      this.flags();
       if (!show) { this.releaseAll(); this.setAim(false); this.setTray(false); }
     }
+    // How much of the bottom of the picture the prompt's bar has: the camera keeps what she drives above it (core/camera.ts).
+    const clear = show && this.few && this.at.rev > 0 ? (this.at.barB + this.at.barH + 6) / this.at.vh : 0;
+    if (g.cam.clear !== clear) g.cam.clear = clear;
     if (!show) return;
 
     const paused = st === 'paused';
@@ -1014,7 +1092,7 @@ export class TouchUI {
       this.root.classList.toggle('foot', !driving);
       this.releaseAll(false);
       this.setTray(false);
-      this.roomW = 0; this.askStale = true; this.aside();
+      this.relayout(); this.flags();
       this.outT = OUT_S;   // EXIT is right from the first frame, not half a second in
     }
 
@@ -1025,7 +1103,7 @@ export class TouchUI {
     if (armed !== this.armed) {
       this.armed = armed;
       this.root.classList.toggle('armed', armed);
-      this.roomW = 0; this.askStale = true; this.aside();
+      this.relayout(); this.flags();
     }
     if (this.aimOn && (!armed || driving || paused || !player.canFight)) this.setAim(false);
     this.updateDriveAids(driving, paused);
@@ -1039,9 +1117,11 @@ export class TouchUI {
       if (!near) this.dropKey(this.getIn);
     }
     const route = driving && g.todo.autopilot.offer;
-    if (route) { this.autoGap = 0; this.autoT += dt; } else if ((this.autoGap += dt) > 5) this.autoT = 0;
+    // (Few: with something else in the top middle, or the card about turning the phone, it waits, and so does its time.)
+    const wait = this.few && (g.hud.topBusy || this.turnOn);
+    if (route) { this.autoGap = 0; if (!wait) this.autoT += dt; } else if ((this.autoGap += dt) > 5) this.autoT = 0;
     this.autoIn = route && this.autoT >= AUTO_S;
-    const auto = route && !paused && !(this.few && this.autoIn);
+    const auto = route && !paused && !wait && !(this.few && this.autoIn);
     if (auto !== this.autoOn) {
       this.autoOn = auto;
       this.autoKey.el.style.display = auto ? '' : 'none';

@@ -3,7 +3,8 @@
 
    The right thumb's corner is three columns on one base line (GAS, BRAKE, HAND BRAKE; FIRE over HAND BRAKE while armed) and a low
    row over them (MORE, EXIT, SWAP). MORE opens its tray upward from that row. The prompt is a bar between the stick and the last
-   column, under the car. Same stamped keys as All, only quieter: a thinner rule, a lighter fill, no form-box numbers. */
+   column, under the car, and what somebody says goes in the same place while no prompt is up (hud.css). Same stamped keys as All,
+   only quieter: a thinner rule, a lighter fill, no form-box numbers. Every gap between two keys is --g. */
 
 #touch.few {
   /* One em of the HUD (hud.css), to keep clear of the radar. */
@@ -11,20 +12,22 @@
   --cw1: max(56px, calc(var(--u) * 1.4));
   --cw2: max(56px, calc(var(--u) * 1.2));
   --cw3: max(56px, calc(var(--u) * 1.1));
-  /* The pedals' height, and the low row's. */
+  /* The pedals' height, the low row's, and the bar's (HAND BRAKE stands beside it, as tall; touch.ts look() knows it too). */
   --ph: max(100px, calc(var(--u) * 1.8));
   --mk: clamp(44px, calc(var(--u) * 0.74), 58px);
+  --bh: clamp(48px, calc(var(--u) * 0.78), 52px);
   /* Where each column starts, from the thumb's edge. */
   --c2: calc(var(--edge) + var(--cw1) + var(--g));
   --c3: calc(var(--c2) + var(--cw2) + var(--g));
   --c4: calc(var(--c3) + var(--cw3) + var(--g));
   --edge: var(--sr);
   --row: calc(var(--sb) + var(--ph) + var(--g));
+  /* On foot: JUMP, FIRE on it, and beside the two of them three keys as tall together. */
   --jw: calc(var(--u) * 1.6);
-  /* AIM, and what stands on it. */
-  --ah: max(44px, calc(var(--u) * 1.05 - var(--g)));
-  --r2: calc(var(--sb) + var(--ah) + var(--g));
-  --r3: calc(var(--r2) + var(--u) * 0.98 + var(--g));
+  --fh: calc(var(--u) * 1.4);
+  --ak: max(44px, calc((var(--ph) + var(--fh) - var(--g)) / 3));
+  --r2: calc(var(--sb) + var(--ak) + var(--g));
+  --r3: calc(var(--r2) + var(--ak) + var(--g));
   /* What the bar must leave free on the stick's side and on the thumb's. */
   --free1: calc(var(--sl) + var(--u) * 2.7 + var(--g));
   --free2: var(--c4);
@@ -37,16 +40,27 @@
   /* (Two rows, and clear of PAUSE above them.) */
   --th: clamp(42px, calc((var(--dvh) - var(--st) - var(--tray) - var(--pw) - 11px) / 2), calc(var(--u) * 0.94));
 }
-#touch.few.foot { --free2: calc(var(--edge) + var(--jw) + var(--g)); }
+#touch.few.nohand:not(.armed) { --free2: var(--c3); }
+#touch.few.foot { --ph: calc(var(--u) * 1.6); --free2: calc(var(--edge) + var(--jw) + var(--g)); }
+#touch.few.big.foot { --fh: calc(var(--u) * 1.1); }
 #touch.few.foot.armed { --free2: calc(var(--edge) + var(--jw) + var(--u) * 1.5 + var(--g) * 2); }
 #touch.few.rider { --free2: var(--edge); }
+/* Large, at the wheel: the third column keeps to its two fifths of the picture, or it stands in front of the car. */
+#touch.few.big.drive {
+  --wide: 40vw;
+  --u: max(clamp(56px, 16vmin, 88px), min(calc(clamp(56px, 16vmin, 88px) * 1.2), calc((var(--dvh) - 140px) / 3.15), calc((var(--wide) - 20px - var(--sr)) / 3.7)));
+}
+@media (min-width: 900px) { #touch.few.big.drive { --wide: 38vw; } }
 
 /* ── The keys, quieter ─────────────────────────────────────────────────── */
 
+/* (Button opacity, --ko, thins the fill and the rule; the word on the key stays readable, on snow too.) */
 #touch.few .t-key {
-  border: 1.5px solid rgba(242, 232, 207, 0.86);
-  background: rgba(20, 33, 61, 0.46);
-  box-shadow: 0 0 0 1px rgba(20, 33, 61, 0.4);
+  border: 1.5px solid rgba(242, 232, 207, calc(0.86 * var(--ko, 1)));
+  background: rgba(20, 33, 61, calc(0.55 * var(--ko, 1)));
+  box-shadow: 0 0 0 1px rgba(20, 33, 61, calc(0.4 * var(--ko, 1)));
+  color: rgba(242, 232, 207, calc(0.55 + 0.45 * var(--ko, 1)));
+  opacity: 1;
   letter-spacing: 0.05em;
   text-shadow: 0 0 1px rgba(20, 33, 61, 0.95), 0 0 2px rgba(20, 33, 61, 0.95), 0 0 3px rgba(20, 33, 61, 0.8), 0 1px 7px rgba(20, 33, 61, 0.7);
 }
@@ -64,45 +78,48 @@
 
 #touch.few .t-gas { inset-inline-end: var(--edge); bottom: var(--sb); width: var(--cw1); height: var(--ph); font-size: calc(var(--u) * 0.42); }
 #touch.few .t-brake { inset-inline-end: var(--c2); bottom: var(--sb); width: var(--cw2); height: var(--ph); font-size: calc(var(--u) * 0.34); }
-#touch.few .t-hand { inset-inline-end: var(--c3); bottom: var(--sb); width: var(--cw3); height: max(48px, calc(var(--u) * 0.86)); font-size: calc(var(--u) * 0.235); }
+#touch.few .t-hand { inset-inline-end: var(--c3); bottom: var(--sb); width: var(--cw3); height: var(--bh); font-size: calc(var(--u) * 0.235); }
 #touch.few .t-more, #touch.few .t-exit { bottom: var(--row); height: var(--mk); font-size: calc(var(--u) * 0.27); }
 #touch.few .t-more { display: flex; inset-inline-end: var(--edge); width: var(--cw1); }
 #touch.few .t-exit { inset-inline-end: var(--c2); width: var(--cw2); }
 #touch.few.paused .t-more, #touch.few .t-more.gone, #touch.few.drive .t-key.t-exit.gone { display: none; }
 /* Somebody else has the wheel. */
 #touch.few.rider .t-gas, #touch.few.rider .t-brake, #touch.few.rider .t-hand, #touch.few.rider .t-key.t-fire, #touch.few.rider .t-key.t-swap { display: none; }
+/* The snowball button of the All layout: here it is inside MORE, and there is nothing to drag about. */
+#touch.few .t-snow { display: none !important; }
 
 /* Weapons: FIRE shares the hand brake's column, SWAP the low row, so the stack is no taller than the pedals' own. */
 #touch.few.drive .t-fire {
   inset-inline-end: var(--c3);
-  bottom: calc(var(--sb) + max(48px, var(--u) * 0.86) + var(--g));
+  bottom: calc(var(--sb) + var(--bh) + var(--g));
   width: var(--cw3);
-  height: calc(var(--ph) - max(48px, var(--u) * 0.86) - var(--g));
+  height: calc(var(--ph) - var(--bh) - var(--g));
   font-size: calc(var(--u) * 0.32);
 }
+/* (On a bicycle, a scooter or a boat there is no HAND BRAKE on the glass, and FIRE has the column.) */
+#touch.few.drive.nohand .t-fire { bottom: var(--sb); height: var(--ph); }
 #touch.few.drive .t-swap { inset-inline-end: var(--c3); bottom: var(--row); width: var(--cw3); height: var(--mk); font-size: calc(var(--u) * 0.25); }
 
 /* ── On foot ───────────────────────────────────────────────────────────── */
 
-#touch.few .t-jump { inset-inline-end: var(--edge); bottom: calc(var(--sb) + var(--u) * 0.1); width: var(--jw); height: calc(var(--u) * 1.6); font-size: calc(var(--u) * 0.4); }
-#touch.few .t-getin { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--r2); width: calc(var(--u) * 1.5); height: calc(var(--u) * 0.98); font-size: calc(var(--u) * 0.32); }
-#touch.few .t-aim { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--sb); width: calc(var(--u) * 1.5); height: var(--ah); font-size: calc(var(--u) * 0.32); }
-#touch.few .t-aim.held { background: var(--mustard); }
-#touch.few.foot .t-fire { inset-inline-end: var(--edge); bottom: var(--row); width: var(--jw); height: calc(var(--u) * 1.4); font-size: calc(var(--u) * 0.42); }
+#touch.few .t-jump { inset-inline-end: var(--edge); bottom: var(--sb); width: var(--jw); height: var(--ph); font-size: calc(var(--u) * 0.4); }
+/* GET IN is beside MORE, where EXIT is at the wheel. */
+#touch.few .t-getin { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--row); width: calc(var(--u) * 1.5); height: var(--mk); font-size: calc(var(--u) * 0.32); }
+#touch.few .t-aim { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--sb); width: calc(var(--u) * 1.5); height: var(--ak); font-size: calc(var(--u) * 0.32); }
+#touch.few .t-aim.held { background: var(--mustard); color: var(--ink); }
+#touch.few.foot .t-fire { inset-inline-end: var(--edge); bottom: var(--row); width: var(--jw); height: var(--fh); font-size: calc(var(--u) * 0.42); }
 /* (Armed it is two even columns: FIRE and MORE on JUMP, SWAP and GET IN on AIM. Nothing reaches the middle of the picture.) */
-#touch.few.foot .t-swap { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--r2); width: calc(var(--u) * 1.5); height: calc(var(--u) * 0.98); font-size: calc(var(--u) * 0.32); }
-#touch.few.foot.armed .t-getin { bottom: var(--r3); }
+#touch.few.foot .t-swap { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--r2); width: calc(var(--u) * 1.5); height: var(--ak); font-size: calc(var(--u) * 0.32); }
+#touch.few.foot.armed .t-getin { bottom: var(--r3); height: var(--ak); }
 #touch.few.foot.armed.tray .t-getin { visibility: hidden; }
-#touch.few.big.foot .t-fire { height: calc(var(--u) * 1.1); }
 #touch.few.foot .t-more { width: var(--jw); }
 /* Armed, FIRE has MORE's place and MORE goes on top of it; the tray opens beside them, over GET IN. */
 #touch.few.foot.armed { --traye: calc(var(--edge) + var(--jw) + var(--g)); --tray: var(--r3); }
-#touch.few.foot.armed .t-more { bottom: calc(var(--row) + var(--u) * 1.4 + var(--g)); }
-#touch.few.big.foot.armed .t-more { bottom: calc(var(--row) + var(--u) * 1.1 + var(--g)); }
+#touch.few.foot.armed .t-more { bottom: calc(var(--row) + var(--fh) + var(--g)); }
 
 /* ── MORE ──────────────────────────────────────────────────────────────── */
 
-.t-tray, .t-more, .t-plain, .t-room { display: none; }
+.t-tray, .t-more, .t-plain, .t-room, .t-head { display: none; }
 #touch:not(.few) .t-tray, #touch:not(.few) .t-more { display: none !important; }
 #touch.few .t-tray {
   position: absolute;
@@ -138,12 +155,12 @@
 #touch.few .t-tray .t-key.here { display: flex !important; }
 #touch.few.tray .t-tray .t-key, #touch.few .t-tray .t-key.kept {
   visibility: visible;
-  opacity: var(--ko, 1);
+  opacity: 1;
   transform: none;
   pointer-events: auto;
   transition-delay: 0s;
 }
-#touch.few .t-tray .t-key.kept:not(.on) { background: rgba(20, 33, 61, 0.46); }
+#touch.few .t-tray .t-key.kept:not(.on) { background: rgba(20, 33, 61, calc(0.55 * var(--ko, 1))); }
 #touch.few.tray .t-tray .t-key.kept:not(.on) { background: rgba(20, 33, 61, 0.72); }
 #touch.few .t-tray .t-key.on { background: var(--bone); }
 #touch.few .t-tray .t-key svg { width: calc(var(--th) * 0.44); height: calc(var(--th) * 0.44); }
@@ -154,7 +171,8 @@ body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray 
 /* ── The prompt ────────────────────────────────────────────────────────── */
 
 /* One slim bar at the bottom, under the car: USE in a box and what it is for. It stands in the middle of the picture where there is
-   room and moves aside where there is not; the width that fits the words comes from touch.ts (writeAsk). */
+   room and moves aside where there is not; the width that fits the words comes from touch.ts (writeAsk). The camera sits a little
+   lower on a phone so that nothing she drives is behind it (core/camera.ts). */
 #touch.few .t-use, .t-plain {
   position: absolute;
   bottom: var(--barb);
@@ -173,11 +191,12 @@ body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray 
   align-items: stretch;
   justify-content: flex-start;
   gap: 0;
-  min-height: 44px;
+  min-height: var(--bh);
   height: auto;
   margin: 0;
   border-color: rgba(242, 232, 207, 0.86);
   background: rgba(20, 33, 61, 0.62);
+  color: var(--bone);
   text-align: start;
   white-space: normal;
   direction: ltr;
@@ -211,65 +230,83 @@ body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray 
   margin: 5px 11px;
   text-wrap: balance;
 }
+/* (One long line, on a small phone: a third row rather than a word lost.) */
+.t-use.three span { -webkit-line-clamp: 3; line-clamp: 3; margin: 3px 11px; }
+#touch.few .t-use.on { color: var(--ink); }
 #touch.few .t-use.on b { background: var(--ink); color: var(--bone); }
-/* A line that asks for nothing is only words, on the picture. */
+/* A line that asks for nothing: the same dark strip with no key on it, so it reads on snow. */
 #touch.few .t-plain.on { display: block; }
 .t-plain {
-  bottom: calc(var(--barb) + 6px);
+  box-sizing: border-box;
+  padding: 6px 12px 7px;
+  background: rgba(20, 33, 61, 0.62);
   color: var(--bone);
   text-align: center;
   text-wrap: balance;
-  text-shadow: 0 0 2px rgba(20, 33, 61, 1), 0 0 4px rgba(20, 33, 61, 0.9), 0 0 10px rgba(20, 33, 61, 0.7);
   pointer-events: none;
 }
 #touch.few.paused .t-plain, #touch.few.edit .t-plain { display: none; }
-/* How much room there is, for touch.ts to read once. */
-#touch.few .t-room { position: absolute; display: block; visibility: hidden; left: var(--free1); right: var(--free2); bottom: 0; height: var(--u); pointer-events: none; }
+/* How much room there is for the bar, and in the top middle between the radar and the notices: empty boxes touch.ts reads once per layout. */
+#touch.few .t-room, #touch.few .t-head { position: absolute; display: block; visibility: hidden; pointer-events: none; }
+#touch.few .t-room { left: var(--free1); right: var(--free2); bottom: var(--barb); height: var(--u); }
+#touch.few .t-head { left: calc(var(--sl) + var(--he) * 22.3); right: calc(var(--sr) + 66px + var(--he) * 18.5); top: 0; height: calc(var(--he) * 10); }
+/* "Drive me there" is under everything the top middle may hold. */
+#touch.few .t-auto { top: calc(var(--st) + 84px) !important; }
 
 /* ── Left-handed ───────────────────────────────────────────────────────── */
 
 #touch.few.lefty { --edge: var(--sl); --free1: var(--c4); --free2: calc(var(--sr) + var(--u) * 2.7 + var(--g)); }
+#touch.few.lefty.nohand:not(.armed) { --free1: var(--c3); --free2: calc(var(--sr) + var(--u) * 2.7 + var(--g)); }
 #touch.few.lefty.foot { --free1: calc(var(--edge) + var(--jw) + var(--g)); }
 #touch.few.lefty.foot.armed { --free1: calc(var(--edge) + var(--jw) + var(--u) * 1.5 + var(--g) * 2); }
 #touch.few.lefty.rider { --free1: var(--edge); }
 /* Armed on foot, JUMP, FIRE and MORE share what there is under the radar. */
 #touch.few.lefty.foot.armed {
   --lh: calc(var(--dvh) - var(--st) - var(--he) * 11.56 - 6px - var(--sb) - var(--g) * 2 - var(--mk));
-  --jh: min(calc(var(--u) * 1.6), calc(var(--lh) * 0.55));
+  --ph: min(calc(var(--u) * 1.6), calc(var(--lh) * 0.55));
   --fh: min(calc(var(--u) * 1.4), calc(var(--lh) * 0.45));
-  --row: calc(var(--sb) + var(--jh) + var(--g));
 }
-#touch.few.lefty.foot.armed .t-jump { bottom: var(--sb); height: var(--jh); }
-#touch.few.lefty.foot.armed .t-fire { height: var(--fh); }
-#touch.few.lefty.foot.armed .t-more { bottom: calc(var(--row) + var(--fh) + var(--g)); }
 /* The radar and the turn line have the corner over MORE, so the tray opens beside them. */
 #touch.few.lefty .t-tray { flex-direction: row; right: auto; left: max(var(--traye), calc(var(--sl) + var(--he) * 12.6)); }
 
 /* ── Held upright ──────────────────────────────────────────────────────── */
 
-/* No room for a third column beside the stick: HAND BRAKE goes in the low row and what was there goes one row up. The bar goes over all of it. */
+/* The stick goes into its corner, the pedals keep theirs, and the third column's key joins the low row over them: HAND BRAKE, EXIT,
+   MORE. Something to fire is one more row. The bar goes over all of it, across the whole width. */
 @media (max-width: 560px) {
   #touch.few {
+    --ph: max(100px, calc(var(--u) * 1.9));
     --row2: calc(var(--row) + var(--mk) + var(--g));
     --free1: var(--sl);
     --free2: var(--sr);
-    --barb: calc(var(--row2) + var(--mk) + var(--g));
-    --tray: calc(var(--row2) + var(--mk) + var(--g));
+    --barb: var(--row2);
+    --tray: var(--row2);
   }
-  #touch.few.foot { --free2: var(--sr); --barb: calc(var(--row) + var(--mk) + var(--g)); --tray: var(--row2); }
-  #touch.few.foot.armed { --free2: var(--sr); --barb: calc(var(--row) + var(--u) * 1.4 + var(--mk) + var(--g) * 2); --traye: var(--edge); --tray: var(--barb); }
-  #touch.few.drive.armed { --barb: calc(var(--row2) + var(--u) + var(--g)); --tray: calc(var(--row2) + var(--u) + var(--g)); }
-  #touch.few.lefty, #touch.few.lefty.foot, #touch.few.lefty.foot.armed { --free1: var(--sl); --free2: var(--sr); }
-  #touch.few .t-hand { inset-inline-end: var(--c2); bottom: var(--row); width: var(--cw2); height: var(--mk); }
-  #touch.few .t-exit { bottom: var(--row2); }
-  #touch.few.drive .t-fire { inset-inline-end: var(--edge); bottom: var(--row2); width: var(--cw1); height: var(--u); }
-  #touch.few.drive .t-swap { inset-inline-end: var(--c3); bottom: var(--row); width: 56px; }
+  #touch.few.foot, #touch.few.foot.armed, #touch.few.nohand:not(.armed), #touch.few.lefty, #touch.few.lefty.foot, #touch.few.lefty.foot.armed, #touch.few.lefty.nohand:not(.armed) { --free1: var(--sl); --free2: var(--sr); }
+  #touch.few.foot { --ph: calc(var(--u) * 1.6); }
+  /* (On foot the bar has the place beside MORE, or it would be over her shoes.) */
+  #touch.few.foot.armed, #touch.few.lefty.foot.armed { --ph: calc(var(--u) * 1.6); --fh: calc(var(--u) * 1.4); --barb: calc(var(--row) + var(--fh) + var(--g)); --traye: var(--edge); --tray: calc(var(--row) + var(--fh) + var(--mk) + var(--g) * 2); }
+  #touch.few.foot.armed { --free2: calc(var(--edge) + var(--jw) + var(--g)); }
+  #touch.few.lefty.foot.armed { --free1: calc(var(--edge) + var(--jw) + var(--g)); --free2: var(--sr); }
+  #touch.few.drive.armed { --ph: max(96px, calc(var(--u) * 1.6)); --fk: calc(var(--u) * 0.84); --barb: calc(var(--row2) + var(--fk) + var(--g)); --tray: var(--barb); }
+  /* Large: as large as leaves the stick and the keys a gap. */
+  #touch.few.big.drive { --wide: 100vw; --u: max(clamp(56px, 16vmin, 88px), min(calc(clamp(56px, 16vmin, 88px) * 1.2), calc((100vw - 50px) / 4.5))); }
+  #touch.few.big.foot { --u: max(clamp(56px, 16vmin, 88px), min(calc(clamp(56px, 16vmin, 88px) * 1.2), calc((100vw - 50px) / 5))); }
+  #touch.few .t-stick:not(.live) { left: calc(var(--sl) + var(--u) * 0.95); bottom: calc(var(--sb) + var(--u) * 0.95); }
+  #touch.few.lefty .t-stick:not(.live) { left: auto; right: calc(var(--sr) + var(--u) * 0.95); }
+  #touch.few .t-hand { bottom: var(--row); height: var(--mk); }
+  #touch.few.drive .t-fire, #touch.few.drive.nohand .t-fire { inset-inline-end: var(--edge); bottom: var(--row2); width: var(--cw1); height: var(--fk); }
+  #touch.few.drive .t-swap { inset-inline-end: var(--c2); bottom: var(--row2); width: var(--cw2); height: var(--fk); }
   #touch.few.foot.armed.tray .t-getin { visibility: visible; }
   #touch.few.lefty .t-tray { left: var(--edge); }
-  #touch.few .t-rotate { top: calc(var(--st) + var(--he) * 12.6); }
+  #touch.few .t-head { left: var(--sl); right: var(--sr); }
+  #touch.few .t-auto { top: calc(var(--st) + var(--he) * 32) !important; }
   /* The tray opens over the bar here. */
   #touch.few.tray .t-use, #touch.few.tray .t-plain { visibility: hidden; }
 }
+/* "Turn the phone sideways" is up for a few seconds each time it is held upright (touch.ts), where the notices go, which wait. */
+#touch.few .t-rotate { display: none; top: calc(var(--st) + var(--he) * 21.3); }
+#touch.few.turn:not(.paused) .t-rotate { display: block; }
 
 /* ── Edit layout ───────────────────────────────────────────────────────── */
 
@@ -281,8 +318,13 @@ body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray 
 /* ── What else sits at the right edge ──────────────────────────────────── */
 
 /* While MORE is open, what the tray covers steps aside, so nothing shows through the keys. */
-body.pc-tray .taxi-meter, body.pc-tray .gig-meter, body.pc-tray #hp-key, body.pc-tray #tut-card { visibility: hidden !important; }
+body.pc-tray #hp-key, body.pc-tray #tut-card { visibility: hidden !important; }
+/* The cab's and the courier's cards say again what the slip under the objective (the money, and a thin line for how the ride or the
+   load is doing) and the turn line (how far) already say. */
+body.pc-few .taxi-meter, body.pc-few .gig-meter { display: none !important; }
+/* "Driving you there" and its Cancel stand where "Drive me there" was. */
+body.pc-few .ap-chip { top: calc(max(10px, env(safe-area-inset-top)) + 84px); }
+@media (max-width: 560px) { body.pc-few .ap-chip { top: calc(max(10px, env(safe-area-inset-top)) + clamp(8.4px, calc(0.9vh + 0.35vw), 22px) * var(--ui-scale, 1) * 32); } }
 /* "Watch" (fx/spectate.ts) goes over the prompt's bar. */
 body.pc-few #pc-spectate-prompt.touch { bottom: 68px; }
-body.pc-few .taxi-meter, body.pc-few .gig-meter { top: 25% !important; }
 body.pc-few #hp-key { top: 28%; }
