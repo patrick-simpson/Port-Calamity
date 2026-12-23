@@ -83,7 +83,7 @@ const CAB: Partial<Record<VehicleKind, { cw: number; belt: number; e: number; ro
   cmax: { cw: 1.18, belt: 0.95, e: 0.12, roof: 1.52, hc: 0.995, nose: 2.224 },
   engine: { cw: 3.75, belt: 1.66, e: 0.82, roof: 2.95, hc: 1.62, nose: 4.15 },
   // (Read off the detailed models the game's are made from.)
-  f150: { cw: 1.47, belt: 1.3, e: 0.46, roof: 1.9, hc: 1.36, nose: 2.75 },
+  f150: { cw: 1.47, belt: 1.33, e: 0.46, roof: 1.9, hc: 1.367, nose: 2.75 },
   outback: { cw: 1.12, belt: 1.0, e: 0.1, roof: 1.54, hc: 1.08, nose: 2.31 },
   rav4: { cw: 1.2, belt: 1.07, e: 0.14, roof: 1.585, hc: 1.13, nose: 2.21 },
 };
