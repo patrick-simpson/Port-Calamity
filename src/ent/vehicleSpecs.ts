@@ -328,6 +328,8 @@ export const CUSHION: Record<VehicleKind, number> = {
   // A cap's top is about 1.0 m above these, and the linings of the three are at 1.88, 1.53 and 1.58.
   f150: 0.87, outback: 0.52, rav4: 0.57,
 };
+/** Cars whose floor is closer than usual under the seat: whoever sits there has the feet further up and forward (Person.feetUp), or the shoes hang out below the sills. */
+export const FEET_UP: Partial<Record<VehicleKind, boolean>> = { outback: true };
 /** Seats this far behind the driver's door (the model's seat), meters: the tow truck's door line is ahead of its cab's seats. */
 export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75 };
 
