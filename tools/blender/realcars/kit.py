@@ -505,6 +505,18 @@ def shade_points(parts, others=(), reach=.5, floor=.12, ground=True):
     return parts
 
 
+def tuck(top, parts, d=.004, reach=.04):
+    """Far level: moves the points of `parts` that lie under the sheet `top`, or stick up through it, to d below it. Where two
+    sheets overlap with few corners each, their straight edges run now above, now under one another, and the lower one shows
+    in a row of dashes along the edge of the upper one. Points on the car's middle line stay on it."""
+    T = top['V'][top['F']]; A, e1, e2 = T[:, 0], T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]; n = unit(np.cross(e1, e2)); n[(n * top['N'][top['F']].sum(1)).sum(1) < 0] *= -1; de = (np.cross(e1, e2) * n).sum(1)
+    for p in parts:
+        V = p['V'] = p['V'].copy()
+        for i, q in enumerate(V.copy()):
+            s = q - A; h = (s * n).sum(1); u, v = (np.cross(s, e2) * n).sum(1) / de, (np.cross(e1, s) * n).sum(1) / de; k = np.nonzero((u > -1e-6) & (v > -1e-6) & (u + v < 1 + 1e-6) & (np.abs(h) < reach))[0]
+            if len(k): k = k[np.abs(h[k]).argmin()]; V[i] = q - n[k] * max(h[k] + d, 0) * [1, abs(q[1]) > 1e-5, 1]
+
+
 def moved(p, f):
     """a copy of a part with its points sent through a rigid move (R, t)"""
     R, t = f; q = dict(p); q['V'] = p['V'] @ np.asarray(R).T + t; q['N'] = p['N'] @ np.asarray(R).T; return q

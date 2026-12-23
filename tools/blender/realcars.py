@@ -71,6 +71,7 @@ def mesh(kind, keep=False, same=False):
     else: spots = sheet.pack(charts, m.weight)
     for ps in L: sheet.place(ps, spots)
     wheels = [dict(kit.moved(p, (np.eye(3) if s > 0 else np.diag([-1., -1., 1.]), np.array([x, s * m.TRACK / 2, m.RADIUS]))), side=0) for x in (0., -2 * m.BACK) for s in (1, -1) for p in W[2]]
+    for p in far: p['V'] = np.round(p['V'] * 1024) / 1024       # a grid of 1 mm: the numbers that say where each part lies get short, and the phone downloads them all
     kit.shade_points(far, wheels)
     for p in far:                   # fewer different numbers pack smaller
         p['occ'] = np.round(p['occ'] * 8) / 8
