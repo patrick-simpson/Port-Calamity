@@ -84,6 +84,8 @@ async function snap(t, name, eye, at, zoom = 1) {
 }
 const NEAR = { front34: [[2.9, 1.35, 4.6], [0.1, 0.72, 0.3]], front: [[0, 1.0, 6.2], [0, 0.72, 0]], side: [[6.6, 1.1, 0], [0, 0.78, 0]], rear34: [[-3.0, 1.5, -4.7], [0, 0.78, -0.3]], rear: [[0, 1.15, -6.0], [0, 0.8, 0]], high: [[3.2, 3.6, 4.2], [0, 0.7, 0]] };
 const CLOSE = { lamp: [[1.6, 1.0, 3.1], [0.62, 0.78, 1.75]], tail: [[1.7, 1.1, -3.1], [0.6, 0.9, -1.8]], wheel: [[1.9, 0.55, 1.9], [0.8, 0.35, 1.3]], cabin: [[2.0, 1.5, 1.5], [0, 1.0, 0.1]], grille: [[0.7, 0.8, 3.4], [0.1, 0.6, 2.0]], badge: [[1.5, 1.2, 2.2], [0.8, 0.9, 1.1]], roof: [[1.6, 2.4, -2.2], [0, 1.4, -0.8]] };
+// The F-150 is 1.3 m longer than the Bolt these were set up for: its own close views (game frame: x left, y up, z forward from the middle of the wheels).
+if (kind === 'f150') Object.assign(CLOSE, { lamp: [[1.7, 1.15, 4.3], [0.66, 0.95, 2.5]], tail: [[2.0, 1.25, -4.6], [0.7, 1.05, -3.0]], wheel: [[2.2, 0.5, 3.5], [0.86, 0.4, 1.84]], cabin: [[2.3, 1.75, 1.7], [0, 1.3, 0.3]], grille: [[0.7, 0.95, 4.6], [0, 0.9, 2.75]], badge: [[1.0, 1.35, -4.7], [0, 1.1, -3.0]], roof: [[1.8, 3.0, -1.6], [0, 1.9, -0.8]] });
 const GAPS = { chase: [[0, 2.6, -7.1], [0, 1.0, 0]], tail: [[-1.7, 1.7, -3.7], [-0.25, 1.3, -1.5]], roof: [[1.6, 2.4, -3.0], [0.1, 1.45, -1.2]], lowrear: [[1.7, 0.3, -4.2], [0, 0.5, -0.5]], lowfront: [[1.7, 0.3, 4.2], [0, 0.5, 0.5]], lowside: [[2.7, 0.3, 0.6], [-0.7, 0.35, -1.0]] };
 const scale = (v, k) => [v[1].map((q, i) => q + (v[0][i] - q) * k), v[1]];
 async function set(t, pre, views, k = 1, zoom = 1) { for (const n of Object.keys(views)) await snap(t, `${pre}_${n}`, ...scale(views[n], k), zoom); }
