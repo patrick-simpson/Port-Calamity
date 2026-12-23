@@ -23,6 +23,7 @@ import { FOOTBRIDGE_Z, RIVER_HW, riverX } from './mainland';
 import { SPECS, isCycleKind, type VehicleKind } from '../ent/vehicleSpecs';
 import type { Box } from './collide';
 import { mergeStatic } from './mergeStatic';
+import { viaMore } from '../ui/touch';
 
 const PRICE = 1;
 /** A bike left alone this long, and this far from the player, is taken back to a dock, s and m. */
@@ -260,7 +261,7 @@ export class Rentals {
     r.slot.rec = null; r.slot = null; r.rented = 0; r.idle = 0; r.clear = false;
     v.held = true;
     this.stats.rented++;
-    hud.toast(kid.on ? 'Rented, free in kid mode. Ride into any dock to return it.' : `Rented for ${money(PRICE)}. Ride into any dock to return it. Horn key rings the bell.`, 4);
+    hud.toast(kid.on ? 'Rented, free in kid mode. Ride into any dock to return it.' : `Rented for ${money(PRICE)}. Ride into any dock to return it. ${this.game.input.touch ? (viaMore('horn') ? 'MORE, then HORN,' : 'HORN') : 'Horn key'} rings the bell.`, 4);
     return true;
   }
 
