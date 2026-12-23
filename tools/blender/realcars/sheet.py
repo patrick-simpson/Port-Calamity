@@ -106,7 +106,7 @@ def past_middle(m, ps, size=SIZE, reach=8):
     return m
 
 
-def clean(n, o, levels, size=SIZE):
+def clean(n, o, levels, size=SIZE, blot_=.6):
     """The rim of every cut panel, about 3 pixels, takes the value just inside it: there the small car's straight edge runs
     now inside, now outside the big car's curved one, and the bake comes out as a dotted line. Painted panels get an even
     dark line for the gap instead, but not along the middle of the car, where a panel only meets its own mirror image. Normals that point into the car (the big car's face was wound the other way) are turned round."""
@@ -125,7 +125,7 @@ def clean(n, o, levels, size=SIZE):
         N[rim] = N[i, j][rim]; O[rim] = O[i, j][rim]; N[rim & far] = (128, 128, 255)
         if ps[0]['mat'].startswith('lamp') or ps[0]['name'].startswith('Turn'): O[m > 0] = .55 + .45 * O[m > 0]        # a lamp's bowl is bright inside
         if ps[0]['mat'] == 'paint':         # a small black blot in the middle of a skin: there the bake reached something inside the car
-            k_, spot, st, _c = cv2.connectedComponentsWithStats(cv2.dilate((core & (O < .6)).astype(np.uint8), np.ones((5, 5), np.uint8)), connectivity=8); near_rim = np.unique(spot[~(d > 5.5)])
+            k_, spot, st, _c = cv2.connectedComponentsWithStats(cv2.dilate((core & (O < blot_)).astype(np.uint8), np.ones((5, 5), np.uint8)), connectivity=8); near_rim = np.unique(spot[~(d > 5.5)])
             blot = np.isin(spot, [q for q in range(1, k_) if q not in near_rim and max(st[q, 2:4]) < 40]) & core
             if blot.any(): i, j = distance_transform_edt(blot | ~core, return_distances=False, return_indices=True); O[blot] = O[i, j][blot]; N[blot] = N[i, j][blot]; print('  blot taken out:', c, int(blot.sum()), 'pixels')
         if ps[0]['mat'] == 'paint': O[rim & (d < 2.6)] *= .82; O[rim & (d < 1.5)] *= .7

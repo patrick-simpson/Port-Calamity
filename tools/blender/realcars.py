@@ -86,7 +86,7 @@ def mesh(kind, keep=False, same=False):
         for p in ps:
             a = np.ones(len(p['V'])) if p['mat'] != 'glass' or solid else np.full(len(p['V']), min(.5 * p.get('alpha', 1.), 1.)); p['C'] = np.c_[(p['tint'] if p['mat'] not in ('paint', 'glass') else 1.) * p['occ'][:, None] * np.ones(3), a]
     # the bake runs in Blender, whose Python cannot read the recipe: hand over what it needs to know
-    facts = dict(blend=m.BLEND, clear=m.CLEAR, skip=m.SKIP, twins={p['name']: tuple(m.source(p)) for ps in L for p in ps}, back=m.BACK, track=m.TRACK, radius=m.RADIUS, reach=getattr(m, 'REACH', []), plain=set(plain), turn=getattr(m, 'TURN', False))
+    facts = dict(blend=m.BLEND, clear=m.CLEAR, skip=m.SKIP, twins={p['name']: tuple(m.source(p)) for ps in L for p in ps}, back=m.BACK, track=m.TRACK, radius=m.RADIUS, reach=getattr(m, 'REACH', []), plain=set(plain), turn=getattr(m, 'TURN', False), lean=getattr(m, 'LEAN', False))
     pickle.dump(dict(levels=L, wheels=W, far=far, spots=spots, marks=m.marks(L), facts=facts), open(out, 'wb'))
     for n, ps in zip(('LOD0', 'LOD1', 'LOD2', 'WHEEL0', 'WHEEL1', 'WHEEL2'), L + [far] + W): print(n, *kit.count(ps))
 
@@ -144,7 +144,7 @@ def bake(kind):
     for s, _ in slots: s.material = solid
     groups = {}
     for p in left: groups.setdefault(next(((e, f) for names, e, f in m['reach'] if p['name'].startswith(tuple(names))), None), []).append(p)
-    for q, ps in groups.items(): a = low('occlusion', ps); run(a, obs, imgs['o'], 'AO', 192, *(q or (.014, .045))); bpy.data.objects.remove(a)
+    for q, ps in groups.items(): a = low('occlusion', ps); run(a, [o for n in {n for p in ps for n in twins[p['name']]} for o in high.get(n, [])] if m.get('lean') else obs, imgs['o'], 'AO', 192, *(q or (.014, .045))); bpy.data.objects.remove(a)
     if lone: a = low('occlusion_lone', lone); b.use_selected_to_active = False; [o.select_set(False) for o in bpy.context.selected_objects]; a.select_set(True); bpy.context.view_layer.objects.active = a; tex.image = imgs['o']; bpy.ops.object.bake(type='AO', use_clear=False, margin=3, use_selected_to_active=False); bpy.data.objects.remove(a); b.use_selected_to_active = True
     for s, q in slots: s.material = q
     for o in wh + [ground]: bpy.data.objects.remove(o)
@@ -166,6 +166,7 @@ def finished(kind):
     parts no snow stays on (after the bake, or the bake would turn their normals back up)"""
     import kit
     m = car(kind); D = pickle.load(open(work(kind, kind + '.pkl'), 'rb')); shift, bare = getattr(m, 'SHIFT', {}), tuple(getattr(m, 'SNOWFREE', ()))
+    if hasattr(m, 'finish'): m.finish(D)
     for L in D['levels'] + [D['far']]:
         for i, p in enumerate(L):
             if p['name'] in shift: p['V'] = p['V'] + np.array(shift[p['name']], float)
@@ -188,7 +189,7 @@ def write(kind):
     size = g.write(os.path.join(MODELS, kind + '.glb')); print(kind + '.glb', size)
     if os.path.exists(work(kind, kind + '_n.png')):
         n = Image.open(work(kind, kind + '_n.png')).convert('RGB'); o = Image.open(work(kind, kind + '_o.png')).convert('L')
-        n, o = sheet.clean(np.array(n), np.array(o, float) / 255, D['levels']); o = m.touch(o, D) if hasattr(m, 'touch') else o; n = sheet.smooth(n, [p for L in D['levels'] for p in L if p['name'].startswith(tuple(getattr(m, 'SMOOTH', ()))) and not p.get('side')]); n, o = Image.fromarray(n), Image.fromarray(np.uint8(np.clip(o, 0, 1) * 255 + .5))
+        n, o = sheet.clean(np.array(n), np.array(o, float) / 255, D['levels'], blot_=getattr(m, 'BLOT', .6)); o = m.touch(o, D) if hasattr(m, 'touch') else o; n = m.bumps(n, D) if hasattr(m, 'bumps') else n; n = sheet.smooth(n, [p for L in D['levels'] for p in L if p['name'].startswith(tuple(getattr(m, 'SMOOTH', ()))) and not p.get('side')]); n, o = Image.fromarray(n), Image.fromarray(np.uint8(np.clip(o, 0, 1) * 255 + .5))
         n.save(os.path.join(MODELS, kind + '_n.webp'), quality=90, method=6); o.convert('RGB').save(os.path.join(MODELS, kind + '_o.webp'), quality=80, method=6)
         print('pictures', os.path.getsize(os.path.join(MODELS, kind + '_n.webp')), os.path.getsize(os.path.join(MODELS, kind + '_o.webp')))
 
