@@ -21,6 +21,10 @@
   --edge: var(--sr);
   --row: calc(var(--sb) + var(--ph) + var(--g));
   --jw: calc(var(--u) * 1.6);
+  /* AIM, and what stands on it. */
+  --ah: max(44px, calc(var(--u) * 1.05 - var(--g)));
+  --r2: calc(var(--sb) + var(--ah) + var(--g));
+  --r3: calc(var(--r2) + var(--u) * 0.98 + var(--g));
   /* What the bar must leave free on the stick's side and on the thumb's. */
   --free1: calc(var(--sl) + var(--u) * 2.7 + var(--g));
   --free2: var(--c4);
@@ -81,17 +85,18 @@
 /* ── On foot ───────────────────────────────────────────────────────────── */
 
 #touch.few .t-jump { inset-inline-end: var(--edge); bottom: calc(var(--sb) + var(--u) * 0.1); width: var(--jw); height: calc(var(--u) * 1.6); font-size: calc(var(--u) * 0.4); }
-#touch.few .t-getin { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: calc(var(--sb) + var(--u) * 1.05); width: calc(var(--u) * 1.5); height: calc(var(--u) * 0.98); font-size: calc(var(--u) * 0.32); }
-#touch.few .t-aim { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--sb); width: calc(var(--u) * 1.5); height: calc(var(--u) * 1.05 - var(--g)); font-size: calc(var(--u) * 0.32); }
+#touch.few .t-getin { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--r2); width: calc(var(--u) * 1.5); height: calc(var(--u) * 0.98); font-size: calc(var(--u) * 0.32); }
+#touch.few .t-aim { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--sb); width: calc(var(--u) * 1.5); height: var(--ah); font-size: calc(var(--u) * 0.32); }
 #touch.few .t-aim.held { background: var(--mustard); }
 #touch.few.foot .t-fire { inset-inline-end: var(--edge); bottom: var(--row); width: var(--jw); height: calc(var(--u) * 1.4); font-size: calc(var(--u) * 0.42); }
-/* (Armed, SWAP stands on AIM so the stack is one piece, and GET IN comes and goes on the far side of it.) */
-#touch.few.foot .t-swap { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: calc(var(--sb) + var(--u) * 1.05); width: calc(var(--u) * 1.5); height: calc(var(--u) * 0.98); font-size: calc(var(--u) * 0.32); }
-#touch.few.foot.armed .t-getin { inset-inline-end: calc(var(--edge) + var(--jw) + var(--u) * 1.5 + var(--g) * 2); }
+/* (Armed it is two even columns: FIRE and MORE on JUMP, SWAP and GET IN on AIM. Nothing reaches the middle of the picture.) */
+#touch.few.foot .t-swap { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: var(--r2); width: calc(var(--u) * 1.5); height: calc(var(--u) * 0.98); font-size: calc(var(--u) * 0.32); }
+#touch.few.foot.armed .t-getin { bottom: var(--r3); }
+#touch.few.foot.armed.tray .t-getin { visibility: hidden; }
 #touch.few.big.foot .t-fire { height: calc(var(--u) * 1.1); }
 #touch.few.foot .t-more { width: var(--jw); }
 /* Armed, FIRE has MORE's place and MORE goes on top of it; the tray opens beside them, over GET IN. */
-#touch.few.foot.armed { --traye: calc(var(--edge) + var(--jw) + var(--g)); --tray: calc(var(--sb) + var(--u) * 2.03 + var(--g)); }
+#touch.few.foot.armed { --traye: calc(var(--edge) + var(--jw) + var(--g)); --tray: var(--r3); }
 #touch.few.foot.armed .t-more { bottom: calc(var(--row) + var(--u) * 1.4 + var(--g)); }
 #touch.few.big.foot.armed .t-more { bottom: calc(var(--row) + var(--u) * 1.1 + var(--g)); }
 
@@ -142,7 +147,7 @@
 #touch.few.tray .t-tray .t-key.kept:not(.on) { background: rgba(20, 33, 61, 0.72); }
 #touch.few .t-tray .t-key.on { background: var(--bone); }
 #touch.few .t-tray .t-key svg { width: calc(var(--th) * 0.44); height: calc(var(--th) * 0.44); }
-#touch.few .t-tray .t-key small { font-size: calc(var(--u) * 0.2); letter-spacing: 0.05em; line-height: 1; }
+#touch.few .t-tray .t-key small { font-size: calc(var(--u) * 0.195); letter-spacing: 0.03em; line-height: 1; }
 @media (prefers-reduced-motion: reduce) { #touch.few .t-tray .t-key { transition: none; transform: none; } }
 body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray .t-key { transition: none; transform: none; }
 
@@ -227,6 +232,16 @@ body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray 
 #touch.few.lefty.foot { --free1: calc(var(--edge) + var(--jw) + var(--g)); }
 #touch.few.lefty.foot.armed { --free1: calc(var(--edge) + var(--jw) + var(--u) * 1.5 + var(--g) * 2); }
 #touch.few.lefty.rider { --free1: var(--edge); }
+/* Armed on foot, JUMP, FIRE and MORE share what there is under the radar. */
+#touch.few.lefty.foot.armed {
+  --lh: calc(var(--dvh) - var(--st) - var(--he) * 11.56 - 6px - var(--sb) - var(--g) * 2 - var(--mk));
+  --jh: min(calc(var(--u) * 1.6), calc(var(--lh) * 0.55));
+  --fh: min(calc(var(--u) * 1.4), calc(var(--lh) * 0.45));
+  --row: calc(var(--sb) + var(--jh) + var(--g));
+}
+#touch.few.lefty.foot.armed .t-jump { bottom: var(--sb); height: var(--jh); }
+#touch.few.lefty.foot.armed .t-fire { height: var(--fh); }
+#touch.few.lefty.foot.armed .t-more { bottom: calc(var(--row) + var(--fh) + var(--g)); }
 /* The radar and the turn line have the corner over MORE, so the tray opens beside them. */
 #touch.few.lefty .t-tray { flex-direction: row; right: auto; left: max(var(--traye), calc(var(--sl) + var(--he) * 12.6)); }
 
@@ -249,7 +264,8 @@ body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray 
   #touch.few .t-exit { bottom: var(--row2); }
   #touch.few.drive .t-fire { inset-inline-end: var(--edge); bottom: var(--row2); width: var(--cw1); height: var(--u); }
   #touch.few.drive .t-swap { inset-inline-end: var(--c3); bottom: var(--row); width: 56px; }
-  #touch.few.foot.armed .t-getin { inset-inline-end: calc(var(--edge) + var(--jw) + var(--g)); bottom: calc(var(--sb) + var(--u) * 2.03 + var(--g)); }
+  #touch.few.foot.armed.tray .t-getin { visibility: visible; }
+  #touch.few.lefty .t-tray { left: var(--edge); }
   #touch.few .t-rotate { top: calc(var(--st) + var(--he) * 12.6); }
   /* The tray opens over the bar here. */
   #touch.few.tray .t-use, #touch.few.tray .t-plain { visibility: hidden; }
@@ -265,6 +281,8 @@ body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray 
 /* ── What else sits at the right edge ──────────────────────────────────── */
 
 /* While MORE is open, what the tray covers steps aside, so nothing shows through the keys. */
-body.pc-tray .taxi-meter, body.pc-tray .gig-meter, body.pc-tray #hp-key { visibility: hidden !important; }
+body.pc-tray .taxi-meter, body.pc-tray .gig-meter, body.pc-tray #hp-key, body.pc-tray #tut-card { visibility: hidden !important; }
+/* "Watch" (fx/spectate.ts) goes over the prompt's bar. */
+body.pc-few #pc-spectate-prompt.touch { bottom: 68px; }
 body.pc-few .taxi-meter, body.pc-few .gig-meter { top: 25% !important; }
 body.pc-few #hp-key { top: 28%; }

@@ -646,7 +646,8 @@ export class Launchers implements WorldPart {
       g.view = { pos: new THREE.Vector3(), target: new THREE.Vector3() };
     }
     this.frame(s);
-    g.hud.toast(s.kind === 'cannon' ? `${s.name}. W/S power, A/D aim, Q/E angle, F to light the fuse.` : `${s.name}. W/S power, A/D aim, Q/E angle, F to let go.`, 4.5);
+    if (g.input.touch) g.hud.toast(`${s.name}. The stick sets the power and the aim. ${s.kind === 'cannon' ? 'FIRE lights the fuse' : 'FIRE lets go'}.`, 4.5);
+    else g.hud.toast(s.kind === 'cannon' ? `${s.name}. W/S power, A/D aim, Q/E angle, F to light the fuse.` : `${s.name}. W/S power, A/D aim, Q/E angle, F to let go.`, 4.5);
   }
 
   private dismount(s: Site): void {
@@ -908,8 +909,9 @@ export class Launchers implements WorldPart {
   private touchButtons(): void {
     const coarse = (this.coarse ??= typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
     const g = this.game;
-    // (With few buttons on the screen the prompt is the key that climbs in; only FIRE and OUT are wanted here.)
-    const near = this.mode === 'idle' && !this.flight && g.state === 'play' && !g.player.vehicle && this.prompting && !g.touchUI.few;
+    // (With few buttons on the screen the prompt is the key that climbs in and fires; only OUT is wanted here, clear of MORE.)
+    const few = g.touchUI.few;
+    const near = this.mode === 'idle' && !this.flight && g.state === 'play' && !g.player.vehicle && this.prompting && !few;
     const aiming = this.mode === 'aim' && g.state === 'play';
     const want = coarse && (near || aiming);
     if (!want) { if (this.btns && this.btns.style.display !== 'none') this.btns.style.display = 'none'; return; }
@@ -939,6 +941,8 @@ export class Launchers implements WorldPart {
       this.btns = wrap;
     }
     const w = this.btns as unknown as { go: HTMLButtonElement; out: HTMLButtonElement };
+    const right = few ? '128px' : '92px';
+    if (this.btns.style.right !== right) { this.btns.style.right = right; w.go.style.display = few ? 'none' : ''; }
     w.go.textContent = aiming ? 'FIRE' : 'LAUNCH';
     w.out.style.display = aiming ? '' : 'none';
     if (this.btns.style.display === 'none') this.btns.style.display = 'flex';

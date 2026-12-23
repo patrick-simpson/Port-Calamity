@@ -158,6 +158,8 @@ export function readPrompt(line: string): Ask {
     .replace(/\bpress G\b/g, 'press USE').replace(/\bG to\b/g, 'USE to').replace(/\bG when\b/g, 'when')
     .replace(/\[([^\]]+)\]\s*/g, '')
     .trim();
+  // In the seat of a launcher the key itself says what it does.
+  if (act === 'enter' && (m = /^Fire · (.+)$/.exec(s))) { label = 'Fire'; s = m[1]; }
   return { words: s.charAt(0).toUpperCase() + s.slice(1), act, label };
 }
 /** Where tilt steering stands: not asked yet, working, refused by the phone, or no sensor on this device. */
@@ -586,13 +588,15 @@ export class TouchUI {
   private writeAsk(): void {
     this.askStale = false;
     const a = this.ask, boxed = a.act !== null, el = boxed ? this.useKey.el : this.plain;
-    if (boxed) { (el.firstElementChild as HTMLElement).textContent = a.label; (el.lastElementChild as HTMLElement).textContent = a.words; } else el.textContent = a.words;
-    if (!a.words) return;
+    // (A dot between two facts stays at the end of the first line, never the start of the second.)
+    const words = a.words.replace(/ · /g, '\u00a0· ');
+    if (boxed) { (el.firstElementChild as HTMLElement).textContent = a.label; (el.lastElementChild as HTMLElement).textContent = words; } else el.textContent = words;
+    if (!words) return;
     if (!this.roomW) { this.roomW = this.room.offsetWidth; this.roomU = this.room.offsetHeight || 62; }
     const c = this.pen ??= document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
     c.font = "600 100px 'Barlow Semi Condensed', 'Arial Narrow', sans-serif";
     // Ems: the whole line, and the longer of two where it breaks most evenly.
-    const all = c.measureText(a.words).width / 100, parts = a.words.split(' ');
+    const all = c.measureText(words).width / 100, parts = words.split(' ');
     let two = all;
     for (let i = 1; i < parts.length; i++) two = Math.min(two, Math.max(c.measureText(parts.slice(0, i).join(' ')).width, c.measureText(parts.slice(i).join(' ')).width) / 100);
     const edge = boxed ? Math.round(this.roomU * 0.9) + 26 : 10, room = this.roomW - edge;

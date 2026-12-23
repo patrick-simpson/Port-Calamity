@@ -1065,6 +1065,7 @@ body.acc-calm .hud-heat.a .hud-pips, body.acc-calm .hud-heat.b .hud-pips, body.a
 body.pc-aside #hud.few .hud-right .hud-arm, body.pc-aside #hud.few .hud-turn.on ~ .hud-right .hud-arm { left: calc(max(14px, env(safe-area-inset-left)) + 12.9em); top: max(10px, env(safe-area-inset-top)); }
 body.pc-aside #hud.few .hud-turn { left: 10.3em; top: 4em; }
 body.pc-aside #hud.few .hud-vitals { top: 10.2em; }
+body.pc-aside.pc-tray #hud.few .hud-turn, body.pc-aside.pc-tray #hud.few .hud-vitals { visibility: hidden; }
 
 /* Held upright, the speed goes under the cash instead of into it. */
 @media (max-width: 560px) { #hud.few .hud-drive { top: 4.1em; } }
