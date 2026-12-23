@@ -18,10 +18,11 @@
 // (tools/blender/cars.py pack_far: the same bytes, nodes named <kind>_LOD2 and so on):
 // it is all a phone fetches (0.7 MB against 17.7), and what the other presets show,
 // in place of the code-built block cars, until a kind's own file has arrived.
-// Every kind's pictures are copied into ONE pair of sheets, a cell each, and
-// the kind's UVs are moved into its cell here: with a texture of its own each
-// kind needed materials of its own, and thirty parked cars then spent more
-// time changing material than drawing (measured: 0.9 ms a frame at high).
+// Every kind's pictures are copied into ONE pair of sheets, a cell each (half a
+// cell for two of them: carsheet.json), and the kind's UVs are moved into its
+// cell here: with a texture of its own each kind needed materials of its own,
+// and thirty parked cars then spent more time changing material than drawing
+// (measured: 0.9 ms a frame at high).
 // The frame is already the
 // game's: +Z forward, Y up, y = 0 the road, origin midway between the axles,
 // +X the car's left. A wheel has its hub at the origin, axle along X, outer
@@ -50,6 +51,7 @@ import { assets } from '../core/assets';
 import { inSlices, type Slices } from '../core/slices';
 import { KTX_ON, ktxUrl, loadKtx } from '../core/ktx';
 import { SPECS, type VehicleKind } from './vehicleSpecs';
+import LAYOUT from './carsheet.json';
 
 /** Kinds with a file in public/models. Keep in step with that folder. */
 export const GLB_KINDS: readonly VehicleKind[] = [
@@ -100,8 +102,10 @@ export function carFiles(far: CarLoad['far'], textures: boolean): { far: string[
   return out;
 }
 
-/** The sheet all kinds' maps are gathered on: a cell of CELL texels for each kind in TEX_KINDS, in reading order. */
-const COLS = 4, ROWS = 4, CELL = 1024;
+/** The sheet all kinds' maps are gathered on: a square of CELL texels for each kind, or half of one (carsheet.json). */
+const COLS = LAYOUT.cols, ROWS = LAYOUT.rows, CELL = LAYOUT.cell;
+/** Column and row, and which half if the kind has only half the square (0 left, 1 right). */
+const PLACES: Partial<Record<VehicleKind, number[]>> = LAYOUT.at;
 /** The longer side of that sheet in texels: a video card that cannot hold a texture this size must not be sent it. */
 export const SHEET_TEXELS = Math.max(COLS, ROWS) * CELL;
 
@@ -355,6 +359,22 @@ async function pixels(url: string, channels: 1 | 2): Promise<Pix | null> {
   }
 }
 
+/**
+ * A picture at half its width, for a kind that has half a square of the sheet. A normal's x then has to grow: the shader
+ * measures x along the picture, and across a squeezed one its step along u is half as long as its step along v, so x would
+ * count for half. (2x, y, z) made one long again is the very same direction there. (tools/assets/carsheet.mjs does as much.)
+ */
+function squeeze(p: Pix, channels: 1 | 2): Pix {
+  const w = p.w / 2, d = new Uint8Array(w * p.h * channels), s = p.d;
+  for (let i = 0, a = 0; i < w * p.h; i++, a += 2 * channels) {
+    if (channels === 1) { d[i] = (s[a] + s[a + 1] + 1) >> 1; continue; }
+    const x = ((s[a] + s[a + 2]) / 2 - 128) / 127, y = ((s[a + 1] + s[a + 3]) / 2 - 128) / 127;
+    const k = 127 / (Math.hypot(2 * x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))) || 1);
+    d[i * 2] = Math.round(128 + 2 * x * k); d[i * 2 + 1] = Math.round(128 + y * k);
+  }
+  return { w, h: p.h, d };
+}
+
 function texture(d: Uint8Array<ArrayBuffer>, w: number, h: number, channels: 1 | 2, repeat: boolean): THREE.DataTexture {
   const t = new THREE.DataTexture(d, w, h, channels === 1 ? THREE.RedFormat : THREE.RGFormat);
   // Row 0 of the picture is v = 0 in a glTF's coordinates, which is how a DataTexture already reads.
@@ -398,14 +418,15 @@ function sheets(send: SendCell | null): NonNullable<typeof sheet> {
 }
 
 /**
- * Give a kind its cell of the sheets: move the UVs of its unwrapped levels there, then copy its two pictures in. A
+ * Give a kind its cell of the sheets (or its half of one): move the UVs of its unwrapped levels there, then copy its two pictures in. A
  * picture that is missing or the wrong size leaves the cell blank (smooth and unshaded), which is a car with no
  * occlusion, not a broken one.
  */
 async function place(asset: VehicleAsset, send: SendCell | null, ready: CarMaps | null = null): Promise<void> {
-  const i = TEX_KINDS.indexOf(asset.kind);
-  if (i < 0 || i >= COLS * ROWS) return;
-  const cx = i % COLS, cy = Math.floor(i / COLS), s = ready ? null : sheets(send);
+  const at = TEX_KINDS.includes(asset.kind) ? PLACES[asset.kind] : undefined;
+  if (!at) return;
+  const [cx, cy, half] = at as [number, number, number?], s = ready ? null : sheets(send);
+  const span = half === undefined ? 1 : 0.5, from = cx + (half ? 0.5 : 0);
   await inSlices((function* () {
     for (const l of asset.lods) {
       for (const g of [l.paint, l.detail]) {
@@ -414,7 +435,7 @@ async function place(asset: VehicleAsset, send: SendCell | null, ready: CarMaps 
         // getX / setXY, not the array: in the shipped models (tools/assets) the coordinates are normalized 16 bit integers.
         for (let k = 0; k < uv.count; k++) {
           if (k % (PIECE * 2) === PIECE * 2 - 1) yield;
-          uv.setXY(k, (Math.min(1, Math.max(0, uv.getX(k))) + cx) / COLS, (Math.min(1, Math.max(0, uv.getY(k))) + cy) / ROWS);
+          uv.setXY(k, (Math.min(1, Math.max(0, uv.getX(k))) * span + from) / COLS, (Math.min(1, Math.max(0, uv.getY(k))) + cy) / ROWS);
         }
         uv.needsUpdate = true;
       }
@@ -423,11 +444,21 @@ async function place(asset: VehicleAsset, send: SendCell | null, ready: CarMaps 
   if (ready || !s) { asset.maps = ready; return; }
   asset.maps = s.maps;
   const [n, o] = await Promise.all([pixels(`models/${asset.kind}_n.webp`, 2), pixels(`models/${asset.kind}_o.webp`, 1)]);
-  const W = COLS * CELL;
-  const nd = n && n.w === CELL && n.h === CELL ? n.d : null, od = o && o.w === CELL && o.h === CELL ? o.d : null;
+  const W = COLS * CELL, w = CELL * span, x0 = from * CELL;
+  const fit = (p: Pix | null, ch: 1 | 2): Uint8Array<ArrayBuffer> | null => p && p.w === CELL && p.h === CELL ? (span < 1 ? squeeze(p, ch) : p).d : null;
+  let nd = fit(n, 2), od = fit(o, 1);
   // The sheets' own copies are kept whole: they are what a full send (after a lost context, say) would take.
-  if (nd) for (let y = 0; y < CELL; y++) s.n.set(nd.subarray(y * CELL * 2, (y + 1) * CELL * 2), ((cy * CELL + y) * W + cx * CELL) * 2);
-  if (od) for (let y = 0; y < CELL; y++) s.o.set(od.subarray(y * CELL, (y + 1) * CELL), (cy * CELL + y) * W + cx * CELL);
+  if (nd) for (let y = 0; y < CELL; y++) s.n.set(nd.subarray(y * w * 2, (y + 1) * w * 2), ((cy * CELL + y) * W + x0) * 2);
+  if (od) for (let y = 0; y < CELL; y++) s.o.set(od.subarray(y * w, (y + 1) * w), (cy * CELL + y) * W + x0);
+  if (span < 1) {
+    // A square is sent whole, so the half beside this one goes along with whatever has been put there by now.
+    const square = (a: Uint8Array<ArrayBuffer>, ch: number): Uint8Array<ArrayBuffer> => {
+      const d = new Uint8Array(CELL * CELL * ch);
+      for (let y = 0; y < CELL; y++) { const f = ((cy * CELL + y) * W + cx * CELL) * ch; d.set(a.subarray(f, f + CELL * ch), y * CELL * ch); }
+      return d;
+    };
+    if (send) { nd = nd && square(s.n, 2); od = od && square(s.o, 1); }
+  }
   if (send) {
     // Only this kind's cell crosses to the video card (3 MB). Marking the sheets changed instead re-sent all 36 MB
     // and rebuilt both sheets' chains of smaller copies for every kind that arrived: twelve hitches of 3 to 13 ms
