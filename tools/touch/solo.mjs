@@ -3,7 +3,7 @@
 //   node tools/touch/solo.mjs
 //
 // Settings > Buttons on the screen has two layouts. 1 to 8 are about All (every button on the glass, the layout there was before
-// Dec 22 2026), chosen on the Settings page first; 9 to 14 are about Few, the default. overlap.mjs measures both at every size.
+// Dec 22 2026), chosen on the Settings page first; 9 to 16 are about Few, the default. overlap.mjs measures both at every size.
 //
 //  1. Few is what a new player gets, with nothing saved. In All: no preference classes or variables on #touch, the old key sizes.
 //  2. Button size Small / Normal / Large (set through the pause menu's Touch controls section) changes the key sizes.
@@ -19,6 +19,9 @@
 // 12. The chips on the Settings page move keys between the glass and MORE.
 // 13. Choices saved before there was a Few: moved keys bring All with every place kept, anything else brings Few.
 // 14. The corners (speed, cash, weather, condition), no writes to the page while nothing changes, and a computer sees none of it.
+// 15. What somebody says: between the thumbs, at the top once a prompt wants that place, and there until it has been said. The clock's
+//     thin line. The reticle is where the shot goes, although the view is tipped down over the prompt.
+// 16. A bicycle and a boat have HAND BRAKE inside MORE. Held upright: the card about turning the phone goes after eight seconds.
 // Prints PASS or FAIL per check, ALL PASS at the end; exits 1 on a FAIL.
 
 import { boot } from '../pw.mjs';
@@ -529,6 +532,64 @@ await G(() => window.__game.setWeather('clear')); await step(60);
 await quiet(); await ask('[G] Take a pizza order from Burgers, Probably (Exit 127)'); await step(120); await wait(300);
 const writes = await t.page.evaluate(async () => { let n = 0; const seen = []; const o = new MutationObserver((l) => { n += l.length; for (const m of l.slice(0, 3)) seen.push((m.target.className ?? '') + ' ' + m.attributeName); }); o.observe(document.getElementById('touch'), { subtree: true, childList: true, attributes: true, characterData: true }); o.observe(document.body, { attributes: true }); for (let i = 0; i < 120; i++) window.__game.step(1); await new Promise((q) => setTimeout(q, 50)); o.disconnect(); return { n, seen: seen.slice(0, 5) }; });
 check(writes.n === 0, 'two seconds standing still: not one write to the touch layer', JSON.stringify(writes));
+
+// ── 15. What somebody says, the clock, the reticle ──
+const middle = () => t.page.evaluate(() => { const q = (s) => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden') return null; const b = e.getBoundingClientRect(); return b.width > 0 && Number(getComputedStyle(e).opacity) > 0.05 ? { x: b.x, y: b.y, w: b.width, h: b.height } : null; }; return { sub: q('.hud-sub.on'), bar: q('.t-use'), timer: q('.hud-timer.on'), line: q('.hud-timer i') }; });
+await ask(null);
+await G((g) => g.hud.subtitle('CLERK', 'Do not tip it. It tips itself.', 9)); await step(5);
+let m1 = await middle();
+const stickR = await rect('.t-stick'), handR = await rect('.t-hand');
+check(!!m1.sub && m1.sub.y > vp.h * 0.75 && m1.sub.x >= stickR.x + stickR.w && m1.sub.x + m1.sub.w <= handR.x, 'spoken words stand between the thumbs, where the prompt would be', JSON.stringify(m1.sub));
+await ask('[G] Take a pizza order from Burgers, Probably (Exit 127)'); await step(3);
+m1 = await middle();
+check(!!m1.sub && !!m1.bar && m1.sub.y + m1.sub.h < vp.h * 0.45 && m1.bar.y > vp.h * 0.75, 'a prompt comes: the prompt has its place, and the words go on at the top', JSON.stringify(m1));
+await ask(null); await step(3);
+m1 = await middle();
+check(!!m1.sub && m1.sub.y + m1.sub.h < vp.h * 0.45, 'the prompt goes: the words do not jump back');
+await step(9 * 60);
+check((await middle()).sub === null, 'and they go when they have been said');
+await G((g) => g.hud.timer('Meter', '$12', false, 0.5)); await step(3);
+m1 = await middle();
+check(!!m1.timer && !!m1.line && Math.abs(m1.line.w / m1.timer.w - 0.5) < 0.05, 'a clock with something to look after has a thin line along its foot, half of it here', JSON.stringify(m1));
+await G((g) => g.hud.timer('Past due in', '1:05', false)); await step(3);
+m1 = await middle();
+check(!!m1.timer && !m1.line, 'and one without has none');
+await G((g) => { g.hud.timer(null); g.player.weapons.give('pistol', 30); });
+await ask('[G] Fill up'); await step(150);
+const aim = await G((g) => { const p = g.camera.position.clone(), d = p.clone(); g.cam.sight(d); p.addScaledVector(d, 200).project(g.camera); const b = document.querySelector('.hud-reticle').getBoundingClientRect(); return { tip: g.cam.tipped, x: (p.x + 1) / 2 * innerWidth - b.x - b.width / 2, y: (1 - p.y) / 2 * innerHeight - b.y - b.height / 2 }; });
+check(aim.tip > 0.01 && Math.abs(aim.x) < 1.5 && Math.abs(aim.y) < 1.5, 'the view is tipped down a little, and the reticle still marks where the shot goes', JSON.stringify(aim));
+await G((g) => g.player.weapons.clear()); await ask(null);
+
+// ── 16. A bicycle, a boat, a phone held upright ──
+for (const kind of ['bike', 'speedboat']) {
+  await onFoot();
+  await G((g, kind) => { const p = g.player; if (kind === 'bike') window.__game.drive('bike'); else { window.__game.teleport(13, 560, 0); window.__game.step(20); p.enter(p.boats.list.find((b) => b.spec.kind === kind), true); } window.__game.step(40); }, kind);
+  await settle();
+  const out = await glass();
+  await tapKey('.t-more'); await settle();
+  const inside = await glass();
+  await press('.t-hand', 49); await step(1);
+  const held = await G((g) => g.input.down('handbrake'));
+  await lift('.t-hand', 49); await step(1);
+  await tapKey('.t-more');
+  check(!/\bhand\b/.test(out) && /\bgas\b/.test(out) && /\bhand\b/.test(inside) && held, `${kind}: HAND BRAKE is inside MORE, and works there`, `${out} | ${inside} | ${held}`);
+}
+await onFoot(); await G((g) => { g.player.health = 100; window.__game.teleport(-618, -1331, Math.PI); window.__game.drive('sedan'); window.__game.step(60); });
+// (A new car says what its radio is tuned to, by the clock on the wall; the card waits for that, so the test does.)
+await wait(4200); await step(2);
+await t.page.setViewportSize({ width: 390, height: 844 }); await wait(250); await step(10);
+const card = () => vis('.t-rotate');
+const c0 = await card();
+check(c0 && (await glass()) === 'brake exit gas hand more pause', 'held upright: the card about turning the phone, and every key is there all the same', await glass());
+await press('.t-gas', 50); await step(2);
+check((await G((g) => g.input.moveY)) === 1, 'and Gas works under it');
+await lift('.t-gas', 50);
+await step(7 * 60);
+const c7 = await card();
+await step(75);
+check(c7 && !(await card()), 'after eight seconds the card goes by itself', `up at 7 s: ${c7}`);
+await t.page.setViewportSize({ width: vp.w, height: vp.h }); await wait(250); await step(10);
+check(!(await card()), 'and sideways there is none');
 
 await t.page.waitForTimeout(200);
 const real = [...t.errors, ...errs].filter((e) => !/Failed to load resource|favicon|net::ERR/.test(e));
