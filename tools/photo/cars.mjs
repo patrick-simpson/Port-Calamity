@@ -14,7 +14,9 @@
 //                  (x left, y up, z forward from the middle of the wheels), to set beside a render of the detailed car
 // Sets (--only): near (six cameras, black), close (lamp, tail, wheel, cabin, grille, badge), street, far, pop (the same
 // camera just inside and outside each switch of level), night, wet, winter, crash, driver (at the wheel, and
-// what the driver sees), colors (white, orange, black).
+// what the driver sees), colors (white, orange, black), gaps (where a car can be open: from behind, over the roof's back
+// edge, low from behind, from the front and past the wheels; white, black, orange), gapsstreet (low from behind and from
+// the front at the street level; small in the picture, so give --w 3840 --h 2160), flakes (light snow, front and grille).
 import fs from 'node:fs';
 import path from 'node:path';
 import { boot, ROOT } from '../pw.mjs';
@@ -82,6 +84,7 @@ async function snap(t, name, eye, at, zoom = 1) {
 }
 const NEAR = { front34: [[2.9, 1.35, 4.6], [0.1, 0.72, 0.3]], front: [[0, 1.0, 6.2], [0, 0.72, 0]], side: [[6.6, 1.1, 0], [0, 0.78, 0]], rear34: [[-3.0, 1.5, -4.7], [0, 0.78, -0.3]], rear: [[0, 1.15, -6.0], [0, 0.8, 0]], high: [[3.2, 3.6, 4.2], [0, 0.7, 0]] };
 const CLOSE = { lamp: [[1.6, 1.0, 3.1], [0.62, 0.78, 1.75]], tail: [[1.7, 1.1, -3.1], [0.6, 0.9, -1.8]], wheel: [[1.9, 0.55, 1.9], [0.8, 0.35, 1.3]], cabin: [[2.0, 1.5, 1.5], [0, 1.0, 0.1]], grille: [[0.7, 0.8, 3.4], [0.1, 0.6, 2.0]], badge: [[1.5, 1.2, 2.2], [0.8, 0.9, 1.1]], roof: [[1.6, 2.4, -2.2], [0, 1.4, -0.8]] };
+const GAPS = { chase: [[0, 2.6, -7.1], [0, 1.0, 0]], tail: [[-1.7, 1.7, -3.7], [-0.25, 1.3, -1.5]], roof: [[1.6, 2.4, -3.0], [0.1, 1.45, -1.2]], lowrear: [[1.7, 0.3, -4.2], [0, 0.5, -0.5]], lowfront: [[1.7, 0.3, 4.2], [0, 0.5, 0.5]], lowside: [[2.7, 0.3, 0.6], [-0.7, 0.35, -1.0]] };
 const scale = (v, k) => [v[1].map((q, i) => q + (v[0][i] - q) * k), v[1]];
 async function set(t, pre, views, k = 1, zoom = 1) { for (const n of Object.keys(views)) await snap(t, `${pre}_${n}`, ...scale(views[n], k), zoom); }
 
@@ -107,6 +110,10 @@ if (want('driver')) {
   await t.game((g, [x, z]) => { g.teleport(x - 14, z - 30, 0); window.__car = null; g.step(5); }, [X, Z]);
 }
 if (want('colors')) for (const [n, c] of [['white', WHITE], ['orange', ORANGE], ['black', 0x0b0c0e]]) { await car(t, c); await set(t, 'color_' + n, { front34: NEAR.front34, rear34: NEAR.rear34, side: NEAR.side }); await set(t, 'colorstreet_' + n, { front34: NEAR.front34 }, 3.1, 3); }
+if (want('gaps') || want('gapsstreet')) for (const [n, c] of [['white', WHITE], ['black', BLACK], ['orange', ORANGE]]) {
+  await car(t, c); if (want('gaps')) await set(t, 'gaps_' + n, GAPS);
+  if (want('gapsstreet') && opt.q !== 'low') await set(t, 'gapsstreet_' + n, { lowrear: [[3.4, 0.3, -17], [0, 0.6, 0]], lowfront: [[3.4, 0.3, 17], [0, 0.6, 0]] }, 1, 3.6);
+}
 if (want('crash')) {
   for (const [n, lx, lz, sp] of [['front', 0.2, 2.1, 14], ['side', 0.88, 0.3, 14], ['hard', 0, 2.1, 22]]) {
     await car(t, ORANGE);
@@ -125,4 +132,5 @@ if (want('night')) {
 errs.push(...t.errors); await t.close();
 if (want('wet')) { t = await open('season=summer'); await car(t, BLACK); await t.game((g) => { g.setWeather('rain', true); g.step(600); }); await set(t, 'wet', { front34: NEAR.front34, side: NEAR.side }); errs.push(...t.errors); await t.close(); }
 if (want('winter')) { t = await open('season=winter&snow=1'); await car(t, BLACK); await t.game((g) => g.step(300)); await set(t, 'winter', { front34: NEAR.front34, high: NEAR.high }); errs.push(...t.errors); await t.close(); }
+if (want('flakes')) { t = await open('season=winter&snow=' + (opt.snow ?? '0.45')); await car(t, BLACK); await t.game((g) => g.step(300)); await set(t, 'flakes', { front: [[0.5, 0.75, 4.6], [0, 0.6, 2.0]], grille: [[0.35, 0.6, 3.3], [0, 0.52, 2.0]] }); errs.push(...t.errors); await t.close(); }
 console.log(JSON.stringify({ out, errors: errs.filter((e) => !/403|font/.test(e)).slice(0, 8) }));
