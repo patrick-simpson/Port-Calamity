@@ -41,32 +41,42 @@
 //   wheel   tire and rim, in `aPbr` form too, scaled to radius 1 and width 1
 //           so the wheel matrices the game already builds fit it unchanged
 //
-// Which kinds have a file is the list below, not a probe: a 404 is written to
-// the browser console whatever the code does with the response, and the dev
-// server answers a missing file with index.html and a 200. Add a kind here when
-// its .glb lands in public/models. A listed file that is missing or broken is
-// skipped quietly and the kind keeps its procedural model.
+// Which kinds have a file is known, not probed: a 404 is written to the browser
+// console whatever the code does with the response, and the dev server answers a
+// missing file with index.html and a 200. The first fourteen are a list. The real
+// cars that came after them (LATE_KINDS) are looked up in the table of the folder
+// that vite.config.ts writes into the code, so their files only have to be put in
+// public/models: until then such a car is drawn as its base kind (vehicle.ts,
+// borrow()). Their far levels have a file of their own, cars_far2.glb, so that the
+// first download of a phone does not grow; it and their own files are fetched only
+// once the game is being played (late() below). A file that is missing or broken
+// is skipped quietly and the kind keeps what it had.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { assets } from '../core/assets';
+import { assets, inModels } from '../core/assets';
 import { inSlices, type Slices } from '../core/slices';
 import { KTX_ON, ktxUrl, loadKtx } from '../core/ktx';
-import { SPECS, type VehicleKind } from './vehicleSpecs';
+import { isRealKind, KINDS, SPECS, type VehicleKind } from './vehicleSpecs';
 import LAYOUT from './carsheet.json';
 
-/** Kinds with a file in public/models. Keep in step with that folder. */
+/** Kinds with a file in public/models, wanted from the start. Keep in step with that folder. */
 export const GLB_KINDS: readonly VehicleKind[] = [
   'sedan', 'hatch', 'coupe', 'muscle', 'sports', 'pickup', 'van', 'taxi', 'tow', 'bus', 'cruiser', 'bolt', 'cmax', 'engine',
 ];
 
-/** Kinds with <kind>_n.webp and <kind>_o.webp beside the model. Keep in step with that folder, as GLB_KINDS. */
-export const TEX_KINDS: readonly VehicleKind[] = GLB_KINDS;
+/** The real cars that came later, those of them whose file is in public/models: nothing to list by hand. Fetched only once the game is played (late). */
+export const LATE_KINDS: readonly VehicleKind[] = KINDS.filter((k) => isRealKind(k) && inModels(k + '.glb'));
+
+/** Kinds with <kind>_n.webp and <kind>_o.webp beside the model. */
+export const TEX_KINDS: readonly VehicleKind[] = [...GLB_KINDS, ...LATE_KINDS.filter((k) => inModels(k + '_n.webp') && inModels(k + '_o.webp'))];
 /** cars_wheel_n.webp and cars_wheel_o.webp are in the folder. */
 const WHEEL_TEX: boolean = true;
 
 /** Every kind's far level in one file. Keep in step with the folder: cars.py rewrites it after every export. */
 export const FAR_FILE = 'models/cars_far.glb';
+/** The far levels of the LATE_KINDS, in the same form (tools/blender/farpack.py writes both). */
+export const FAR2_FILE = 'models/cars_far2.glb';
 /** The kinds parked where the game opens (Game.placeStart): their own files are fetched first and the title card waits for them. */
 export const OPENING_KINDS: readonly VehicleKind[] = ['tow', 'coupe', 'bolt'];
 
@@ -491,22 +501,22 @@ const isGlb = (buf: ArrayBuffer | null): buf is ArrayBuffer => !!buf && buf.byte
 /** How the cars are fetched: `far` is 'only' on phones (the one small file and nothing else), 'first' elsewhere, 'none' for the old way. */
 export interface CarLoad { textures: boolean; send: SendCell | null; far: 'only' | 'first' | 'none' }
 
-/** Every kind's far level, from the one small file. A kind whose own file is already in (`skip`) is left alone. */
-async function loadFar(onLoad: (a: VehicleAsset) => void, skip: Set<VehicleKind>): Promise<void> {
+/** The far levels of `kinds`, from their one small file. A kind whose own file is already in (`skip`) is left alone. */
+async function loadFar(onLoad: (a: VehicleAsset) => void, skip: Set<VehicleKind>, file: string, kinds: readonly VehicleKind[]): Promise<void> {
   try {
-    const buf = await assets.bytes(FAR_FILE);
+    const buf = await assets.bytes(file);
     // "glTF". The dev server answers a missing file with the index page.
     if (!isGlb(buf)) return;
     const gltf = await new GLTFLoader().parseAsync(buf, '');
     const all = namesIn(gltf.scene);
-    for (const kind of GLB_KINDS) {
+    for (const kind of kinds) {
       const pre = kind.toUpperCase() + '_', named = new Map<string, THREE.Object3D>();
       for (const [n, o] of all) if (n.startsWith(pre)) named.set(n.slice(pre.length), o);
       const asset = await inSlices(buildAsset(kind, gltf.scene, named));
       if (asset && !skip.has(kind)) onLoad(asset);
     }
   } catch (e) {
-    console.warn(`${FAR_FILE} did not load; the cars stay procedural until their own files arrive`, e);
+    console.warn(`${file} did not load; the cars keep what they had until their own files arrive`, e);
   }
 }
 
@@ -517,38 +527,55 @@ async function loadFar(onLoad: (a: VehicleAsset) => void, skip: Set<VehicleKind>
  * arrive. Never throws and never logs an error. `send` is how a kind's cell of the shared sheets reaches the video
  * card (see place); without it the whole sheets are marked changed, which costs a hitch for every kind.
  * `opening` settles when the far levels and the kinds parked at the start are in the scene, `all` when everything is.
+ * `late(kinds)` is for the LATE_KINDS, any time later and as often as wanted: the far levels of them all at once (their one
+ * small file, fetched the first time), then, above the phone preset and after everything else, those kinds' own files.
  */
-export function loadVehicleAssets(onLoad: (a: VehicleAsset) => void, o: CarLoad): { opening: Promise<void>; all: Promise<void> } {
-  const full = new Set<VehicleKind>();
-  const far = o.far === 'none' ? Promise.resolve() : loadFar(onLoad, full);
-  if (o.far === 'only') return { opening: far, all: far };
+export function loadVehicleAssets(onLoad: (a: VehicleAsset) => void, o: CarLoad): { opening: Promise<void>; all: Promise<void>; late: (kinds: readonly VehicleKind[]) => Promise<void> } {
+  const full = new Set<VehicleKind>(), asked = new Set<VehicleKind>();
+  let wheelMaps: CarMaps | null = null, ready: CarMaps | null = null, far2: Promise<void> | null = null;
+  const loader = new GLTFLoader();
+  const own = async (kind: VehicleKind): Promise<void> => {
+    try {
+      const buf = await assets.bytes(`models/${kind}.glb`);
+      // "glTF". The dev server answers a missing file with the index page.
+      if (!isGlb(buf)) return;
+      const gltf = await loader.parseAsync(buf, '');
+      const asset = await inSlices(buildAsset(kind, gltf.scene));
+      if (!asset) { console.warn(`models/${kind}.glb: no LOD0 with a paint mesh; the ${kind} keeps what it had`); return; }
+      for (const n of asset.notes) console.warn(`models/${kind}.glb: ${n}`);
+      // The maps come before the car is shown: its near levels have no occlusion of their own to fall back on.
+      if (o.textures) await place(asset, o.send, ready);
+      asset.wheelMaps = wheelMaps;
+      full.add(kind);
+      onLoad(asset);
+    } catch (e) {
+      console.warn(`models/${kind}.glb did not load; the ${kind} keeps what it had`, e);
+    }
+  };
+  const late = async (kinds: readonly VehicleKind[]): Promise<void> => {
+    const mine = kinds.filter((k) => LATE_KINDS.includes(k) && !asked.has(k));
+    for (const k of mine) asked.add(k);
+    far2 ??= LATE_KINDS.length && inModels(FAR2_FILE.replace(/^.*\//, '')) && o.far !== 'none' ? loadFar(onLoad, full, FAR2_FILE, LATE_KINDS) : Promise.resolve();
+    await far2;
+    if (o.far === 'only' || !mine.length) return;
+    // One after another, behind whatever is still coming.
+    all = all.then(async () => { for (const k of mine) await own(k); });
+    await all;
+  };
+  const far = o.far === 'none' ? Promise.resolve() : loadFar(onLoad, full, FAR_FILE, GLB_KINDS);
+  let all: Promise<void> = far;
+  if (o.far === 'only') return { opening: far, all, late };
   let opened!: () => void;
   const opening = new Promise<void>((r) => { opened = r; });
-  const all = (async (): Promise<void> => {
-    const loader = new GLTFLoader();
-    const wheelMaps = o.textures && WHEEL_TEX ? await wheelTextures() : null;
-    const ready = o.textures ? await readySheets() : null;
+  all = (async (): Promise<void> => {
+    wheelMaps = o.textures && WHEEL_TEX ? await wheelTextures() : null;
+    ready = o.textures ? await readySheets() : null;
     let i = 0;
     for (const kind of kindsByNeed()) {
       if (i++ === OPENING_KINDS.length) opened();
-      try {
-        const buf = await assets.bytes(`models/${kind}.glb`);
-        // "glTF". The dev server answers a missing file with the index page.
-        if (!isGlb(buf)) continue;
-        const gltf = await loader.parseAsync(buf, '');
-        const asset = await inSlices(buildAsset(kind, gltf.scene));
-        if (!asset) { console.warn(`models/${kind}.glb: no LOD0 with a paint mesh; keeping the procedural ${kind}`); continue; }
-        for (const n of asset.notes) console.warn(`models/${kind}.glb: ${n}`);
-        // The maps come before the car is shown: its near levels have no occlusion of their own to fall back on.
-        if (o.textures) await place(asset, o.send, ready);
-        asset.wheelMaps = wheelMaps;
-        full.add(kind);
-        onLoad(asset);
-      } catch (e) {
-        console.warn(`models/${kind}.glb did not load; keeping the procedural ${kind}`, e);
-      }
+      await own(kind);
     }
     opened();
   })();
-  return { opening: Promise.all([far, opening]).then(() => undefined), all };
+  return { opening: Promise.all([far, opening]).then(() => undefined), all, late };
 }

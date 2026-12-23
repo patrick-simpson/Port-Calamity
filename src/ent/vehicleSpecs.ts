@@ -336,6 +336,12 @@ export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75 };
  */
 export const REAL_CARS: boolean = false;
 
+/**
+ * Phones (the low preset) draw those three as the older kind each goes by (baseKind), stretched to its size, for good, and
+ * never fetch their file. Off: only until the file is there. For a phone that proves slower with three more kinds in the street.
+ */
+export const LOW_BASE_CARS: boolean = false;
+
 /** Which of an ordinary kind's cars are the real one instead, once REAL_CARS is on: about one car in twenty for each of the three. */
 const SWAPS: Partial<Record<VehicleKind, { to: VehicleKind; share: number }>> = {
   pickup: { to: 'f150', share: 0.4 }, sedan: { to: 'outback', share: 0.25 }, hatch: { to: 'rav4', share: 0.3 },

@@ -27,7 +27,7 @@ import { carSsr, ssrWanted } from '../core/post';
 import { kid } from '../core/kid';
 import type { Vehicle, VehicleControls, VehiclesApi } from '../core/api';
 import { RNG, clamp, clamp01, damp, smooth } from '../core/util';
-import { SPECS, isCycleKind, type VehicleKind, type VehicleSpec } from './vehicleSpecs';
+import { LOW_BASE_CARS, REAL_CARS, SPECS, baseKind, isCycleKind, isRealKind, type VehicleKind, type VehicleSpec } from './vehicleSpecs';
 import { farWheelGeometry, vehicleModel, wheelGeometry, type VehicleModel } from './vehicleModels';
 import { loadVehicleAssets, SHEET_TEXELS, type CarMaps, type SendCell, type VehicleAsset } from './vehicleAssets';
 import { BRIDGE, groundAt, setGroundHint, terrainAt, WATER_Y } from '../world/plan';
@@ -161,6 +161,13 @@ const D_MAT = 1, D_COL = 2, D_DIRT = 4, D_LAMP = 8, D_LAMP2 = 16, D_WHEEL = 32, 
 const DMG_TEST = typeof location !== 'undefined' && new URLSearchParams(location.search).get('dmgtest') === '1';
 /** One car's damage numbers for the shader (carDamage.ts shaderValues): aDmg then aDmh. */
 const _dmgV = new Float32Array(8);
+const _fit = new Float32Array(16);
+/** A car's matrix with its body stretched along its own three axes (KindBatch.fit). */
+function fitted(m: Float32Array, f: THREE.Vector3): Float32Array {
+  for (let i = 0; i < 3; i++) { _fit[i] = m[i] * f.x; _fit[4 + i] = m[4 + i] * f.y; _fit[8 + i] = m[8 + i] * f.z; _fit[12 + i] = m[12 + i]; }
+  _fit[15] = 1;
+  return _fit;
+}
 /** Rim tints for a player's Garage (game/looks.ts RIM_COLORS index): multiplied into the wheel, so the dark tyre stays dark. */
 const RIM_TINT = [0xffffff, 0x1c1c20, 0xffc860, 0xc08050, 0xff5040, 0x5a8cff];
 
@@ -223,10 +230,12 @@ interface KindBatch {
   proc: VehicleModel;
   /** What the rest of the game reads. Replaced when the kind's file arrives. */
   model: VehicleModel;
-  /** One set, or nearest first for a Blender model above the low preset. */
+  /** Its own sets: one, or nearest first for a Blender model above the low preset, or none while it borrows (borrow()). */
   sets: DrawSet[];
-  /** Which set draws a car at each of the three distances (showroom, street, far). */
+  /** Which set draws a car at each of the three distances (showroom, street, far): its own, or its base kind's. */
   draw: [DrawSet, DrawSet, DrawSet];
+  /** With a set of its base kind, what stretches that body to this kind's size (x across, y up, z along); null for its own. */
+  fit: [THREE.Vector3 | null, THREE.Vector3 | null, THREE.Vector3 | null];
   cap: number;
 }
 
@@ -1149,6 +1158,12 @@ export class Vehicles implements VehiclesApi {
   private batchList: KindBatch[] = [];
   /** Every set of wheels, the one all far levels share among them. */
   private wheelSets: WheelSet[] = [];
+  /** Asks for the files of the real cars that came late (vehicleAssets.ts), and those seen so far whose file has not been asked for. */
+  private late: ((kinds: readonly VehicleKind[]) => Promise<void>) | null = null;
+  private lateWant: VehicleKind[] = [];
+  private lateOn = false;
+  /** A phone draws the late ones as their base kind for good (vehicleSpecs.ts LOW_BASE_CARS; `?lowbase=1` to measure it). */
+  private lowBase = false;
   private paintMat: THREE.MeshStandardMaterial;
   private trimMat: THREE.MeshStandardMaterial;
   private glassMat: THREE.MeshStandardMaterial;
@@ -1310,7 +1325,10 @@ export class Vehicles implements VehiclesApi {
     // the three cars parked where the game opens (core/assets.ts).
     if (new URLSearchParams(location.search).get('glb') !== '0') {
       const far = low ? 'only' : new URLSearchParams(location.search).get('carfar') === '0' ? 'none' : 'first';
-      assets.hold(loadVehicleAssets((a) => this.adopt(a), { textures: !low && !game.quality.lean && sheetFits && new URLSearchParams(location.search).get('cartex') !== '0', send, far }).opening, 'cars');
+      const cars = loadVehicleAssets((a) => this.adopt(a), { textures: !low && !game.quality.lean && sheetFits && new URLSearchParams(location.search).get('cartex') !== '0', send, far });
+      assets.hold(cars.opening, 'cars');
+      this.lowBase = low && (LOW_BASE_CARS || new URLSearchParams(location.search).get('lowbase') === '1');
+      if (!this.lowBase) this.late = cars.late;
     }
     this.glow = new Sprites(1024, GLOW_VS, glowTexture(), 6);
     this.pool = new Sprites(160, POOL_VS, poolTexture(), 5);
@@ -1523,6 +1541,8 @@ export class Vehicles implements VehiclesApi {
       for (let i = 0; i < this.envMats.length; i++) this.envMats[i].envMapIntensity = this.envBase[i] * (1 - ENV_NIGHT * night);
       SSR_NIGHT.value = 1 / (1 - ENV_NIGHT * night);
     }
+    // The late cars' files wait until the game is being played: nobody's first download is longer for them.
+    if (this.late !== null && game.state === 'play' && (this.lateWant.length > 0 || (REAL_CARS && !this.lateOn))) { this.lateOn = true; void this.late(this.lateWant.splice(0)); }
     if (dt <= 0) { this.sync(night); return; }
     this.time += dt;
     this.loose.update(dt, groundAt, this.rnd);
@@ -2460,7 +2480,8 @@ export class Vehicles implements VehiclesApi {
       for (let i = 0; i < gp.count; i++) sky[i] = hi > lo ? (gp.getY(i) - lo) / (hi - lo) : 0.5;
       proc.glass.setAttribute('aSky', new THREE.BufferAttribute(sky, 1));
     }
-    b = { kind, proc, model: proc, sets: [], draw: null!, cap: Math.max(8, Math.ceil(SPECS[kind].common * 8)) };
+    b = { kind, proc, model: proc, sets: [], draw: null!, fit: [null, null, null], cap: Math.max(8, Math.ceil(SPECS[kind].common * 8)) };
+    if (isRealKind(kind)) this.lateWant.push(kind);
     this.dress(b);
     this.batches.set(kind, b);
     this.batchList.push(b);
@@ -2706,20 +2727,22 @@ export class Vehicles implements VehiclesApi {
    * A kind's file has arrived: from the next frame its cars are drawn from it. The first arrival for a kind (its far
    * level from cars_far.glb) goes straight in. Its own file taking the far level's place in the middle of play is a
    * visible change of shape if one of those cars is close and on screen, so that swap waits until none is, six
-   * seconds at most. (A test that has frozen the clock is never made to wait.)
+   * seconds at most. (A test that has frozen the clock is never made to wait.) The same goes for a real car's own file
+   * when its cars have been drawn as their base kind till then.
    */
   private adopt(a: VehicleAsset, waited = 0): void {
-    if (waited < 15 && this.assets.has(a.kind) && this.game.state === 'play' && !this.game.frozen && this.watched(a.kind)) {
+    if (waited < 15 && (this.assets.has(a.kind) || (isRealKind(a.kind) && this.batches.has(a.kind))) && this.game.state === 'play' && !this.game.frozen && this.watched(a.kind)) {
       setTimeout(() => this.adopt(a, waited + 1), 400);
       return;
     }
     const was = this.assets.get(a.kind);
+    // (A far level that waited until after its kind's own file was in.)
+    if (was && was.lods.length > a.lods.length) return;
     this.assets.set(a.kind, a);
     const b = this.batches.get(a.kind);
-    if (b) {
-      this.dress(b);
-      for (const c of this.cars) if (c.batch === b) { c.stale = true; c.lod = 1; }
-    }
+    if (b) this.redress(b);
+    // Whoever borrows this kind's body, or was waiting to.
+    for (const x of this.batches.values()) if (x !== b && isRealKind(x.kind) && baseKind(x.kind) === a.kind) this.redress(x);
     // The far file's levels this kind's own file has replaced: nothing draws them now (dress() rebuilt the sets), so
     // their buffers go, unless some other kind's levels share one.
     if (was && was !== a) {
@@ -2727,6 +2750,11 @@ export class Vehicles implements VehiclesApi {
       for (const x of this.assets.values()) for (const l of x.lods) for (const g of [l.paint, l.detail, l.glass, l.wheel]) if (g) keep.add(g);
       for (const l of was.lods) for (const g of [l.paint, l.detail, l.glass, l.wheel]) if (g && !keep.has(g)) { g.dispose(); keep.add(g); }
     }
+  }
+
+  private redress(b: KindBatch): void {
+    this.dress(b);
+    for (const c of this.cars) if (c.batch === b) { c.stale = true; c.lod = 1; }
   }
 
   /** Whether a car of this kind is on screen within 40 m of the camera. */
@@ -2742,12 +2770,36 @@ export class Vehicles implements VehiclesApi {
     return false;
   }
 
-  /** (Re)build a kind's draw sets: from its file if that is here, else from the procedural model. */
+  /**
+   * The base kind's batch, for a real car (vehicleSpecs.ts isRealKind) that is drawn as that kind: all of it while it has
+   * no file of its own or the phone switch says so, and its two near levels while only its far level is in. Its cars go
+   * into the base kind's own sets, so they cost no draw of their own. null: it draws itself.
+   */
+  private lender(b: KindBatch, own: VehicleAsset | undefined): KindBatch | null {
+    if (!isRealKind(b.kind)) return null;
+    const base = this.assets.get(baseKind(b.kind));
+    if (!base || (own && (own.lods.length > 1 || base.lods.length === 1 || this.game.quality.name === 'low'))) return null;
+    return this.batch(base.kind);
+  }
+
+  /** Hang a real car on its base kind's sets (all three levels, or the two near ones if it has a far set of its own). */
+  private borrow(b: KindBatch, from: KindBatch): void {
+    const s = SPECS[b.kind], t = SPECS[from.kind], own = b.sets.length ? b.sets[0] : null, m = from.model;
+    // By the axles, not the overall length, so the wheels stand in the arches.
+    const fit = new THREE.Vector3(s.width / t.width, s.height / t.height, s.wheelbase / t.wheelbase), at = (v: THREE.Vector3): THREE.Vector3 => v.clone().multiply(fit);
+    b.draw = [from.draw[0], from.draw[1], own ?? from.draw[2]];
+    b.fit = [fit, fit, own ? null : fit];
+    b.model = { paint: m.paint, trim: m.trim, glass: m.glass, wheels: b.proc.wheels, head: m.head.map(at), tail: m.tail.map(at), beacon: m.beacon && at(m.beacon), seat: at(m.seat) };
+  }
+
+  /** (Re)build a kind's draw sets: from its file if that is here, else from the procedural model, or on loan from another kind. */
   private dress(b: KindBatch): void {
     // Its wheels go last: the new sets may well stand on the same ones.
     const held = b.sets.map((s) => s.w);
     for (const s of b.sets) { b.cap = Math.max(b.cap, s.cap); this.dropSet(s); }
-    const low = this.game.quality.name === 'low', a = this.assets.get(b.kind), p = b.proc;
+    b.sets = [];
+    const low = this.game.quality.name === 'low', p = b.proc;
+    const a = this.lowBase && isRealKind(b.kind) ? undefined : this.assets.get(b.kind), from = this.lender(b, a);
     const list: SetParts[] = [];
     if (a) {
       const l0 = a.lods[0];
@@ -2785,7 +2837,7 @@ export class Vehicles implements VehiclesApi {
           rim: l.wheel ? 1 : FAR_RIM[b.kind] ?? 1, sections: a.sections,
         });
       });
-    } else {
+    } else if (!from) {
       b.model = p;
       list.push({
         paint: [p.paint, this.paintMat, true],
@@ -2805,7 +2857,8 @@ export class Vehicles implements VehiclesApi {
     });
     for (const w of held) this.freeWheels(w);
     const t = b.sets, last = t.length - 1;
-    b.draw = [t[0], t[last === 2 ? 1 : 0], t[last]];
+    if (from) this.borrow(b, from);
+    else { b.draw = [t[0], t[last === 2 ? 1 : 0], t[last]]; b.fit = [null, null, null]; }
   }
 
   /** The wheels of one shape, made when the first draw set asks for them, with room for `room`. The far level's are for every kind's cars. */
@@ -3025,11 +3078,11 @@ export class Vehicles implements VehiclesApi {
       const b = c.batch;
       if (c.nearest === stamp && !c.cab && d3 < (c.lod === 0 ? NEAR_OUT2 : NEAR_IN2)) c.lod = 0;
       else c.lod = c.cab ? 2 : d3 > (c.lod === 2 ? LOD_IN2 : LOD_OUT2) ? 2 : 1;
-      const s = b.draw[c.lod];
+      const s = b.draw[c.lod], f = b.fit[c.lod];
       if (s.n >= s.cap) this.growSet(s);
       const i = s.n++;
       let dirty = s.dirty;
-      if (put(s.mats, i * 16, c.mat, 16)) dirty |= D_MAT;
+      if (put(s.mats, i * 16, f === null ? c.mat : fitted(c.mat, f), 16)) dirty |= D_MAT;
       if (c.color !== c.shown) { _col.setHex(c.color); c.cr = _col.r; c.cg = _col.g; c.cb = _col.b; c.shown = c.color; }
       if (put3(s.cols, i * 3, c.cr, c.cg, c.cb)) dirty |= D_COL;
       // (The paint finish rides on the dust number, two per step: the paint shader takes it apart again.)
@@ -3125,13 +3178,14 @@ export class Vehicles implements VehiclesApi {
     const sp = SPECS[kind];
     _sphere.center.set(x, y + 1, z); _sphere.radius = sp.length * 0.5 + 1.5;
     if (!_frustum.intersectsSphere(_sphere)) return false;
-    const b = this.batch(kind), s = b.draw[2];
+    const b = this.batch(kind), s = b.draw[2], f = b.fit[2];
     if (s.n >= s.cap) this.growSet(s);
     const i = s.n++;
     let dirty = s.dirty;
     _e.set(-pitch, h, roll);
     _q.setFromEuler(_e);
     _p.set(x, y, z); _fs.set(k, k, k);
+    if (f !== null) _fs.multiply(f);
     _m.compose(_p, _q, _fs);
     _m.toArray(_fm);
     if (put(s.mats, i * 16, _fm, 16)) dirty |= D_MAT;
