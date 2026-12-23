@@ -1,7 +1,13 @@
 // Pictures of one car kind in the game, always from the same cameras, for a before and an after side by side.
 //   PW_GPU=low node tools/photo/cars.mjs <outdir> [--kind bolt] [--models <dir>] [--q high] [--only near,wet] [--w 1920 --h 1080]
-// --models <dir>   files in that folder stand in for the same names in public/models (an older car, or a trial export)
+// --kind           any kind, also one the streets do not have yet: f150, outback and rav4 can be photographed while their
+//                  switch (REAL_CARS) is off. The game fetches their files when the first one stands there; while public/models
+//                  has none, the pictures show the older kind each stands in for, and a NOTE says so.
+// --models <dir>   files in that folder stand in for the same names in public/models (an older car, or a trial export), or join
+//                  them where public/models has none: a trial f150.glb with its two pictures, and cars_far2.glb for --q low
+// --room 1.3       the "near" cameras that much further back, for a car longer than the Bolt they were set up for
 // --q low|medium|high
+// --paint f1f2f0   the paint of every set but colors, in place of black (white shows a bad spot in the shading, black hides it)
 // --steps 3       game steps after each camera move (more lets the screen reflections settle)
 // --dist 1         the built game in dist/ (compressed models and texture sheets) in place of the source
 // --cams <json>    also these cameras, saved as match_<name>.png: { "side": [[eye], [target], lens in mm] } in the car's own frame
@@ -11,20 +17,27 @@
 // what the driver sees), colors (white, orange, black).
 import fs from 'node:fs';
 import path from 'node:path';
-import { boot } from '../pw.mjs';
+import { boot, ROOT } from '../pw.mjs';
 
 const a = process.argv.slice(2), out = path.resolve(a[0]), opt = {};
 for (let i = 1; i < a.length; i++) { const k = a[i].replace(/^--/, ''); opt[k] = a[i + 1] && !a[i + 1].startsWith('--') ? a[++i] : '1'; }
 const kind = opt.kind ?? 'bolt', only = opt.only ? opt.only.split(',') : null, want = (n) => !only || only.includes(n);
 fs.mkdirSync(out, { recursive: true });
-const BLACK = 0x0b0c0e, WHITE = 0xf1f2f0, ORANGE = 0xd9581c;
+const BLACK = opt.paint ? parseInt(opt.paint, 16) : 0x0b0c0e, WHITE = 0xf1f2f0, ORANGE = 0xd9581c;
 // A straight, open bit of kerbside road; the car faces +z (h = 0) unless a set says otherwise.
 const X = +(opt.x ?? -30), Z = +(opt.z ?? 60), H = +(opt.head ?? 0.0);
 
+const laid = opt.models ? fs.readdirSync(opt.models) : [], MODELS = path.join(ROOT, 'public', 'models');
+const there = (f) => laid.includes(f) || fs.existsSync(path.join(MODELS, f));
+// The real cars that came late: which older kind stands in for each until its own file is there.
+const BASE = { f150: 'pickup', outback: 'sedan', rav4: 'cmax' }[kind], LOW = opt.q === 'low';
+const own = !BASE || (there(kind + '.glb') && (!LOW || there('cars_far2.glb')));
+if (!own) console.log(`NOTE no ${there(kind + '.glb') ? 'cars_far2.glb' : kind + '.glb'} yet: these pictures show the ${BASE} in its place`);
+
 async function open(query) {
-  const t = await boot({ start: false, wait: false, dist: !!opt.dist, width: +(opt.w ?? 1920), height: +(opt.h ?? 1080), query: `net=0&save=0&xmas=0&stage=4&${query}${opt.q ? '&q=' + opt.q : ''}${opt.query ? '&' + opt.query : ''}` });
+  const t = await boot({ start: false, wait: false, dist: !!opt.dist, width: +(opt.w ?? 1920), height: +(opt.h ?? 1080), query: `net=0&save=0&xmas=0&stage=4&${query}${opt.q ? '&q=' + opt.q : ''}${laid.length ? '&have=' + laid.join(',') : ''}${opt.query ? '&' + opt.query : ''}` });
   if (opt.models) {
-    for (const f of fs.readdirSync(opt.models)) await t.page.route(`**/models/${f}*`, (r) => r.fulfill({ path: path.join(opt.models, f), contentType: f.endsWith('.glb') ? 'model/gltf-binary' : 'image/webp' }));
+    for (const f of laid) await t.page.route(`**/models/${f}*`, (r) => r.fulfill({ path: path.join(opt.models, f), contentType: f.endsWith('.glb') ? 'model/gltf-binary' : 'image/webp' }));
     t.errors.length = 0;
     await t.page.goto(t.url, { waitUntil: 'load' });
   }
@@ -35,8 +48,10 @@ async function open(query) {
   await t.game((g, [x, z]) => { for (const v of [...g.game.vehicles.list]) if (Math.hypot(v.x - x, v.z - z) < 130) g.game.vehicles.remove(v); }, [X, Z]);
   // Nobody walks through the picture; the player may still sit at the wheel.
   await t.game((g) => { const me = g.game.player.person ?? g.game.player.body; for (const p of g.game.people.list) if (p !== me && !p.occupant) Object.defineProperty(p, 'visible', { get: () => false, set() {}, configurable: true }); });
+  // A late kind's files are fetched when one is first wanted, so want it.
+  await t.game((g, k) => { g.game.vehicles.batch(k); g.step(2); }, kind);
   // Wait for the kind's own file (three levels) or, on phones, the far file.
-  await t.page.waitForFunction((k) => { const v = window.__game.game.vehicles, q = window.__game.game.quality.name; const s = v.assets?.get(k); return s && (q === 'low' || s.lods.length === 3); }, kind, { timeout: 120000, polling: 500 }).catch(() => console.log('NOTE the kind never arrived'));
+  await t.page.waitForFunction((k) => { const v = window.__game.game.vehicles, q = window.__game.game.quality.name; const s = v.assets?.get(k); return s && (q === 'low' || s.lods.length === 3); }, own ? kind : BASE, { timeout: 120000, polling: 500 }).catch(() => console.log('NOTE the kind never arrived'));
   await t.page.waitForTimeout(2500);
   // The picture only: no cards, map or keys.
   await t.page.addStyleTag({ content: 'body *:not(canvas):not(:has(canvas)) { visibility: hidden !important; }' });
@@ -70,7 +85,7 @@ async function set(t, pre, views, k = 1, zoom = 1) { for (const n of Object.keys
 let errs = [];
 let t = await open('season=summer&road=dry');
 await car(t, BLACK);
-if (want('near')) await set(t, 'near', NEAR);
+if (want('near')) await set(t, 'near', NEAR, +(opt.room ?? 1));
 if (want('close')) await set(t, 'close', CLOSE);
 if (want('street')) await set(t, 'street', { front34: NEAR.front34, side: NEAR.side, rear34: NEAR.rear34 }, 3.1, 3);
 if (want('far')) await set(t, 'far', { front34: [[5, 3, 70], [0, 0.7, 0]], rear34: [[-5, 3, -70], [0, 0.7, 0]] }, 1, 6);
@@ -88,7 +103,7 @@ if (want('driver')) {
   // The driver gets out and leaves the set.
   await t.game((g, [x, z]) => { g.teleport(x - 14, z - 30, 0); window.__car = null; g.step(5); }, [X, Z]);
 }
-if (want('colors')) for (const [n, c] of [['white', WHITE], ['orange', ORANGE], ['black', BLACK]]) { await car(t, c); await set(t, 'color_' + n, { front34: NEAR.front34, rear34: NEAR.rear34, side: NEAR.side }); await set(t, 'colorstreet_' + n, { front34: NEAR.front34 }, 3.1, 3); }
+if (want('colors')) for (const [n, c] of [['white', WHITE], ['orange', ORANGE], ['black', 0x0b0c0e]]) { await car(t, c); await set(t, 'color_' + n, { front34: NEAR.front34, rear34: NEAR.rear34, side: NEAR.side }); await set(t, 'colorstreet_' + n, { front34: NEAR.front34 }, 3.1, 3); }
 if (want('crash')) {
   for (const [n, lx, lz, sp] of [['front', 0.2, 2.1, 14], ['side', 0.88, 0.3, 14], ['hard', 0, 2.1, 22]]) {
     await car(t, ORANGE);
