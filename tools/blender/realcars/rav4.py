@@ -231,13 +231,18 @@ def folded(sp, folds=(), soft_=(), look_in=.012, tolf=.002, emaxf=.16, calmer=1,
                 if x != y: more.append((x, y)); pairs.append((tuple(P[x]), tuple(P[y]), f))
         if even is True: raise Outline(P[:nb].copy())
         return real(P, list(E) + more)
-    kit.cdt, kit.corners, kit.simplify = cut, corn, few; also = np.asarray(k.pop('pts', np.zeros((0, 2)))).reshape(-1, 2)
+    tight = bool(even); kit.cdt, kit.corners, kit.simplify = cut, corn, few; also = np.asarray(k.pop('pts', np.zeros((0, 2)))).reshape(-1, 2)
     if even:
         try: kit.panel(sp, pts=np.r_[allk / M, also], **k)
         except Outline as o: ring = o.args[0]
         finally: kit.cdt, kit.corners, kit.simplify = real, real_c, real_s
         e0 = evaluator(sp, k.get('off'))[0]; also = np.r_[also, spread(np.r_[ring, allk], len(ring), e0, M, pm) / M]; even = None; k['h'] = 99.; kit.cdt, kit.corners, kit.simplify = cut, corn, few
-    try: p = kit.panel(sp, pts=np.r_[allk / M, also], **k)
+    try:
+        for _ in range(4):
+            p = kit.panel(sp, pts=np.r_[allk / M, also], **k); e = np.sort(np.r_[p['F'][:, [0, 1]], p['F'][:, [1, 2]], p['F'][:, [2, 0]]], 1); e, twice = np.unique(e, axis=0, return_counts=True)
+            d = np.linalg.norm(p['V'][e[:, 0]] - p['V'][e[:, 1]], axis=1); long_ = [i for i in np.argsort(-d) if d[i] > .1012 and twice[i] == 2]
+            if not tight or not long_: break
+            also = np.r_[also, [p['UV'][e[long_[0]]].mean(0) / M]]          # between two points of folds the springs cannot help: one more in the middle
     finally: kit.cdt, kit.corners, kit.simplify = real, real_c, real_s
     EV, NM, _s = evaluator(dict(sp, bump=bump), k.get('off')); top = np.linalg.norm(evaluator(sp, k.get('off'))[0](p['UV'] / M) - p['V'], axis=1) < 2e-3
     p = fields(p, M, NM, [(x, y) for x, y, f in pairs if f < ns], top, look_in, sg=-1 if k.get('flip') else 1); p = calmed(p, calmer) if calmer else p
