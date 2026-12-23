@@ -18,6 +18,8 @@
 // (tools/blender/cars.py pack_far: the same bytes, nodes named <kind>_LOD2 and so on):
 // it is all a phone fetches (0.7 MB against 17.7), and what the other presets show,
 // in place of the code-built block cars, until a kind's own file has arrived.
+// (The far wheel is not in it: one wheel made in vehicleModels.ts farWheelGeometry
+// serves every kind there, in one draw.)
 // Every kind's pictures are copied into ONE pair of sheets, a cell each (half a
 // cell for two of them: carsheet.json), and the kind's UVs are moved into its
 // cell here: with a texture of its own each kind needed materials of its own,
@@ -116,7 +118,7 @@ export interface VehicleLod {
   paint: THREE.BufferGeometry;
   detail: THREE.BufferGeometry | null;
   glass: THREE.BufferGeometry | null;
-  /** Unit wheel (radius 1, width 1, outer face +X), or null if the file has none. */
+  /** Unit wheel (radius 1, width 1, outer face +X), or null: the far level, whose wheel all kinds share. */
   wheel: THREE.BufferGeometry | null;
 }
 
@@ -309,7 +311,8 @@ function* buildAsset(kind: VehicleKind, scene: THREE.Object3D, named = namesIn(s
   for (let i = first; i < 3; i++) {
     const body = named.get('LOD' + i);
     if (!body) break;
-    const l = yield* buildLod(body, named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix);
+    // (The far level's wheel is every kind's: vehicleModels.ts farWheelGeometry. One in the file is not looked at.)
+    const l = yield* buildLod(body, i === 2 ? null : named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix);
     if (!l) { if (i === first) return null; break; }
     lods.push(l);
   }

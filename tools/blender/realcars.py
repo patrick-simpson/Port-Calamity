@@ -8,8 +8,8 @@
 #                                                          bakes the two pictures from the detailed .blend (graphics card, about ten minutes)
 #   python  tools/blender/realcars.py <kind> check         budgets, edge lengths, normals; quick pictures in <work>/look_*.jpg
 #   python  tools/blender/realcars.py <kind> write         writes the three files into public/models (or CARS_OUT)
-#   blender --factory-startup --python tools/blender/cars.py -- --far
-#                                                          gathers the far levels again (cars_far.glb) and the shared sheets
+#   python  tools/blender/farpack.py                       gathers the far levels again (cars_far.glb, cars_far2.glb); no Blender needed
+#   node    tools/assets/carsheet.mjs                      gathers the pictures again on the two shared sheets (cars_sheet_n, cars_sheet_o)
 #
 # python is one with numpy, scipy, shapely, numba, opencv, pillow and cloudpickle (the detailed car's own .venv has them).
 # After a change to shapes only, `mesh --keep-sheet` keeps every panel where it was on the picture, so no new bake is needed.
@@ -176,7 +176,8 @@ def write(kind):
     m = car(kind); D = finished(kind); g = sheet.Glb(); os.makedirs(MODELS, exist_ok=True)
     for i in (0, 1): print(f'LOD{i}', *g.mesh(f'LOD{i}', D['levels'][i], m.BACK, marks=True))
     print('LOD2', *g.mesh('LOD2', D['far'], m.BACK, uv=False))
-    for i in range(3): print(f'WHEEL{i}', *g.mesh(f'WHEEL{i}', D['wheels'][i], uv=i < 2))
+    # (Two wheels: the far level's is the game's own, one for every kind. wheel(2) only stands in for it in the pictures of check.)
+    for i in (0, 1): print(f'WHEEL{i}', *g.mesh(f'WHEEL{i}', D['wheels'][i]))
     for n, q in D['marks'].items():
         x, y, z = sheet.to_game(np.array([q], float), m.BACK)[0]
         for s, k in (('L', 1), ('R', -1)): g.node(f'{n}_{s}', translation=[round(float(v), 3) for v in (k * x, y, z)])
