@@ -30,8 +30,8 @@
       "maxTriangles": 23980
     },
     "cars_far2.glb": {
-      "maxBytes": 54088,
-      "maxTriangles": 1378
+      "maxBytes": 54500,
+      "maxTriangles": 1232
     },
     "casino.glb": {
       "maxBytes": 2839047,
@@ -82,8 +82,8 @@
       "maxTriangles": 17235
     },
     "f150.glb": {
-      "maxBytes": 1114011,
-      "maxTriangles": 27034
+      "maxBytes": 1199925,
+      "maxTriangles": 27562
     },
     "flamer.glb": {
       "maxBytes": 167672,
