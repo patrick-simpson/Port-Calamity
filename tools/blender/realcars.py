@@ -94,7 +94,7 @@ def mesh(kind, keep=False, same=False):
 # ── Step 2: the pictures, in Blender ─────────────────────────────────────────
 
 def bake(kind):
-    import bpy, re, time
+    import bpy, mathutils, re, time
     import cars
     D = pickle.load(open(work(kind, kind + '.pkl'), 'rb')); m = D['facts']; twins = m['twins']; t0 = time.time(); sc = bpy.context.scene
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
@@ -135,6 +135,25 @@ def bake(kind):
             (left if any(s in high for s in twins[p['name']]) else lone).append(p)
         done |= {p['chart'] for p in D['levels'][lod]}
     print('no detailed twin:', sorted({p['name'] for p in lone}), flush=True)
+    # A part of the big car may be wound the other way, its faces looking into the car: Blender draws both sides, but the bake
+    # of its occlusion comes out black. Each is held against the small part that stands for it, and turned round.
+    turned = set(); mark = {}; bpy.context.view_layer.update()
+    for p in left:
+        f = p['V'][p['F']]; c = f.mean(1); n = np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; k = np.unique(np.linspace(0, len(c) - 1, 60).astype(int))
+        for s in twins[p['name']]:
+            for o in high.get(s, []):
+                w = o.matrix_world.copy(); back = w.inverted(); flip = -1 if w.determinant() < 0 else 1
+                for i in k:
+                    ok, at, face, _i = o.closest_point_on_mesh(back @ mathutils.Vector(c[i]), distance=.03)
+                    if ok: mark.setdefault(o.data.name, []).append(flip * float(np.dot((w.to_3x3() @ face).normalized(), n[i])))
+    for q in high.values():
+        for o in q:
+            v = np.array(mark.get(o.data.name, [])); v = v[abs(v) > .4]
+            if len(v) and (v < 0).mean() > .7 and o.data.name not in turned: turned.add(o.data.name); o.data.flip_normals()
+    print('turned round:', len(turned), sorted(turned), flush=True)
+    if os.environ.get('BAKE_ONLY') == 'turned':         # a second bake of those parts alone, into the pictures there are
+        left = [p for p in left if any(o.data.name in turned for s in twins[p['name']] for o in high.get(s, []))]; lone = []; print('only', sorted({p['name'] for p in left}), flush=True)
+        for k in imgs: im = bpy.data.images.load(work(kind, f'{kind}_{k}.png')); im.colorspace_settings.name = 'Non-Color'; imgs[k] = im
     # Occlusion first, everything in its place. Then normals with every panel moved off on its own, so that no ray can
     # land on a neighbour.
     from mathutils import Vector
