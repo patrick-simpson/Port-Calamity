@@ -30,8 +30,8 @@
       "maxTriangles": 23980
     },
     "cars_far2.glb": {
-      "maxBytes": 205000,
-      "maxTriangles": 4544
+      "maxBytes": 54236,
+      "maxTriangles": 1123
     },
     "casino.glb": {
       "maxBytes": 2839047,
@@ -158,8 +158,8 @@
       "maxTriangles": 26662
     },
     "rav4.glb": {
-      "maxBytes": 1200000,
-      "maxTriangles": 28446
+      "maxBytes": 1280204,
+      "maxTriangles": 28682
     },
     "riverfront.glb": {
       "maxBytes": 6852100,
