@@ -113,10 +113,11 @@ def recipe(sp, g):
         return grid(sp['Arch_Liner_' + q], nu, nv, mat='trim', tint=tint, out='in:%f,.7,.36' % c[0], xf=lambda G: np.where([True, False, True], c + (G - c) * k, np.where(G > .81, G + y, G)))
 
     def floor(far=False):
-        if not far: return grid(sp['Floor'], 8, 3, mat='trim', tint=.006, out=(0, 0, 3))
-        r = [(.94, .35), (.80, .60), (.55, .78), (.45, .43), (-.45, .43), (-.50, .80), (-2.25, .80), (-2.30, .43), (-3.20, .43), (-3.25, .82), (-3.58, .80), (-3.78, .45)]      # narrow beside the wheels, as wide as the skin elsewhere
-        zf = lambda x: np.interp(-x, [-.95, .45, 2.3, 3.2, 3.5, 3.8], [.34, .34, .335, .355, .42, .47])      # just above the skin's lower edge, so seen from low behind it is a ceiling, not a floor
-        return grid(np.array([[(x, 0., zf(x)), (x, y, zf(x))] for x, y in r]), 10, 2, name='Floor', mat='trim', tint=.006, out=(0, 0, 3))
+        r = [(.94, .35), (.80, .60), (.55, .78), (.45, .47), (-.45, .47), (-.50, .80), (-2.25, .80), (-2.30, .62), (-3.20, .62), (-3.25, .82), (-3.58, .80), (-3.78, .45)]      # narrow beside the wheels, as wide as the skin elsewhere
+        if far: r = [(.94, .35), (.55, .78), (.45, .47), (-.45, .47), (-.50, .81), (-2.25, .81), (-2.30, .55), (-3.20, .55), (-3.25, .82), (-3.74, .55)]
+        zf = lambda x: np.interp(-x, [-.95, -.45, -.44, .44, .45, 2.3, 3.2, 3.5, 3.8], [.34, .34, .32, .32, .292, .296, .355, .42, .47])      # just above the skin's lower edge, so seen from low behind it is a ceiling, not a floor
+        if far: zf = lambda x: np.interp(-x, [-.95, -.45, .45, 2.3, 3.2, 3.5, 3.8], [.312, .300, .289, .296, .350, .385, .425])       # few corners: right at the lower edge
+        return grid(np.array([[(x, 0., zf(x)), (x, y, zf(x))] for x, y in r]), len(r) if far else 10, 2, name='Floor', mat='trim', tint=.006, out=(0, 0, 3))
 
     def level(lod):
         near = lod == 0; out = []; add = lambda p: (out.extend(p) if isinstance(p, list) else out.append(p), p)[1]
@@ -278,46 +279,62 @@ def recipe(sp, g):
         ends = lambda q: (q[:, 0] < 1.5e-3) | (q[:, 0] > L - 1.5e-3); clamp = lambda q: q.intersection(box(0, 0, L, 3)); rib = lambda k, b=0.: biggest(Polygon(ribbon(k)).buffer(0).buffer(b))
         painted = ('Nose', 'Wing', 'Door_Front', 'Door_Rear', 'Quarter', 'Bumper_Rear', 'Tailgate', 'HL_Lens', 'Tail_Lens_B', 'Tail_Lens_H', 'Reflector')
         black = ('Clad_Front_0', 'Lip_Front', 'Clad_Door_F', 'Clad_Door_R', 'Clad_Foot', 'Sill', 'Clad_Rear')
-        fr_ = sp['Grille_Frame']; hole = Polygon(fr_['holes'][0]); gall = Polygon(fr_['poly']).buffer(0).intersection(box(0, 0, 3, 3)); ring = gall.difference(hole); mesh = hole.intersection(box(0, 0, 3, 3))
-        whole = clamp(unary_union([U(.010, *painted, *black), gall.buffer(.004), box(0, .30, .62, .64)]).buffer(.02).buffer(-.02)); whole = Polygon(biggest(whole).exterior); hs = np.linspace(s_of(-.02), s_of(-3.2), 60); cz = g['creasez']
-        gaps = whole.difference(unary_union([PG(k).buffer(.004) for k in painted + black] + [gall.buffer(.004)])).intersection(box(0, 0, 1.3, .7)); gaps = [q for q in (gaps.geoms if hasattr(gaps, 'geoms') else [gaps]) if q.area > 6e-4]
+        # the grille in one sheet with the nose: bright frame, dark mesh, the two wings that run from the badge to the frame, two slats
+        fr_ = sp['Grille_Frame']; front = box(0, 0, 3, 3); hole = Polygon(fr_['holes'][0]).buffer(0).intersection(front); gall = Polygon(fr_['poly']).buffer(0).intersection(front); ring = gall.difference(hole)
+        bar = lambda x0, x1, z0, z1, dz=0.: Polygon([(x0, z0), (x1, z0 + dz), (x1, z1 + dz), (x0, z1)]).intersection(hole)
+        # cut to the car's half last: rounded off after that, the corner in the middle of the tailgate went missing and with it a wedge of the tailgate
+        whole = clamp(unary_union([U(.010, *painted, *black), gall.buffer(.004), box(-.05, .30, .62, .64), PG('Nose').buffer(.030).intersection(box(.36, .80, .80, 1.1))]).buffer(.02).buffer(-.02)); whole = Polygon(biggest(whole).exterior); hs = np.linspace(s_of(-.02), s_of(-3.2), 60); cz = g['creasez']
+        mouth = whole.difference(unary_union([PG(k).buffer(.004) for k in painted + black] + [gall.buffer(.004)])).intersection(box(0, 0, .66, .56)); mouth = biggest(mouth) if not mouth.is_empty else mouth
         stop = PG('Tail_Stop').buffer(.003); tails = unary_union([PG('Tail_Lens_B').buffer(.004), PG('Tail_Lens_H').buffer(.004)]).buffer(-.002)
-        areas = [('HL_DRL', rib('HL_DRL_Bar', .001), 'lamp_head', (.88, .91, .95)), ('HL_Amber', PG('HL_Amber'), 'lamp_ind', AMBER), ('Headlamp', PG('HL_Lens'), 'gloss', .012),
-                 ('Grille', ring, 'chrome', CHROME), ('Grille_Mesh', mesh, 'trim', GRILLE)] + [('Intake%d' % i, q, 'trim', .008) for i, q in enumerate(gaps)] + [
-                 ('TAIL_S1', stop, 'lamp_brake', REDHOT), ('Tail', tails.difference(stop), 'lamp_tail', REDDARK), ('Refl_Red', PG('Reflector'), 'trim', RED), ('Clad', U(.012, *black).buffer(.002), 'trim', CLAD)]
-        rows = [np.c_[hs, cz(hs)], np.c_[hs, cz(hs) - .16], np.c_[hs, .44 + 0 * hs]]
-        add(regions(LOW, whole, areas, ('paint', None), lines=rows, h=.62, blur=.08, tol=.0150, emax=.8, open_=ends))
+        areas = [('HL_DRL', rib('HL_DRL_Bar', .004), 'lamp_head', (.88, .91, .95)), ('HL_Amber', PG('HL_Amber'), 'lamp_ind', AMBER), ('Headlamp', PG('HL_Lens'), 'gloss', .012),
+                 ('Wing_Chrome', bar(.04, .5, .764, .797), 'chrome', CHROME), ('Grille_Slat', unary_union([bar(0, .5, .704, .722, .010), bar(0, .5, .656, .672, .010)]), 'trim', .05), ('Grille', ring, 'chrome', CHROME), ('Grille_Mesh', hole, 'trim', DARK), ('Intake', mouth, 'trim', .006), ('Fog', Polygon(LOW.inv(sp['Fog_Lens']['G'].reshape(-1, 3).mean(0)[None])[0] + .046 * np.c_[np.cos(t_ := np.arange(5) * 2 * np.pi / 5), np.sin(t_)]), 'trim', (.62, .63, .64)),
+                 ('TAIL_S1', stop, 'lamp_brake', REDHOT), ('Rev', PG('Tail_Clear_H'), 'lamp_rev', (.62, .63, .64)), ('Tail', tails, 'lamp_tail', REDDARK), ('Refl_Red', PG('Reflector'), 'trim', RED), ('Clad', unary_union([U(.012, *black).buffer(.002), whole.difference(whole.buffer(-.02)).intersection(box(0, 0, L, .44))]), 'trim', CLAD)]       # with the lowest rim: a thread of paint showed under the black
+        t_ = np.linspace(L - .36, L, 20); rows = [np.c_[hs, cz(hs)], np.c_[hs, cz(hs) - .16], np.c_[hs, .44 + 0 * hs], np.c_[t_, .996 + 0 * t_], np.c_[t_, .982 + 0 * t_], np.c_[np.linspace(L - .60, L, 30), np.full(30, .635)]]       # the last three: both edges of the ledge under the badge and the step down to the bumper
         F_ = dict(rings=FLAT, h=.42, emax=.60, tol=.0055, min_edge=.02, blur=.02, blurall=True, wide=.006); top = dict(F_, tol=.0068, gap=-.014)
-        for k in ('Hood', 'Side_Upper', 'Roof'): add(panel(sp[k], mat='paint', **top))
-        for k in ('Windscreen', 'Glass_Tailgate'): add(panel(sp[k], mat='glass', **dict(F_, gap=-.012, off=0., tol=.0065)))
-        # side windows: one sheet on the upper side, black round the panes, the bright line along the top
-        CANT = g['CANT']; inn = g['g']['inn']
-        def onc(k):
-            q = sp[k]; P3 = q['S'].ev(q['poly'][:, 0], q['poly'][:, 1]); return Polygon(CANT.inv(P3)).buffer(0)
-        panes = [('Glass_' + k, biggest(onc('Glass_' + k)), 'glass', None) for k in ('Front', 'Rear', 'Rear_Fixed', 'Quarter')]
-        bright = unary_union([PG('Chrome_Window_%d' % i).buffer(.002) for i in range(4)])
-        add(regions(CANT, Polygon(inn.exterior).buffer(.008), [('Bright', bright, 'chrome', CHROME)] + panes, ('gloss', GLOSS), h=.6, tol=.0132, emax=.8, name='Band'))
-        # roof rail: a closed bar with caps, and the spoiler as one closed wedge
-        sp['Roof_Rail']['closev'] = True; add(grid(sp['Roof_Rail'], 5, 4, mat='trim', tint=.03))
-        Gr = sp['Roof_Rail']['G']; ix = np.linspace(0, 39, 4).astype(int)
-        for e, sg_ in ((0, 1.), (-1, -1.)):
-            ring_ = Gr[e][ix]; c = ring_.mean(0); V = np.r_[ring_, [c]]; F = np.array([(i, (i + 1) % 4, 4) for i in range(4)]); f = V[F]
-            if (np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0])[:, 0].sum()) * sg_ * (-1 if Gr[0, 0, 0] > Gr[-1, 0, 0] else 1) < 0: F = F[:, ::-1]
-            add(raw('Rail_Cap', 'trim', V, F, N=np.tile([sg_ * (-1 if Gr[0, 0, 0] > Gr[-1, 0, 0] else 1), 0, 0], (5, 1)), tint=.03, flat=False))
-        add(grid(sp['Spoiler_Top'], 4, 3, mat='paint', keepu=(3,), keepv=(3,))); add(grid(sp['Spoiler_Under'], 2, 3, mat='trim', tint=.008, out='dir:0,0,-1'))
-        add(grid(sp['Spoiler_Edge2'], 4, 2, mat='trim', tint=.008, out='dir:-1,0,0')); add(grid(sp['Spoiler_Blade'], 3, 3, mat='trim', tint=.008, out=(-3.3, 0, 1.4)))
+        hood = add(panel(sp['Hood'], mat='paint', **top)); q = hood['V']; q = q[(q[:, 0] > .60) & (q[:, 1] > .1)]       # the corners of its front edge: the skin gets points there too, and tuck() lays them just under it
+        skin = add(regions(LOW, whole, areas, ('paint', None), lines=rows, pts=LOW.inv(q), h=.62, blur=.08, tol=.0174, emax=.8, open_=ends))
+        side = add(panel(sp['Side_Upper'], mat='paint', **dict(top, tol=.0110))); roof = add(panel(sp['Roof'], mat='paint', **top)); glass = {k: add(panel(sp[k], mat='glass', **dict(F_, gap=g_, off=0., tol=.0100))) for k, g_ in (('Windscreen', -.012), ('Glass_Tailgate', -.030))}
+        tuck(roof, [glass['Windscreen']], .001); tuck(side, [glass['Windscreen'], glass['Glass_Tailgate']], .002); tuck(skin[0], [glass['Glass_Tailgate']], .002)
+        # The spoiler grows out of the back edges of the roof and of the upper side: it starts at their own points (same place, same
+        # normal, so no line of daylight can open between them), runs to the big car's back edge, drops straight from there as the
+        # black back face to where that meets the rear glass, and its ends lie on the back edge of the upper side again.
+        a = np.nonzero(roof['V'][:, 0] < -3.1)[0]; a = a[np.argsort(roof['V'][a, 1])]; b = np.nonzero((side['V'][:, 0] < -3.115) & (side['V'][:, 2] > 1.42))[0]; b = b[np.argsort(side['V'][b, 1])]; b = b[side['V'][b, 1] > roof['V'][a[-1], 1]]
+        T_ = sp['Spoiler_Top']['G']; iu = (0, 26, 52, 66, 80, 89); lip = T_[iu, -1]; Nl = unit(np.c_[np.full(6, -.55), .5 * np.linspace(0, 1, 6) ** 2, np.ones(6)]); A = np.r_[roof['V'][a], side['V'][b]]; NA = np.r_[roof['N'][a], side['N'][b]]; V = np.r_[A, lip]; N = np.r_[NA, Nl]; i = j = 0; F = []; n = len(A)
+        while i < n - 1 or j < 5:       # a strip between two rows of unequal length, stepping where the row across lies further behind
+            if j == 5 or (i < n - 1 and A[i + 1, 1] <= lip[j + 1, 1]): F.append((i, i + 1, n + j)); i += 1
+            else: F.append((i, n + j + 1, n + j)); j += 1
+        k = side['V'][:, 2].argmax(); V = np.r_[V, side['V'][k:k + 1]]; N = np.r_[N, side['N'][k:k + 1]]; F.append((len(a) - 1, len(a), len(V) - 1))       # the small corner between roof, upper side and spoiler, at the end of the rail
+        V[np.abs(V[:, 1]) < 1e-6, 1] = 0; add(dict(raw('Spoiler', 'paint', V, facing(V, F, N), N=N, flat=False), centre=True))
+        low = np.array([sp['Spoiler_Under']['G'][0, -1], sp['Spoiler_Under']['G'][28, -1], sp['Spoiler_Under']['G'][-1, -1], sp['Spoiler_Corner']['G'][-1, 7], sp['Spoiler_Corner']['G'][-1, 0]]); V = np.r_[lip, low]; N = unit(np.r_[np.c_[-np.ones(6), np.linspace(0, .5, 6), np.zeros(6)], np.c_[-np.ones(5), np.linspace(0, .5, 5), -.1 * np.ones(5)]])
+        V[np.abs(V[:, 1]) < 1e-6, 1] = 0; N[V[:, 1] == 0, 1] = 0; add(dict(raw('Spoiler_Back', 'trim', V, facing(V, [(0, 1, 7), (0, 7, 6), (1, 2, 7), (2, 8, 7), (2, 3, 8), (3, 9, 8), (3, 4, 9), (4, 10, 9), (4, 5, 10)], N), N=N, tint=.008, flat=False), centre=True))
+        # side windows: one sheet on the upper side, black round the panes, the bright line round the black (light gray plastic: so close to black a mirror shows the warm street in it)
+        CANT = g['CANT']; inn = g['g']['inn']; DULL = .010
+        onc = lambda k: Polygon(CANT.inv(sp[k]['S'].ev(sp[k]['poly'][:, 0], sp[k]['poly'][:, 1]))).buffer(0)
+        panes = [('Glass_Front', biggest(onc('Glass_Front')), 'glass', None), ('Glass_Rear', biggest(unary_union([onc('Glass_Rear').buffer(.03), onc('Glass_Rear_Fixed').buffer(.03)]).buffer(-.03)), 'glass', None), ('Glass_Quarter', biggest(onc('Glass_Quarter')), 'glass', None)]        # the thin bar in the rear door is left out
+        band = Polygon(inn.exterior).buffer(.024)       # it reaches in behind the painted skins round it: one could look between the two
+        band = add(regions(CANT, band, panes + [('Band_Black', Polygon(inn.exterior).buffer(-.009), 'trim', DULL)], ('trim', (.44, .45, .46)), h=.6, tol=.0120, emax=.8, name='Band')); tuck(side, band, .001); tuck(hood, skin, .003)
+        # roof rail: both humps and the low stretch between them, open only underneath, its ends run out on the roof
+        add(grid(dict(sp['Roof_Rail'], closev=False), 0, 0, iu=(0, 40, 160, 200, 300, 340, 440, 495), iv=(0, 34, 40), mat='trim', tint=.03))
         for q in (oval('Badge_Front', sp['Grille_Frame']['S'], (0., .79), .080, .040, .010, False, n=8)[1], oval('Badge_Rear', TailS(), (0., 1.0635), .075, .036, .010, False, n=8)[1]):
             q['mat'] = 'trim'; e = [q['F'][i][q['F'][i] != 8] for i in range(8)]; q['F'] = np.array([(0, *f) for f in e if 0 not in f]); add(tidy(q))       # eight corners and no middle point
-        add(panel(dict(sp['Plate'], holes=[], off=.010), mat='trim', tint=(.60, .61, .63), name='Plate', tol=.004, h=.4, emax=.5, rings=FLAT))
-        # the mirror: a closed six-cornered cup with a blunt nose, painted above, black below, dark glass
-        c = np.array([.895, 1.118]); R = np.array([(.100, -.006), (.046, .071), (-.070, .084), (-.097, -.006), (-.070, -.074), (.066, -.062)]) * [1.4, .92]; cup = lambda x, k: np.c_[np.full(6, x), c + R * k]; out_ = np.c_[np.zeros(6), unit(R)]
-        V = np.r_[cup(-.862, 1.), cup(-.76, .92), [(-.645, *c)]]; N = np.r_[out_, unit(out_ + [.55, 0, 0]), [(1., 0, 0)]]
+        # the plate: light, with a dark rim, or a white car would swallow it
+        p = panel(dict(sp['Plate'], holes=[], off=.010), tol=.004, h=.4, emax=.5, rings=FLAT); q = p['V']; q = q[np.argsort(np.arctan2(q[:, 2] - q[:, 2].mean(), q[:, 1]))]; e = np.sign(q - q.mean(0)) * [0, .016, .014]; N = np.repeat(unit(p['N'].mean(0))[None], 8, 0)
+        add(raw('Plate', 'trim', np.r_[q + e, q], facing(np.r_[q + e, q], [f for i in range(4) for j in [(i + 1) % 4] for f in ((i, j, 4 + j), (i, 4 + j, 4 + i))] + [(4, 5, 6), (4, 6, 7)], N), N=N, tint=np.array([(.02, .02, .022)] * 4 + [(.60, .61, .63)] * 4), mirror=False, flat=False))
+        # The mirror: a closed six-cornered cup with a blunt nose, painted above, black below, dark glass. In the dashboard view the
+        # game draws this level round the driver behind a plain cab, whose door panel stands .10 inside the car's width: nothing of
+        # the mirror may be further in than that, or it hangs in the cab.
+        c = np.array([.925, 1.116]); R = np.array([(1.026, 1.112), (.985, 1.180), (.848, 1.188), (.822, 1.112), (.846, 1.050), (.990, 1.058)]) - c; cup = lambda x, k: np.c_[np.full(6, x), c + R * k]; out_ = np.c_[np.zeros(6), unit(R)]
+        V = np.r_[cup(-.858, 1.), cup(-.76, .92), [(-.650, *c)]]; N = np.r_[out_, unit(out_ + [.55, 0, 0]), [(1., 0, 0)]]
         for nm, ix, mat, t_ in (('Mirror_Cap', (0, 1, 2), 'paint', None), ('Mirror_Body', (3, 4, 5), 'gloss', GLOSS)):
             F = np.array([f for i in ix for j in [(i + 1) % 6] for f in ((i, i + 6, j + 6), (i, j + 6, j), (i + 6, 12, j + 6))]); f = V[F]; w = (np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0]) * N[F].mean(1)).sum(1) < 0; F[w] = F[w][:, ::-1]; add(raw(nm, mat, V, F, N=N, tint=t_, flat=False))
         F = np.array([(0, i, i + 1) for i in range(1, 5)]); f = V[F]; F = F[:, ::-1] if np.cross(f[0, 1] - f[0, 0], f[0, 2] - f[0, 0])[0] > 0 else F; add(raw('Mirror_Glass', 'chrome', V, F, N=np.tile([-1., 0, 0], (13, 1)), tint=.16, flat=False))
-        for q in 'FR': add(liner(q, 6, 3, .004, 1.15, .016))       # its rim right behind the skin: one could see daylight past it from low behind
-        add(floor(True)); add(grid(sp['Scuttle'], 2, 3, mat='trim', tint=.012, out='up'))
-        return out
+        # its foot, from the door up to the cup: two faces that look outward only, so from the driver's seat (this level again) their backs show, which are not drawn
+        at_ = lambda x, z, d: (x, float(LOW.ev(np.array([s_of(x)]), np.array([z]))[0, 1]) + d, z); V = np.array([(-.655, .838, 1.062), (-.700, .876, 1.062), (-.800, .840, 1.062), at_(-.615, .985, -.010), at_(-.680, .965, .012), at_(-.790, .990, -.010)]); N = unit(np.array([(.75, .6, -.2), (.1, 1., -.2), (-.35, .9, -.2)] * 2)); add(raw('Mirror_Foot', 'trim', V, facing(V, [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4)], N), N=N, tint=DULL, flat=False))
+        q = sp['Brake_Lamp_High']['G']; V = np.array([q[-1, 0], q[-1, -1], q[-1, -1] * [1, -1, 1], q[-1, 0] * [1, -1, 1]]) + [-.030, 0, 0]; add(raw('Brake_Lamp_High', 'lamp_brake', V, facing(V, [(0, 1, 2), (0, 2, 3)], np.tile([-1., 0, 0], (4, 1))), N=np.tile([-1., 0, .1], (4, 1)), tint=REDHOT, mirror=False, flat=False))
+        for q in 'FR':       # its rim right behind the skin and its ends down to the floor: one could see daylight past it from low behind
+            p = add(liner(q, 6, 3, .004, 1.18, .06, .016)); V = p['V']; V[(V[:, 2] < .41) & (np.abs(V[:, 0] - (0. if q == 'F' else -2.746)) > .3), 2] -= .095; V[(V[:, 0] < -3.2) & (V[:, 2] < .31), 2] += .06
+        add(floor(True)); tuck(glass['Windscreen'], [add(grid(sp['Scuttle'], 2, 3, mat='trim', tint=.012, out='up'))], .004, .08)
+        return [eased(p) for p in out]
     return dict(level=level, wheel=wheel, far=far)
 
 
