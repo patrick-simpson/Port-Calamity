@@ -38,7 +38,7 @@ import { ACC, PAL_NAMES, SCALES, SUB_NAMES, type PalName } from '../core/access'
 import { PARDONS_AT, PARDONS_RED, radarPrefs } from './hud';
 import { CASINO_MAP } from '../world/casinoSite';
 import { cloud } from '../core/cloud';
-import { HIDEABLE, touchPrefs, type TouchSize } from './touch';
+import { FEW_KEYS, HIDEABLE, touchPrefs, viaMore, type TouchSize } from './touch';
 import { Wardrobe } from './wardrobe';
 import { PlacesPanel } from './places';
 import { unlocksHtml } from './unlocksPage';
@@ -83,6 +83,10 @@ const CONTROLS: [string, string, string, string][] = [
   ['Radar: north up / heading up', '/', '', ''],
   ['Unstick', 'Hold Backspace', '', ''],
 ];
+
+/** The phone keys above that live inside MORE unless she keeps them on the screen (Settings > Buttons on the screen). */
+const IN_MORE: Record<string, string> = { HORN: 'horn', EMOTE: 'emote', CHAT: 'chat', RADIO: 'radio', CAMERA: 'cam', REPLAY: 'replay', PHOTO: 'photo' };
+const thumb = (t: string): string => (IN_MORE[t] && viaMore(IN_MORE[t]) ? `MORE, then ${t}` : t);
 
 const nameOf = (a: Action): string => ACTION_LIST.find((r) => r[0] === a)?.[1] ?? a;
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string);
@@ -1036,7 +1040,13 @@ export class Menu {
     const p = touchPrefs.v, ui = this.game.touchUI;
     const tog = (key: string, on: boolean): string => `<button type="button" class="mn-tog ${on ? 'on' : ''}" data-set="${key}" aria-pressed="${on}"><i></i>${on ? 'On' : 'Off'}</button>`;
     const sizes = (['small', 'normal', 'large'] as TouchSize[]).map((v) => `<button type="button" class="mn-seg ${p.size === v ? 'on' : ''}" data-set="tsize" data-v="${v}">${v}</button>`).join('');
-    const chips = HIDEABLE.map(([id, name]) => `<button type="button" class="mn-seg ${touchPrefs.shown(id) ? 'on' : ''}" data-set="thide" data-v="${id}" aria-pressed="${touchPrefs.shown(id)}">${name}</button>`).join('');
+    const which = ([['few', 'Few'], ['all', 'All']] as const).map(([v, name]) => `<button type="button" class="mn-seg ${p.few === (v === 'few') ? 'on' : ''}" data-set="tfew" data-v="${v}" aria-pressed="${p.few === (v === 'few')}">${name}</button>`).join('');
+    // Few: lit is on the glass, unlit is inside MORE, and one hidden from before says so. All: lit is on the glass, unlit is nowhere.
+    const lit = (id: string): boolean => touchPrefs.shown(id) && (!p.few || p.glass.includes(id));
+    const chips = (p.few ? FEW_KEYS : HIDEABLE).map(([id, name]) => `<button type="button" class="mn-seg ${lit(id) ? 'on' : ''}" data-set="thide" data-v="${id}" aria-pressed="${lit(id)}">${name}${p.few && !touchPrefs.shown(id) ? ' (hidden)' : ''}</button>`).join('');
+    const about = p.few
+      ? `Lit buttons stay on the screen. The others are inside MORE.${FEW_KEYS.some(([id]) => !touchPrefs.shown(id)) ? ' Press a hidden one to put it back inside MORE.' : ''}`
+      : 'Lit buttons are on the screen. The stick, Gas, Brake, Jump, Fire, Exit, Get in, Use and Pause always stay.';
     const sl = (label: string, key: string, min: number, max: number, step: number, val: number, shown: string): string =>
       `<div class="mn-row"><span class="mn-lbl">${label}</span><span><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-set="${key}"><b class="mn-val">${shown}</b></span></div>`;
     const st = ui.tilt;
@@ -1044,11 +1054,13 @@ export class Menu {
     return `
   <div class="mn-sec mn-wide" id="mn-touch">
     <h3>Form C-4 &middot; Touch controls</h3>
+    <div class="mn-row"><span class="mn-lbl">Buttons on the screen</span><span class="mn-segs">${which}</span></div>
+    <p class="mn-note">Few keeps the pedals up and puts the rest inside one MORE button. All shows every button.</p>
     <div class="mn-row"><span class="mn-lbl">Button size</span><span class="mn-segs">${sizes}</span></div>
     ${sl('Button opacity', 'topacity', 40, 100, 5, Math.round(p.opacity * 100), Math.round(p.opacity * 100) + '%')}
     <div class="mn-row"><span class="mn-lbl">Left-handed layout</span><span>${tog('tleft', p.left)}</span></div>
     <div class="mn-row"><span class="mn-lbl">Buttons shown</span><span class="mn-segs" style="flex-wrap:wrap">${chips}</span></div>
-    <p class="mn-note">Lit buttons are on the screen. The stick, Gas, Brake, Jump, Fire, Exit, Get in, Use and Pause always stay.</p>
+    <p class="mn-note">${about}</p>
     <div class="mn-row"><span class="mn-lbl">Steer by tilting</span><span>${tog('ttilt', p.tilt)}</span></div>
     ${p.tilt ? `${sl('Tilt sensitivity', 'tsens', 0.5, 2, 0.1, p.sens, p.sens.toFixed(1) + '\u00d7')}
     ${sl('Tilt dead zone', 'tdead', 0, 12, 1, p.dead, p.dead + '\u00b0')}
@@ -1144,7 +1156,8 @@ export class Menu {
       case 'tsize': { const v = el.dataset.v; touchPrefs.set({ size: v === 'small' || v === 'large' ? v : 'normal' }); redraw(); return true; }
       case 'topacity': { const v = Math.min(1, Math.max(0.4, (num() || 100) / 100)); touchPrefs.set({ opacity: v }); val(Math.round(v * 100) + '%'); return true; }
       case 'tleft': touchPrefs.set({ left: !p.left }); redraw(); return true;
-      case 'thide': touchPrefs.toggleHide(el.dataset.v ?? ''); redraw(); return true;
+      case 'tfew': touchPrefs.set({ few: el.dataset.v !== 'all' }); redraw(); return true;
+      case 'thide': if (p.few) touchPrefs.toggleGlass(el.dataset.v ?? ''); else touchPrefs.toggleHide(el.dataset.v ?? ''); redraw(); return true;
       case 'tauto': touchPrefs.set({ auto: !p.auto }); redraw(); return true;
       case 'tsens': { const v = Math.min(2, Math.max(0.5, num() || 1)); touchPrefs.set({ sens: v }); val(v.toFixed(1) + '\u00d7'); return true; }
       case 'tdead': { const v = Math.min(12, Math.max(0, Math.round(num()))); touchPrefs.set({ dead: v }); val(v + '\u00b0'); return true; }
@@ -1179,7 +1192,7 @@ export class Menu {
       return `<td><button type="button" class="mn-link mn-bind${on ? ' on' : ''}" data-bind="${a}:${i}">${on ? 'press a key...' : k ? esc(k) : '&mdash;'}</button></td>`;
     };
     const mine = ACTION_LIST.map(([a, what]) => `<tr><th>${esc(what)}</th>${slot(a, 0)}${slot(a, 1)}<td>${esc(inp.label(a, 'pad'))}</td></tr>`).join('');
-    const rows = CONTROLS.map(([what, key, pad, touch]) => `<tr><th>${what}</th><td>${key}</td><td>${pad}</td><td>${touch}</td></tr>`).join('');
+    const rows = CONTROLS.map(([what, key, pad, touch]) => `<tr><th>${what}</th><td>${key}</td><td>${pad}</td><td>${thumb(touch)}</td></tr>`).join('');
     return `
 <div class="mn-form">
   <div class="mn-sec mn-wide">

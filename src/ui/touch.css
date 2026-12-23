@@ -1,5 +1,7 @@
 :root { --dvh: 100vh; }
 @supports (height: 100dvh) { :root { --dvh: 100dvh; } }
+/* This sheet is the layout with every button on the glass (Settings > Buttons on the screen: All). Few, the default since
+   Dec 22 2026, is touchFew.css on top of it. */
 /* Touch controls: flat stamped keys in the Harbor Authority paperwork style.
    Square corners, a 2 px bone rule, ink fill; a pressed key inverts. */
 
@@ -344,10 +346,10 @@
 
 /* Large: USE is trimmed and slides toward the free thumb's side so it keeps clear of HAND BRAKE and HORN. */
 #touch.big .t-use { width: calc(var(--u) * 1.6); margin-left: calc(var(--u) * -2.4); }
-#touch.big.lefty .t-use { margin-left: calc(var(--u) * 0.8); }
+#touch.big.lefty:not(.few) .t-use { margin-left: calc(var(--u) * 0.8); }
 
 /* Weapons out at the wheel (always, not only with a choice made: Fixes U1, RADIO sat exactly on FIRE): RADIO steps beside FIRE instead of sitting on it, and SWAP beside RADIO, so the stack stays short and clear of the speed ticket. */
-#touch.armed.drive .t-swap {
+#touch.armed.drive:not(.few) .t-swap {
   inset-inline-end: calc(var(--sr) + var(--u) * 5.2 + var(--g) * 4) !important;
   bottom: calc(var(--sb) + var(--u) * 2.1 + var(--g)) !important;
   width: calc(var(--u) * 0.9) !important;
@@ -363,7 +365,7 @@
 
 /* A narrow screen (held upright): SWAP and RADIO at the wheel stack over FIRE; the row beside it would run off the edge. */
 @media (max-width: 560px) {
-  #touch.armed.drive .t-swap {
+  #touch.armed.drive:not(.few) .t-swap {
     inset-inline-end: calc(var(--sr) + var(--u) * 3.1 + var(--g) * 2) !important;
     bottom: calc(var(--sb) + var(--u) * 3.1 + var(--g) * 2) !important;
     width: calc(var(--u) * 1.2) !important;

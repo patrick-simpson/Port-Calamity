@@ -755,6 +755,8 @@ export class Christmas {
     return g.state === 'play' && SNOW_U.value.x > 0.12 && !g.player.seated && !g.player.swimming;
   }
 
+  private readonly throwOne = (): void => { this.throwKey = true; };
+
   private snowballs(dt: number): void {
     const g = this.game, can = this.canThrow();
     if (g.input.touch) this.touchButton(can);
@@ -803,6 +805,9 @@ export class Christmas {
   }
 
   private touchButton(show: boolean): void {
+    // With few buttons on the screen the snowball is one of the keys inside MORE (ui/touch.ts); the button below is All's.
+    if (this.game.touchUI.offer('snow', show, this.throwOne)) show = false;
+    if (!show && !this.button) return;
     if (!this.button) {
       const b = this.button = document.createElement('button');
       b.type = 'button'; b.textContent = 'SNOWBALL';

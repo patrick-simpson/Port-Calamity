@@ -1289,7 +1289,9 @@ export class Train implements WorldPart {
       this.promptT = 0.5;
       const mph = Math.round(Math.abs(this.v) * 2.237);
       const sw = this.spur ? (this.s < SW_S ? ` · A/D switch: ${this.switchSpur ? 'SPUR' : 'MAIN'}` : this.pathId === 1 ? ' · on the yard lead' : '') : '';
-      g.hud.prompt(this.mode === 'derail' ? 'F  Climb out' : `W/S throttle · Space brake · H horn${sw} · ${mph} mph`);
+      // (On a phone the pedals are on the glass, so only the switch is news: the stick lines it.)
+      if (g.input.touch && this.mode !== 'derail') g.hud.prompt(sw ? sw.replace(/^ · (A\/D )?/, '').replace(/^switch: (\w+)$/, 'Switch set for the $1 line. Steer to change it.').replace(/SPUR|MAIN/, (w) => (w === 'SPUR' ? 'yard' : 'main')).replace(/^on /, 'On ') : null);
+      else g.hud.prompt(this.mode === 'derail' ? 'F  Climb out' : `W/S throttle · Space brake · H horn${sw} · ${mph} mph`);
     }
     // The horn, for as long as it is held.
     const core = g.audio?.core;

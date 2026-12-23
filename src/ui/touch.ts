@@ -7,14 +7,18 @@
 // captured key), so there is one code path for every finger.
 
 import './touch.css';
+import './touchFew.css';
 import { kid } from '../core/kid';
+import { MPH } from '../core/util';
 import type { Game } from '../core/game';
 import type { Action } from '../core/input';
 import { isBoatKind, isCycleKind } from '../ent/vehicleSpecs';
 
 // ── Preferences (kept in this browser only: localStorage 'pc.touch', never the game save) ──────────────────────
-// Every default is today's layout exactly: normal size, full opacity, right-handed, every button, stick steering,
-// gas by thumb, no moved keys. Nothing changes until a player picks something in Settings.
+// Two layouts (Settings > Buttons on the screen). FEW, the default since Dec 22 2026: what a thumb needs right now, and one
+// MORE key for the rest (touchFew.css, and the parts marked Few below; the HUD's corners follow, hud.css). ALL: every button
+// on the glass, exactly the layout there was before (touch.css). The other defaults: normal size, full opacity, right-handed,
+// stick steering, gas by thumb, no moved keys.
 
 export type TouchSize = 'small' | 'normal' | 'large';
 export interface TouchPrefsData {
@@ -23,8 +27,12 @@ export interface TouchPrefsData {
   opacity: number;
   /** Mirror the thumb clusters (stick to the right, pedals to the left). The pause and top keys stay where the radar is not. */
   left: boolean;
-  /** Ids of the buttons the player has hidden. Only the ones in HIDEABLE can be. */
+  /** Ids of the buttons the player has hidden. Only the ones in HIDEABLE can be. Few: they are not inside MORE either. */
   hide: string[];
+  /** Buttons on the screen: true is Few, false is All. */
+  few: boolean;
+  /** Few: the small keys that stay on the glass instead of inside MORE. */
+  glass: string[];
   tilt: boolean;
   /** Tilt sensitivity, 0.5 (slow) to 2 (quick). */
   sens: number;
@@ -34,19 +42,29 @@ export interface TouchPrefsData {
   auto: boolean;
   /** Dragged buttons: id to [dx, dy] in CSS pixels from where the stylesheet puts them. */
   layout: Record<string, [number, number]>;
+  /** The same for Few, whose keys sit in other places. */
+  moved: Record<string, [number, number]>;
 }
 /** The buttons that can be hidden. Gas, brake, the stick, Jump, Fire, Exit, Get in, Use and Pause cannot: without them the game cannot be played. */
 export const HIDEABLE: readonly (readonly [string, string])[] = [
   ['emote', 'Emote'], ['chat', 'Chat'], ['replay', 'Replay'], ['photo', 'Photo'], ['radio', 'Radio'], ['horn', 'Horn'],
   ['cam', 'Camera'], ['hand', 'Handbrake'], ['aim', 'Aim'], ['swap', 'Swap'], ['say', 'Say'],
 ];
+/** Few: the keys Settings can put on the glass or inside MORE, in the order it lists them. */
+export const FEW_KEYS: readonly (readonly [string, string])[] = [
+  ['hand', 'Handbrake'], ['aim', 'Aim'], ['swap', 'Swap'], ['horn', 'Horn'], ['radio', 'Radio'], ['cam', 'Camera'],
+  ['replay', 'Replay'], ['photo', 'Photo'], ['emote', 'Emote'], ['chat', 'Chat'], ['say', 'Say'], ['snow', 'Snowball'], ['light', 'Firework'],
+];
 const TSTORE = 'pc.touch';
-const DEFAULTS: TouchPrefsData = { size: 'normal', opacity: 1, left: false, hide: [], tilt: false, sens: 1, dead: 4, auto: false, layout: {} };
+const DEFAULTS: TouchPrefsData = { size: 'normal', opacity: 1, left: false, hide: [], few: true, glass: ['hand', 'aim', 'swap'], tilt: false, sens: 1, dead: 4, auto: false, layout: {}, moved: {} };
+const fresh = (): TouchPrefsData => ({ ...DEFAULTS, hide: [], glass: [...DEFAULTS.glass], layout: {}, moved: {} });
+/** One order for the list whatever order the player pressed in, so going back to the stock choice is the stock entry. */
+const inOrder = (ids: string[]): string[] => FEW_KEYS.map((k) => k[0]).filter((id) => ids.includes(id));
 const SCALE: Record<TouchSize, number> = { small: 0.8, normal: 1, large: 1.2 };
 const clampN = (v: unknown, lo: number, hi: number, d: number): number => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 
 class TouchPrefsStore {
-  v: TouchPrefsData = { ...DEFAULTS, hide: [], layout: {} };
+  v: TouchPrefsData = fresh();
   private subs: Array<() => void> = [];
   constructor() {
     try {
@@ -58,9 +76,16 @@ class TouchPrefsStore {
         v.left = r.left === true; v.tilt = r.tilt === true; v.auto = r.auto === true;
         v.sens = clampN(r.sens, 0.5, 2, 1); v.dead = clampN(r.dead, 0, 12, 4);
         if (Array.isArray(r.hide)) v.hide = r.hide.filter((id) => HIDEABLE.some((h) => h[0] === id));
-        if (r.layout && typeof r.layout === 'object') for (const [k, p] of Object.entries(r.layout)) {
-          if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) v.layout[k] = [clampN(p[0], -2000, 2000, 0), clampN(p[1], -2000, 2000, 0)];
+        if (Array.isArray(r.glass)) v.glass = inOrder(r.glass);
+        for (const key of ['layout', 'moved'] as const) {
+          const from = r[key];
+          if (from && typeof from === 'object') for (const [k, p] of Object.entries(from)) {
+            if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) v[key][k || 'auto'] = [clampN(p[0], -2000, 2000, 0), clampN(p[1], -2000, 2000, 0)];
+          }
         }
+        // An entry from before there was a choice: somebody who had moved keys about keeps every one of them where they put it (All);
+        // anybody else gets Few, and what they had hidden stays hidden.
+        v.few = typeof r.few === 'boolean' ? r.few : Object.keys(v.layout).length === 0;
       }
     } catch { /* private mode, or a damaged entry: the defaults stand */ }
   }
@@ -84,10 +109,57 @@ class TouchPrefsStore {
     this.v.hide = h.includes(id) ? h.filter((x) => x !== id) : [...h, id];
     this.save();
   }
-  resetLayout(): void { this.v.layout = {}; this.save(); }
-  resetAll(): void { this.v = { ...DEFAULTS, hide: [], layout: {} }; this.save(); }
+  /** Few: the key moves between the glass and MORE. One hidden from before comes back, inside MORE, on the first press. */
+  toggleGlass(id: string): void {
+    if (!this.shown(id)) { this.toggleHide(id); return; }
+    const g = this.v.glass;
+    this.v.glass = inOrder(g.includes(id) ? g.filter((x) => x !== id) : [...g, id]);
+    this.save();
+  }
+  /** The keys of the layout in use go back to where the stylesheet puts them; the other layout's stay as they are. */
+  resetLayout(): void { if (this.v.few) this.v.moved = {}; else this.v.layout = {}; this.save(); }
+  resetAll(): void { this.v = fresh(); this.save(); }
 }
 export const touchPrefs = new TouchPrefsStore();
+/** Is this key reached through MORE as things are set? For the words that tell a player where a button is. */
+export const viaMore = (id: string): boolean => touchPrefs.v.few && !touchPrefs.v.glass.includes(id);
+
+// ── Prompts on glass ─────────────────────────────────────────────────────────
+
+/** A prompt line as a phone shows it. */
+export interface Ask {
+  words: string;
+  /** What a press on it sends: G's action, F's, or null for a line that asks for nothing. */
+  act: 'interact' | 'enter' | null;
+  /** The word in the key's own box. */
+  label: string;
+}
+const NO_ASK: Ask = { words: '', act: null, label: 'Use' };
+/**
+ * The game writes its prompts for a keyboard ("[G] Fill up", "[F] Board the ferry", "F  Rent the bicycle", "Filling: 3.1 gal [G] stop").
+ * On glass one key answers whichever it is, and what only a keyboard can press is left out.
+ */
+export function readPrompt(line: string): Ask {
+  let s = line, act: Ask['act'] = null, label = 'Use';
+  // Two offers on one line (a train in, at the depot's door): this key takes the door, GET IN takes the train.
+  const two = /^\s*\[F\][^[]*·\s*\[G\]\s*(.+)$/.exec(s);
+  const caps = /^\s*((?:\[[^\]]+\]\s*)+)(.*)$/.exec(s);
+  let m: RegExpExecArray | null;
+  if (two) { act = 'interact'; s = two[1]; }
+  else if (caps) { act = /\[F\]/.test(caps[1]) ? 'enter' : 'interact'; s = caps[2]; }
+  else if ((m = /^F\s{2,}(.*)$/.exec(s))) { act = 'enter'; s = m[1]; }
+  else if ((m = /^(.*?)\s*(?:·\s*)?(?:\[G\]|G to) (stop|throw)$/.exec(s))) { act = 'interact'; s = m[1]; label = m[2]; }
+  else if (/· G when\b/.test(s)) act = 'interact';
+  s = s.replace(/\s*·\s*\[[^\]]+\][^·]*?(?=\s*·|$)/g, '')          // another key's business
+    .replace(/\s*\(\[[^\]]+\][^)]*\)/g, '')
+    .replace(/\s*·\s*or (?:press )?1-\d.*$/, '')
+    .replace(/\s*\((?:W\/S|Q\/E)\)/g, '').replace(/\(Q \/ E\)/, '(SWAP)')
+    .replace(/\s*·\s*(?:aim A\/D|G climbs out)/g, '')
+    .replace(/\bpress G\b/g, 'press USE').replace(/\bG to\b/g, 'USE to').replace(/\bG when\b/g, 'when')
+    .replace(/\[([^\]]+)\]\s*/g, '')
+    .trim();
+  return { words: s.charAt(0).toUpperCase() + s.slice(1), act, label };
+}
 /** Where tilt steering stands: not asked yet, working, refused by the phone, or no sensor on this device. */
 export type TiltState = 'idle' | 'wait' | 'ready' | 'denied' | 'none';
 
@@ -114,6 +186,11 @@ const SLOP = 12;
 interface Key {
   el: HTMLElement;
   id: string;
+  /** What it says in All, and in Few where that differs (inside MORE every key is a small picture and a word). */
+  html: string;
+  few?: string;
+  /** What it says now. */
+  says: string;
   /** Fingers on it right now. Two fingers on one key must not release it when the first lifts. */
   n: number;
   down: () => void;
@@ -142,6 +219,45 @@ const GLYPH = {
   camera: '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M2 8h6l2-3h8l2 3h6v15H2z" fill="none" stroke="currentColor" stroke-width="2.2"/>'
     + '<rect x="10" y="11" width="8" height="8" fill="currentColor"/></svg>',
 };
+
+// ── Few: the keys inside MORE ────────────────────────────────────────────────
+
+/** A line drawing for a key inside MORE: strokes, then solid pieces. */
+const pic = (stroke: string, fill = ''): string => `<svg viewBox="0 0 28 28" aria-hidden="true"><path d="${stroke}" fill="none" stroke="currentColor" stroke-width="2.2"/>${fill ? `<path d="${fill}" fill="currentColor"/>` : ''}</svg>`;
+const named = (svg: string, w: string): string => `${svg}<small>${w}</small>`;
+const FEW: Record<string, string> = {
+  hand: named(pic('M22 14a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM5 5.5a12.5 12.5 0 0 0 0 17M23 5.5a12.5 12.5 0 0 1 0 17', 'M12.8 9h2.4v6.5h-2.4zM12.8 17h2.4v2.3h-2.4z'), 'Handbrake'),
+  horn: named(GLYPH.horn, 'Horn'),
+  radio: named(pic('M3 11h22v13H3zM7 11L20 4M17 15.5h5M17 19.5h5', 'M6.5 14.5h7v6h-7z'), 'Radio'),
+  cam: named(GLYPH.camera, 'Camera'),
+  replay: named(pic('M8.2 7.3A9.2 9.2 0 1 1 5 14.5M9 2v6H3', 'M12 10.5l6.5 4-6.5 4z'), 'Replay'),
+  photo: named(pic('M3 5h22v18H3zM3 20l7-7 5 5 3-3 7 6', 'M17 8.5h4v4h-4z'), 'Photo'),
+  emote: named(pic('M5 4.5l5.5 6h7L23 4.5M14 11v7.5M8.5 26l5.5-8 5.5 8', 'M11.5 2.5h5v5h-5z'), 'Emote'),
+  chat: named(pic('M3 4.5h22v15H13l-5 5v-5H3zM8 10h12M8 14.5h8'), 'Chat'),
+  say: named(pic('M9.5 25.5v-5L4.5 14l2-1.5 3 3V6h3v8V3.5h3V14V5h3v9.5V8.5h3V20l-3 5.5'), 'Say'),
+  snow: named(pic('M23 15a9 9 0 1 1-18 0 9 9 0 0 1 18 0z', 'M10 11h2.5v2.5H10zM15 16.5h2.5V19H15zM16 10h2v2h-2z'), 'Snowball'),
+  light: named(pic('M14 3c4 4 4.5 7.5 4.5 12l-4.5 4-4.5-4C9.5 10.5 10 7 14 3zM9.5 14l-4.5 6M18.5 14l4.5 6M14 19v7'), 'Firework'),
+  aim: named(pic('M22 14a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM14 2v7M14 19v7M2 14h7M19 14h7'), 'Aim'),
+  swap: named(pic('M4 10h18M17 4.5L22.5 10 17 15.5M24 19H6M11 13.5L5.5 19l5.5 5.5'), 'Swap'),
+  auto2: named(pic('M24.5 14a10.5 10.5 0 1 1-21 0 10.5 10.5 0 0 1 21 0zM4 13h6.5M17.5 13H24M14 17v7', 'M10.5 10.5h7v6h-7z'), 'Drive me'),
+  exit2: named(pic('M12 4H4v20h8M10 14h14M18.5 8L24.5 14l-6 6'), 'Exit'),
+};
+/** Inside MORE, nearest its key first. HAND BRAKE, AIM and SWAP are only in here when the player has put them in. */
+const TRAY = ['horn', 'radio', 'snow', 'light', 'cam', 'replay', 'photo', 'emote', 'chat', 'swap', 'aim', 'hand', 'say', 'auto2', 'exit2'];
+/** These have a place of their own on the glass. */
+const OWN_PLACE = ['hand', 'aim', 'swap'];
+/** People press these again, so MORE stays open; any other key in it closes it. */
+const AGAIN = new Set(['horn', 'radio', 'cam', 'snow', 'light', 'swap', 'aim', 'hand']);
+/** Pressing one of these does not count as a tap somewhere else: she is still driving. */
+const DRIVES = new Set(['gas', 'brake', 'hand', 'jump']);
+/** Seconds MORE stays open untouched. */
+const TRAY_S = 5;
+/** She can step out at this speed (mph), and EXIT comes or goes once it has held for this long. */
+const OUT_MPH = 8, OUT_S = 0.5;
+/** A car under this health is on fire (ent/weapons.ts, BURN_AT). */
+const BURNING = 20;
+/** "Drive me there" has the glass to itself this long when a route is set; then it is inside MORE. */
+const AUTO_S = 8;
 
 export class TouchUI {
   private root: HTMLElement;
@@ -181,6 +297,40 @@ export class TouchUI {
   private editDrive = false;
   private bar!: HTMLElement;
 
+  // Few (Settings > Buttons on the screen): MORE and what is inside it, an EXIT that comes and goes, the prompt as one key.
+  /** Few is on. */
+  few = false;
+  /** MORE is open. The HUD holds its notices meanwhile. */
+  trayOpen = false;
+  private byId = new Map<string, Key>();
+  private moreKey!: Key;
+  private exitKey!: Key;
+  private tray!: HTMLElement;
+  private trayKeys: Key[] = [];
+  private traySig = -1;
+  private trayT = 0;
+  private outOn = true;
+  private outT = 0;
+  private rider = false;
+  private autoT = 0; private autoGap = 99; private autoIn = false;
+  private readonly offers = { snow: { on: false, press: (): void => { /* nothing offered yet */ } }, light: { on: false, press: (): void => { /* nothing offered yet */ } } };
+  /** The prompt line as last read, and what it came to. */
+  private askLine: string | null = null;
+  private ask: Ask = NO_ASK;
+  private askStale = true;
+  /** What the finger on USE is holding: the line may have changed under it. */
+  private useHeld: 'interact' | 'enter' = 'interact';
+  /** A prompt that asks for nothing: plain words where the bar would be. */
+  private plain!: HTMLElement;
+  private plainOn = false;
+  /** As wide as the bar may be and one thumb unit tall; read once per layout, not per prompt. */
+  private room!: HTMLElement;
+  private roomW = 0; private roomU = 62;
+  private pen: CanvasRenderingContext2D | null = null;
+
+  /** The page's own store of touch choices (for the checks and the picture tool in tools/touch). */
+  get prefs(): TouchPrefsStore { return touchPrefs; }
+
   // Stick state: origin of the base and the thumb, in CSS pixels.
   private stickId = -1;
   private ox = 0; private oy = 0;
@@ -218,7 +368,8 @@ export class TouchUI {
     const hand = act('t-hand drive', '05', 'Hand<br>brake', 'handbrake');
     hand.slide = true; hand.id = 'hand';
     act('t-horn drive', '06', GLYPH.horn + '<small>Horn</small>', 'horn').id = 'horn';
-    act('t-exit drive', '07', 'Exit', 'enter').id = 'exit';
+    this.exitKey = act('t-exit drive', '07', 'Exit', 'enter');
+    this.exitKey.id = 'exit';
     act('t-cam drive', '08', GLYPH.camera + '<small>Camera</small>', 'camera').id = 'cam';
     // The radio dial, over the horn: one tap, one station on (src/audio/radio.ts). Placed here, not in touch.css, beside its only use.
     const radio = act('t-radio drive', '13', 'Radio', 'radio');
@@ -230,9 +381,11 @@ export class TouchUI {
     this.aimKey = this.key('t-aim arm', '10', 'Aim', () => this.setAim(!this.aimOn), () => { /* a latch: lifting the thumb changes nothing */ });
     this.aimKey.id = 'aim';
     act('t-swap arm', '11', 'Swap', 'nextWeapon').id = 'swap';
-    // Talk, start a job, pay: on the glass only while a prompt that wants it is up (missions and jobs, src/game/).
-    this.useKey = act('t-use always gone', '12', 'Use', 'interact');
+    // Talk, start a job, pay: on the glass only while a prompt that wants it is up (missions and jobs, src/game/). It sends
+    // whichever key the prompt names. In Few the prompt itself is the key: USE in a box, the words beside it.
+    this.useKey = this.key('t-use always gone', '12', 'Use', () => { this.useHeld = this.ask.act ?? 'interact'; input.touchDown(this.useHeld); }, () => input.touchUp(this.useHeld));
     this.useKey.id = 'use';
+    this.useKey.few = '<b>Use</b><span></span>';
     // Say: a wave and a few fixed lines, one per press, only while somebody else is in town (src/net/).
     this.sayKey = act('t-say gone', '', 'Say', 'say');
     this.sayKey.id = 'say';
@@ -256,7 +409,21 @@ export class TouchUI {
 
     // "Drive me there" (game/autopilot.ts): under the street banner, only at the wheel with a route set and nothing forbidding it. While it drives, the chip's Cancel (or any pedal) is the way out.
     this.autoKey = this.key('t-auto drive top', '', 'Drive me<br>there', () => game.todo.autopilot.toggle(), () => { /* one press */ });
+    this.autoKey.id = 'auto';
     this.autoKey.el.style.cssText = 'left:50%;margin-left:-44px;top:calc(var(--st) + 74px);width:88px;height:40px;font-size:10px;line-height:1.05;letter-spacing:0;text-align:center;display:none;';
+
+    // Few: MORE, and the tray it opens. The small keys above move into the tray while Few is on (arrange); these four live there.
+    this.tray = this.div('t-tray');
+    const extra = (id: string, cls: string, down: () => void, up: () => void): void => { const k = this.key(cls, '', '', down, up); k.id = id; this.tray.appendChild(k.el); };
+    extra('exit2', 't-exit2', () => input.touchDown('enter'), () => input.touchUp('enter'));
+    extra('auto2', 't-auto2', () => { if (game.todo.autopilot.offer) game.todo.autopilot.toggle(); }, () => { /* one press */ });
+    for (const id of ['snow', 'light'] as const) extra(id, `t-${id}2`, () => this.offers[id].press(), () => { /* one press, one throw */ });
+    this.moreKey = this.key('t-more', '', 'More', () => this.setTray(!this.trayOpen), () => { /* one press */ });
+    this.moreKey.id = 'more';
+    this.moreKey.el.setAttribute('aria-expanded', 'false');
+    this.plain = this.div('t-plain');
+    this.room = this.div('t-room');
+    for (const k of this.keys) { this.byId.set(k.id, k); k.few ??= FEW[k.id]; }
 
     // Edit layout: a bar with the two views, Reset and Done, only while she is arranging the keys.
     this.bar = this.div('t-editbar');
@@ -274,7 +441,7 @@ export class TouchUI {
     root.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // A finger that is down when the tab loses focus never sends its pointerup.
-    addEventListener('resize', () => { this.stickPx = 0; });
+    addEventListener('resize', () => { this.stickPx = 0; this.roomW = 0; this.askStale = true; });
     addEventListener('blur', () => this.releaseAll());
     document.addEventListener('visibilitychange', () => this.releaseAll());
 
@@ -303,19 +470,178 @@ export class TouchUI {
     r.classList.toggle('big', p.size === 'large');
     r.classList.toggle('custom', touchPrefs.custom);
     r.classList.toggle('tilt', p.tilt && this.tiltState === 'ready');
+    if (p.few !== this.few) this.setFew(p.few);
+    if (p.few) this.arrange();
+    this.roomW = 0; this.askStale = true;
+    const moved = this.moved;
     for (const k of this.keys) {
-      const hidden = p.hide.includes(k.id);
+      const inside = this.trayKeys.includes(k), kept = p.glass.includes(k.id);
+      const says = p.few && k.few !== undefined && !(kept && OWN_PLACE.includes(k.id)) ? k.few : k.html;
+      if (says !== k.says) { k.says = says; k.el.innerHTML = says; }
+      // (Inside MORE it is fillTray that decides what is there.)
+      const hidden = !inside && p.hide.includes(k.id);
       if (hidden !== k.el.classList.contains('hid')) {
         k.el.classList.toggle('hid', hidden);
         if (hidden) this.dropKey(k);
       }
-      const o = p.layout[k.id];
+      const o = inside && !kept ? undefined : moved[k.id];
       k.el.style.translate = o ? `${o[0]}px ${o[1]}px` : '';
     }
     if (p.tilt && this.tiltState === 'idle') this.listenTilt();
     if (!p.tilt && this.tiltWatch) this.stopTilt();
     if (!p.auto && this.autoGas) { this.autoGas = false; this.pedals(); }
     r.classList.toggle('auto', p.auto);
+    this.aside();
+  }
+
+  // ── Few ────────────────────────────────────────────────────────────────────
+
+  /** Change between Few and All. All puts every key back in its old order with its old words, so it is the old layout to the pixel. */
+  private setFew(few: boolean): void {
+    this.few = few;
+    this.setTray(false);
+    this.releaseAll();
+    this.root.classList.toggle('few', few);
+    document.body.classList.toggle('pc-few', few && this.shown);
+    if (!few) {
+      // The order on the page is the order they are drawn in: as they were made.
+      for (const k of this.keys) if (k.html && k !== this.moreKey) { this.tray.before(k.el); k.el.classList.remove('kept', 'here'); }
+      this.trayKeys = [];
+      this.root.classList.remove('rider'); this.rider = false;
+    }
+    // "Drive me there" has a different rule in each: update() decides again.
+    this.autoOn = false; this.autoKey.el.style.display = 'none';
+  }
+
+  /** Few, left-handed, on foot with something to fire: the stack reaches the radar, so what the HUD keeps under it goes beside it (hud.css). */
+  private aside(): void { document.body.classList.toggle('pc-aside', this.few && this.shown && touchPrefs.v.left && this.armed && !this.driving); }
+
+  /** Which small keys are inside MORE, and in what order: the ones kept on the glass first, so they sit right over MORE. Runs when a choice changes. */
+  private arrange(): void {
+    const glass = touchPrefs.v.glass, kept = (id: string): boolean => glass.includes(id);
+    const ids = TRAY.filter((id) => !(OWN_PLACE.includes(id) && kept(id))).sort((a, b) => Number(kept(b)) - Number(kept(a)));
+    this.trayKeys = ids.map((id) => this.byId.get(id) as Key);
+    this.trayKeys.forEach((k, i) => {
+      if (this.tray.children[i] !== k.el) this.tray.insertBefore(k.el, this.tray.children[i] ?? null);
+      k.el.classList.toggle('kept', kept(k.id));
+    });
+    for (const id of OWN_PLACE) if (kept(id)) {
+      const el = (this.byId.get(id) as Key).el;
+      if (el.parentElement === this.tray) this.tray.before(el);
+      el.classList.remove('kept', 'here');
+    }
+    this.traySig = -1;
+  }
+
+  /** Is this key any use right now? */
+  private wanted(id: string): boolean {
+    if (touchPrefs.v.hide.includes(id) && this.game.todo.tutorial.wants !== id) return false;
+    const car = this.driving === true && !this.rider;
+    switch (id) {
+      case 'horn': case 'radio': case 'hand': return car;
+      case 'swap': return this.armed;
+      case 'aim': return this.armed && !this.driving;
+      case 'say': return this.sayOn;
+      case 'snow': return this.offers.snow.on;
+      case 'light': return this.offers.light.on;
+      case 'auto2': return this.autoIn;
+      case 'exit2': return car && !this.outOn;
+      default: return true;
+    }
+  }
+
+  /** Put into MORE what is wanted now. Not while it is open: nothing may move under a thumb. */
+  private fillTray(): void {
+    let n = 0;
+    for (const k of this.trayKeys) {
+      const here = this.wanted(k.id);
+      if (here !== k.el.classList.contains('here')) { k.el.classList.toggle('here', here); if (!here) this.dropKey(k); }
+      if (here) n++;
+    }
+    this.tray.style.setProperty('--tc', String(this.driving ? (n > 8 ? 5 : 4) : n > 6 && !this.armed ? 4 : 3));
+    this.moreKey.el.classList.toggle('gone', n === 0);
+  }
+
+  private setTray(on: boolean): void {
+    if (on === this.trayOpen) return;
+    this.trayOpen = on; this.trayT = 0;
+    this.root.classList.toggle('tray', on);
+    document.body.classList.toggle('pc-tray', on);
+    this.moreKey.el.classList.toggle('held', on);
+    this.moreKey.el.setAttribute('aria-expanded', String(on));
+  }
+
+  /**
+   * Few: something another part of the game lends a key for a while (a snowball to throw, a firework to light) goes inside MORE.
+   * False in All, where that part shows the button it always had. Called every frame; it only does something on a change.
+   */
+  offer(id: 'snow' | 'light', on: boolean, press: () => void): boolean {
+    if (!this.few) return false;
+    const o = this.offers[id];
+    o.press = press; o.on = on;
+    return true;
+  }
+
+  /** The prompt's words, and a width that fits them: one line when they are short, else two about even. Runs when the words change. */
+  private writeAsk(): void {
+    this.askStale = false;
+    const a = this.ask, boxed = a.act !== null, el = boxed ? this.useKey.el : this.plain;
+    if (boxed) { (el.firstElementChild as HTMLElement).textContent = a.label; (el.lastElementChild as HTMLElement).textContent = a.words; } else el.textContent = a.words;
+    if (!a.words) return;
+    if (!this.roomW) { this.roomW = this.room.offsetWidth; this.roomU = this.room.offsetHeight || 62; }
+    const c = this.pen ??= document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
+    c.font = "600 100px 'Barlow Semi Condensed', 'Arial Narrow', sans-serif";
+    // Ems: the whole line, and the longer of two where it breaks most evenly.
+    const all = c.measureText(a.words).width / 100, parts = a.words.split(' ');
+    let two = all;
+    for (let i = 1; i < parts.length; i++) two = Math.min(two, Math.max(c.measureText(parts.slice(0, i).join(' ')).width, c.measureText(parts.slice(i).join(' ')).width) / 100);
+    const edge = boxed ? Math.round(this.roomU * 0.9) + 26 : 10, room = this.roomW - edge;
+    const base = Math.min(18, Math.max(13, this.roomU * 0.23));
+    let px = base, w = room;
+    for (const k of [1, 0.93, 0.86]) {
+      px = Math.max(12, base * k);
+      if (all * px + 3 <= Math.min(room, base * 15)) { w = all * px + 3; break; }
+      if (two * px + 4 <= room) { w = Math.max(two * px + 4, base * 8); break; }
+    }
+    el.style.setProperty('--uw', Math.min(this.roomW, Math.ceil((w + edge) / 4) * 4) + 'px');
+    el.style.setProperty('--uf', px.toFixed(1) + 'px');
+  }
+
+  /** Once a frame in Few. Every write is behind a comparison with what is already there. */
+  private updateFew(dt: number, paused: boolean): void {
+    const g = this.game, pl = g.player, driving = this.driving === true;
+    const rider = pl.riding !== null;
+    if (rider !== this.rider) {
+      // Somebody else is driving: no pedals to press, only a way off.
+      this.rider = rider;
+      this.root.classList.toggle('rider', rider);
+      this.releaseAll(false);
+      this.roomW = 0; this.askStale = true;
+    }
+    if (this.trayOpen) {
+      let busy = false;
+      for (const k of this.trayKeys) if (k.n > 0) { busy = true; break; }
+      this.trayT = busy ? 0 : this.trayT + dt;
+      if (paused || this.trayT > TRAY_S) this.setTray(false);
+    }
+    if (driving && !paused) {
+      const v = pl.vehicle;
+      const trouble = v === null || rider || v.sunk || v.health < BURNING;
+      const want = trouble || Math.abs(pl.speed) * MPH <= OUT_MPH;
+      if (want === this.outOn) this.outT = 0;
+      // (A thumb already on it keeps it until it lifts.)
+      else if (((this.outT += dt) >= OUT_S || trouble) && this.exitKey.n === 0) {
+        this.outOn = want; this.outT = 0;
+        this.exitKey.el.classList.toggle('gone', !want);
+      }
+    }
+    const tour = g.todo.tutorial.wants;
+    const sig = Number(driving) | Number(rider) << 1 | Number(this.armed) << 2 | Number(this.sayOn) << 3 | Number(this.outOn) << 4 | Number(this.autoIn) << 5
+      | Number(this.offers.snow.on) << 6 | Number(this.offers.light.on) << 7 | (tour === 'photo' ? 1 : tour === 'radio' ? 2 : 0) << 8;
+    if (sig !== this.traySig && !this.trayOpen) { this.traySig = sig; this.fillTray(); }
+    const plain = !paused && this.ask.act === null && this.ask.words !== '';
+    if (plain !== this.plainOn) { this.plainOn = plain; this.plain.classList.toggle('on', plain); }
+    if (this.askStale && !paused) this.writeAsk();
   }
 
   private pedals(): void {
@@ -399,6 +725,7 @@ export class TouchUI {
   beginEdit(): void {
     this.editing = true;
     this.editDrive = this.game.player.vehicle !== null;
+    this.setTray(false);
     this.releaseAll();
     this.setEditClasses();
   }
@@ -432,7 +759,7 @@ export class TouchUI {
     const el = this.div('t-key ' + cls);
     el.innerHTML = html;
     if (box) el.dataset.box = box;
-    const k: Key = { el, id: '', n: 0, down, up, slide, l: 0, t: 0, r: 0, b: 0 };
+    const k: Key = { el, id: '', html, says: html, n: 0, down, up, slide, l: 0, t: 0, r: 0, b: 0 };
     this.keys.push(k);
     this.byEl.set(el, k);
     return k;
@@ -451,17 +778,25 @@ export class TouchUI {
       const btn = target.closest<HTMLElement>('.t-editbar button');
       if (btn) { this.editBar(btn); e.preventDefault(); return; }
       if (!key || key.id === 'pause') return;
-      const o = touchPrefs.v.layout[key.id] ?? [0, 0];
+      const o = this.moved[key.id] ?? [0, 0];
       p = { kind: 'drag', key, x: e.clientX, y: e.clientY, dx: o[0], dy: o[1] };
       this.ptrs.set(e.pointerId, p);
       try { (target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
       e.preventDefault();
       return;
     }
+    if (this.trayOpen) {
+      if (this.tray.contains(target)) {
+        this.trayT = 0;
+        if (!key) { e.preventDefault(); return; }    // the gap between two keys
+      } else if (key !== this.moreKey && target !== this.stickZone && !(key && DRIVES.has(key.id))) this.setTray(false);
+    }
     if (key) {
       if (key.slide) this.measurePedals();
       p = { kind: 'key', key, slide: key.slide, x: e.clientX, y: e.clientY };
+      const last = this.trayOpen && key.el.parentElement === this.tray && !AGAIN.has(key.id);
       this.press(key);
+      if (last) this.setTray(false);
     } else if (target === this.stickZone) {
       // One stick, one thumb: a second finger in the zone is ignored.
       if (this.stickId < 0) { p = { kind: 'stick' }; this.stickStart(e); }
@@ -483,11 +818,11 @@ export class TouchUI {
       const nx = p.dx + e.clientX - p.x, ny = p.dy + e.clientY - p.y;
       // Keep the key on the glass: it may not leave any edge.
       const r = p.key.el.getBoundingClientRect();
-      const o = touchPrefs.v.layout[p.key.id];
+      const o = this.moved[p.key.id];
       const bx = r.left - (o?.[0] ?? 0), by = r.top - (o?.[1] ?? 0);   // where it sits with no offset
       const cx = Math.round(Math.min(innerWidth - r.width - bx - 4, Math.max(4 - bx, nx)));
       const cy = Math.round(Math.min(innerHeight - r.height - by - 4, Math.max(4 - by, ny)));
-      touchPrefs.v.layout[p.key.id] = [cx, cy];
+      this.moved[p.key.id] = [cx, cy];
       p.key.el.style.translate = `${cx}px ${cy}px`;
     } else if (p.kind === 'look') {
       this.game.input.addLook(e.clientX - p.x, e.clientY - p.y);
@@ -512,6 +847,9 @@ export class TouchUI {
     }
   }
 
+  /** Where the player has put the keys of the layout in use. */
+  private get moved(): Record<string, [number, number]> { return touchPrefs.v.few ? touchPrefs.v.moved : touchPrefs.v.layout; }
+
   private end(id: number): void {
     const p = this.ptrs.get(id);
     if (!p) return;
@@ -535,6 +873,8 @@ export class TouchUI {
   private measurePedals(): void {
     for (const k of this.keys) {
       if (!k.slide) continue;
+      // (One put away inside a closed MORE is not there to slide onto.)
+      if (!this.trayOpen && this.trayKeys.includes(k) && !k.el.classList.contains('kept')) { k.l = k.t = 1e6; k.r = k.b = -1e6; continue; }
       const r = k.el.getBoundingClientRect();
       k.l = r.left; k.t = r.top; k.r = r.right; k.b = r.bottom;
     }
@@ -640,14 +980,16 @@ export class TouchUI {
 
   // ── Per frame ──────────────────────────────────────────────────────────────
 
-  update(_dt: number): void {
+  update(dt: number): void {
     const g = this.game;
     const st = g.state;
     const show = (this.coarse || g.input.touch) && (st === 'play' || st === 'paused');
     if (show !== this.shown) {
       this.shown = show;
       this.root.classList.toggle('show', show);
-      if (!show) { this.releaseAll(); this.setAim(false); }
+      document.body.classList.toggle('pc-few', show && this.few);
+      this.aside();
+      if (!show) { this.releaseAll(); this.setAim(false); this.setTray(false); }
     }
     if (!show) return;
 
@@ -667,6 +1009,9 @@ export class TouchUI {
       this.root.classList.toggle('drive', driving);
       this.root.classList.toggle('foot', !driving);
       this.releaseAll(false);
+      this.setTray(false);
+      this.roomW = 0; this.askStale = true; this.aside();
+      this.outT = OUT_S;   // EXIT is right from the first frame, not half a second in
     }
 
     // The weapon keys are on the glass once she owns anything beyond her hands.
@@ -676,16 +1021,23 @@ export class TouchUI {
     if (armed !== this.armed) {
       this.armed = armed;
       this.root.classList.toggle('armed', armed);
+      this.roomW = 0; this.askStale = true; this.aside();
     }
     if (this.aimOn && (!armed || driving || paused || !player.canFight)) this.setAim(false);
     this.updateDriveAids(driving, paused);
-    const near = !driving && (player.nearVehicle !== null || player.rideNear !== null);
+    const line = g.hud.promptLine;
+    if (line !== this.askLine) { this.askLine = line; this.ask = line === null ? NO_ASK : readPrompt(line); this.askStale = true; }
+    // (In Few the bar that says "Board the ferry" is that key already.)
+    const near = !driving && (player.nearVehicle !== null || player.rideNear !== null) && !(this.few && this.ask.act === 'enter');
     if (near !== this.near) {
       this.near = near;
       this.getIn.el.classList.toggle('gone', !near);
       if (!near) this.dropKey(this.getIn);
     }
-    const auto = driving && !paused && g.todo.autopilot.offer;
+    const route = driving && g.todo.autopilot.offer;
+    if (route) { this.autoGap = 0; this.autoT += dt; } else if ((this.autoGap += dt) > 5) this.autoT = 0;
+    this.autoIn = route && this.autoT >= AUTO_S;
+    const auto = route && !paused && !(this.few && this.autoIn);
     if (auto !== this.autoOn) {
       this.autoOn = auto;
       this.autoKey.el.style.display = auto ? '' : 'none';
@@ -697,12 +1049,13 @@ export class TouchUI {
       this.sayKey.el.classList.toggle('gone', !talk);
       if (!talk) this.dropKey(this.sayKey);
     }
-    const using = !paused && this.game.hud.prompting;
+    const using = !paused && this.ask.act !== null;
     if (using !== this.using) {
       this.using = using;
       this.useKey.el.classList.toggle('gone', !using);
       if (!using) this.dropKey(this.useKey);
     }
+    if (this.few) this.updateFew(dt, paused);
   }
 
   /** Auto-accelerate and tilt steering, once a frame. Both are about the wheel of a car she is driving; neither runs under the menu. */

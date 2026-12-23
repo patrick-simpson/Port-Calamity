@@ -22,6 +22,7 @@ import { trains } from '../world/train';
 import { ARROW, distText, type Guidance } from '../game/nav';
 
 import { ACC, subs, type Cue } from '../core/access';
+import { touchPrefs } from './touch';
 import { roads } from '../world/roadCond';
 /** Pardon's entrance (world) and the store's red: the radar badge, and the map's in menu.ts. */
 export const PARDONS_AT = { x: -612, z: -1160 }, PARDONS_RED = '#cc2229';
@@ -936,6 +937,11 @@ export class Hud implements HudApi {
   private lastZ = 0;
   private shownHp = -1;
   private shownAr = -1;
+  /** The phone's quieter corners (Settings > Buttons on the screen: Few; hud.css .few). */
+  private few = false;
+  /** Few: seconds the condition number stays up after it changed, and whether it is up. */
+  private hpNews = 0;
+  private hpUp = false;
 
   // Notices waiting for room on the stack, and how long the big stamp still has the floor.
   private pending: { text: string; seconds: number }[] = [];
@@ -1262,17 +1268,19 @@ export class Hud implements HudApi {
 
   /**
    * The fuel gauge on the speed slip (game/fuel.ts): f 0..1 (null hides it), the words beside it (a per cent, a range),
-   * low lights the lamp and reddens the bar, ev swaps the pump letters for a plug's.
+   * low lights the lamp and reddens the bar, ev swaps the pump letters for a plug's, pump says she is stopped at one (a phone
+   * shows the words only then, or when it is low).
    */
-  fuel(f: number | null, text = '', low = false, ev = false): void {
+  fuel(f: number | null, text = '', low = false, ev = false, pump = false): void {
     const pct = f === null ? -1 : Math.round(f * 200) / 2;
-    const key = `${pct}|${text}|${low}|${ev}`;
+    const key = `${pct}|${text}|${low}|${ev}|${pump}`;
     if (key === this.fuelKey) return;
     this.fuelKey = key;
     this.fuelEl.classList.toggle('on', f !== null);
     if (f === null) return;
     this.fuelEl.classList.toggle('low', low);
     this.fuelEl.classList.toggle('ev', ev);
+    this.fuelEl.classList.toggle('pump', pump);
     this.fuelBar.style.transform = `scaleX(${Math.max(0, Math.min(1, f)).toFixed(3)})`;
     this.fuelTx.textContent = text;
   }
@@ -1289,8 +1297,8 @@ export class Hud implements HudApi {
     (this.turnEl.querySelector('small') as HTMLElement).textContent = g.dir === 'arrive' ? '' : `${distText(g.total)} to go`;
   }
 
-  /** A prompt that takes the interact key is up: the touch layer shows its USE key. */
-  get prompting(): boolean { return this.promptText !== null && this.promptText.charAt(0) === '['; }
+  /** The prompt line as the game wrote it, for the touch layer: it reads what the line asks for (ui/touch.ts readPrompt). */
+  get promptLine(): string | null { return this.promptText; }
 
   /** The radar's chart of both lands, for the pause menu's map. */
   chart(): { img: HTMLCanvasElement; s: number; x0: number; z0: number } { return this.radar.chart(); }
@@ -1363,6 +1371,13 @@ export class Hud implements HudApi {
       this.resized = true;
       if (touch) this.showKeys(0);
     }
+    const few = touch && touchPrefs.v.few;
+    if (few !== this.few) {
+      this.few = few;
+      this.root.classList.toggle('few', few);
+      this.resized = true;                    // the radar is a different size
+      this.hintKey = '\u0000';                // and the prompt is written somewhere else
+    }
 
     // Cash.
     const cash = Math.round(p.money * 100);
@@ -1383,7 +1398,7 @@ export class Hud implements HudApi {
     const w = g.sky.weather;
     // Item 45: the road's state rides on the weather word (wet in rain, black ice on a freezing night).
     const rc = roads.cond;
-    if (w !== this.weather || rc !== this.roadCond) { this.weather = w; this.roadCond = rc; this.wx.textContent = (WEATHER_WORD[w] ?? w) + (rc === 2 ? ' · black ice' : rc === 1 ? ' · wet roads' : ''); }
+    if (w !== this.weather || rc !== this.roadCond) { this.weather = w; this.roadCond = rc; this.wx.textContent = (WEATHER_WORD[w] ?? w) + (rc === 2 ? ' · black ice' : rc === 1 ? ' · wet roads' : ''); this.wx.classList.toggle('fair', w === 'clear' && !rc); }
 
     // Heat.
     const heat = Math.ceil(clamp(p.heat, 0, 5));
@@ -1427,11 +1442,16 @@ export class Hud implements HudApi {
     // Condition and padding in figures, beside the two scales that draw them.
     const hpN = Math.max(0, Math.ceil(p.health)), arN = Math.max(0, Math.ceil(p.armor));
     if (hpN !== this.shownHp) {
+      if (this.shownHp >= 0) this.hpNews = 4;
       this.shownHp = hpN;
       this.hpEl.textContent = String(hpN);
       this.vitals.classList.toggle('low', hpN > 0 && hpN <= 30);
     }
-    if (arN !== this.shownAr) { this.shownAr = arN; this.arEl.textContent = String(arN); }
+    if (arN !== this.shownAr) { this.shownAr = arN; this.arEl.textContent = String(arN); this.vitals.classList.toggle('pad', arN > 0); }
+    // (Few: the ring round the radar shows both scales, so the figure is up only while it is news, or bad.)
+    if (this.hpNews > 0 && live) this.hpNews -= dt;
+    const hpUp = this.hpNews > 0 || hpN <= 40;
+    if (hpUp !== this.hpUp) { this.hpUp = hpUp; this.vitals.classList.toggle('news', hpUp); }
 
     this.tickSwim(p);
     this.tickArms(live);
@@ -1558,7 +1578,9 @@ export class Hud implements HudApi {
     const el = this.hint;
     el.textContent = '';
     const text = this.promptText;
-    if (text === null && !near) { el.classList.remove('on'); return; }
+    // Few: the touch layer writes the line itself, as the USE bar; here only the dialogue strip makes room for it.
+    this.root.classList.toggle('asking', this.few && text !== null);
+    if (this.few || (text === null && !near)) { el.classList.remove('on'); return; }
     let rest = text ?? 'Get in', caps = text === null ? ['F'] : [];
     if (text !== null) {
       const m = /^\s*((?:\[[^\]]+\]\s*)+)(.*)$/.exec(text);
@@ -1581,6 +1603,8 @@ export class Hud implements HudApi {
   }
 
   private tickToasts(dt: number): void {
+    // A phone's MORE tray is over the notices: they wait under it (hud.css hides them) and go on when it closes.
+    if (this.game.touchUI.trayOpen) return;
     if (this.stampT > 0) {
       if ((this.stampT -= dt) <= 0) this.root.classList.remove('stamping');
       return;
