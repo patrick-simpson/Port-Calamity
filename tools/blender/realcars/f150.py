@@ -32,7 +32,7 @@ def run():
 # -- what the bake needs to know (realcars.py) --
 CLEAR = {'glass', 'glass_side', 'glass_dark', 'lens', 'lensin', 'redclear', 'amberclear', 'ribclear', 'frit', 'lensmark', 'mirror', 'tyre', 'tyreplain', 'tyrewhite'}      # see-through or not the car's
 SKIP = r'(FL|FR|RL|RR)_.*|Ground|Backdrop|Stone.*|Trees'        # the wheels (placed four times) and the setting
-TWIN = {'Arch_Liner_F_Out': ('Arch_Liner_F',), 'Arch_Liner_R_Out': ('Arch_Liner_R',), 'Bed_Front_Out': ('Bed_Front',), 'Plate': ('Plate_R',), 'Plate_No': tuple('Plate_Char_%d' % i for i in range(7))}                   # small part -> the detailed objects it stands for
+TWIN = {'Arch_Liner_F_Out': ('Arch_Liner_F',), 'Arch_Liner_R_Out': ('Arch_Liner_R',), 'Bed_Front_Out': ('Bed_Front',), 'Plate': ('Plate_R',), 'Plate_No': (), 'Lamp_Window': ()}                   # small part -> the detailed objects it stands for
 REACH = [(('Seat_', 'Rear_', 'Headrest', 'Console', 'Room_Mirror', 'Camera_Pod'), .040, .100)]
 PLAIN = {}
 # the driver's hips: across (left), up (CUSHION in vehicleSpecs.ts gives the real height), forward of the middle of the wheels. The seat base runs x -1.89 to -1.33 in the big car's frame.
@@ -73,6 +73,9 @@ def marks(L):
 CLAD, GLOSS, DARK, CHROME, RUBBER = .024, .010, .004, .85, .012
 SILVER = (.62, .63, .64); LIGHT = (.30, .29, .27); SEAT = (.30, .285, .26)
 AMBER = (1., .36, .03); RED = (.42, .010, .008); REDHOT = (.80, .022, .016); REDDARK = (.075, .003, .003)
+
+
+def kit_unit(N): return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
 
 
 def kit_pick(sec, n):
@@ -168,6 +171,8 @@ def recipe(sp, g):
             P('Lamp_Back', mat='chrome', tint=.42, h=.2, tol=.003, rings=FLAT)
             P('Lamp_Lens', mat='lamp_head', tint=(.62, .66, .70), h=.13, emax=.16, tol=tol, rings=FLAT, gap=0)
             P('Lamp_Edge', mat='chrome', tint=.5, h=.3, tol=.004, rings=FLAT, emax=.25); P('Lamp_Bezel', mat='chrome', tint=CHROME, h=.3, tol=.004, rings=FLAT, emax=.25)
+            # the window in the chrome band over each lamp: the big car shows a dark mesh behind it, not the empty engine bay
+            add(panel(dict(sp['Band'], poly=np.asarray(sp['Band']['holes'][0], float), holes=[], off=-.02), mat='grille', tint=(.11, .115, .125), h=.3, tol=.004, rings=FLAT, emax=.3, gap=0, name='Lamp_Window'))
             P('Amber', mat='lamp_ind', tint=AMBER, h=.2, tol=.002, rings=FLAT, gap=0)
             P('Fog_Bezel', mat='trim', tint=CLAD, h=.2, tol=.002, rings=FLAT); P('Fog_Lens', mat='lamp_head', tint=(.62, .66, .70), h=.2, tol=.002, rings=FLAT, gap=0)
 
@@ -264,7 +269,7 @@ def recipe(sp, g):
         areas = [('Glass_F', PG('Glass_Side_F'), 'glass', None), ('Glass_R', PG('Glass_Side_R'), 'glass', None), ('Head', PG('Lamp_Lens'), 'lamp_head', (.62, .66, .70)), ('Amber', PG('Amber'), 'lamp_ind', AMBER),
                  ('TailUp', PG('Tail_Up_Cover'), 'lamp_brake', REDHOT), ('Tail', PG('Tail_Rim'), 'lamp_tail', RED), ('Grille', PG('Grille_Frame_0'), 'trim', .05),
                  ('Chrome', unary_union([PG('Band'), PG('Bumper_F'), PG('Bumper_R')]), 'chrome', CHROME), ('Clad', unary_union([PG('Valance'), PG('Air_Dam')]), 'trim', CLAD)]
-        add(regions(LOW, whole, areas, ('paint', None), h=.62, blur=.08, tol=.0150, emax=.8, open_=ends))
+        shell = add(regions(LOW, whole, areas, ('paint', None), h=.62, blur=.08, tol=.0150, emax=.8, open_=ends))
         # the same sheet seen from inside, above the sills: the pillars and rails of the far side must not let the sky through a window
         up = whole.intersection(unary_union([box(2.1, 1.12, 4.58, 3), box(1.85, 1.40, 4.58, 3)]))
         for q in regions(LOW, up, [('Hole_F', PG('Glass_Side_F').buffer(.008), 'trim', .1), ('Hole_R', PG('Glass_Side_R').buffer(.008), 'trim', .1)], ('trim', .03), h=.62, blur=.08, tol=.0150, emax=.8, open_=ends, name='Pillar_In', off=-.06):
@@ -275,17 +280,88 @@ def recipe(sp, g):
         for k in ('Hood', 'Roof'): add(panel(sp[k], mat='paint', **top))
         for k in ('Windscreen', 'Back_Glass'): add(panel(sp[k], mat='glass', **dict(F_, gap=-.012, off=0., tol=.0065)))
         add(panel(sp['Tailgate'], mat='paint', **dict(top, gap=0)))
+        def sheet(name, mat, tint, V, quads, centre=False):
+            # a loose sheet that shows from both sides (a thin rim, a lid): one normal up, every face drawn twice
+            V = np.asarray(V, float); F = [t for q in quads for t in ((q[0], q[1], q[2]), (q[0], q[2], q[3]))]; F = np.array(F + [t[::-1] for t in F])
+            return add(dict(raw(name, mat, V, F, N=np.tile([0., 0, 1], (len(V), 1)), tint=tint, flat=False), centre=centre))
+
+        def rails():
+            # the top of the bed's sides, from the skin's own edge inward, and the top of the tailgate across
+            E = np.array([(-4.8, .822, 1.4), (-4.764, .864, 1.397), (-4.597, .831, 1.393), (-3.834, .894, 1.375), (-3.388, .904, 1.365), (-2.945, .893, 1.361)]); I = E - [0, .10, -.004]; n = len(E)
+            sheet('Rail_Cap', 'trim', CLAD, np.r_[E, I], [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)])
+            # the cowl: the open strip between the foot of the windscreen and the back edge of the hood
+            C_ = [(-.34, 0., 1.341), (-.352, .243, 1.341), (-.389, .47, 1.341), (-.453, .678, 1.341), (-.507, .824, 1.342), (-.162, 0., 1.356), (-.21, .258, 1.357), (-.332, .528, 1.357), (-.398, .672, 1.335), (-.434, .818, 1.328)]
+            sheet('Cowl', 'trim', CLAD, C_, [(i, i + 1, 6 + i, 5 + i) for i in range(4)], centre=True)
+            sheet('Gate_Cap', 'trim', CLAD, [(-4.87, 0., 1.396), (-4.813, .793, 1.392), (-4.795, .777, 1.4), (-4.795, 0., 1.4)], [(0, 1, 2, 3)], centre=True)
+
+        def under():
+            # the underside, one dark sheet from side to side, seen from below and from above: the car stands high, and from the road
+            # a low camera looks under the sills. Its edge is the lower edge of the skin (points read off the shell: rear bumper, the
+            # sill between the wheels, the front valance); it runs straight across the two arches, where the wheel hides it.
+            ch = [(-4.865, .811, .543), (-4.791, .92, .543), (-4.179, 1.014, .518), (-3.183, 1.014, .473), (-3.094, .945, .476), (-2.909, .978, .473), (-2.82, .994, .486), (-2.064, .996, .479), (-1.304, .987, .464), (-.548, .971, .44), (-.459, 1.014, .439),
+                  (.488, .904, .439), (.421, .802, .297), (.685, .702, .272), (.874, .544, .263), (.937, .377, .26)]; n = len(ch); a, b = np.array([(-4.888, 0., .56), (.97, 0., .259)])
+            V = np.r_[[a], ch, np.array(ch) * [1, -1, 1], [b]]; L, R = lambda i: 1 + i, lambda i: 1 + n + i; F = [(0, L(0), R(0)), (2 * n + 1, R(n - 1), L(n - 1))]
+            for i in range(n - 1): F += [(L(i), R(i), L(i + 1)), (R(i), R(i + 1), L(i + 1))]
+            F = np.array(F + [f[::-1] for f in F]); add(raw('Underside', 'trim', V, F, N=np.tile([0., 0, -1], (len(V), 1)), mirror=False, tint=.006, flat=False))
+
         Gd = lambda k, nu, nv, mat, tint=None, **kw: add(grid(sp[k], nu, nv, mat=mat, tint=tint, **kw))
-        Gd('Headlining', 2, 2, 'interior', LIGHT, out='in:-2,0,1.0'); Gd('Floor_Pan', 2, 2, 'trim', .02, out='up'); Gd('Carpet', 2, 2, 'interior', .012, out='up'); Gd('Dash_Top', 3, 2, 'interior', .022, out='up')
+        two = lambda q: (q.update(F=np.r_[q['F'], q['F'][:, ::-1]]), q)[1]      # one set of points, drawn from both sides
+        Gd('Headlining', 2, 2, 'interior', LIGHT, out='in:-2,0,1.0'); Gd('Dash_Top', 3, 2, 'interior', .022, out='up'); under()
         for q in 'FR': Gd('Door_Mid_' + q, 3, 2, 'interior', .12, out='in:-1.6,0,1.0')
-        Gd('Bed_Tub', 4, 4, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out='in:-3.9,.4,1.1'); Gd('Bed_Front', 3, 3, 'trim', .026, out=(-3.9, .4, 1.1), name='Bed_Front_Out', chart='Bed_Front'); Gd('Gate_Inner', 2, 2, 'trim', .026, out='dir:1,0,0'); Gd('Rail_Cap', 6, 2, 'trim', CLAD, out='up')
+        Gd('Bed_Tub', 4, 4, 'trim', .026, out='in:-3.9,.4,1.1'); bf = two(Gd('Bed_Front', 3, 3, 'trim', .026, out='in:-3.9,.4,1.1')); bf['V'][bf['V'][:, 2] > 1.3, 2] = 1.39; bf['V'][bf['V'][:, 1] > .8, 1] = .90;      # the cab's back wall reaches up to the rear glass and out to the corner posts
+        Gd('Gate_Inner', 2, 2, 'trim', .026, out='dir:1,0,0'); rails()
         Gd('Firewall', 3, 2, 'trim', DARK, out='dir:1,0,0'); Gd('Radiator', 3, 2, 'trim', DARK, out='dir:1,0,0')
         add(grid(np.array([[(-.38, .60, .42), (-.38, .60, 1.12)], [(.62, .60, .42), (.62, .60, 1.12)]]), 2, 2, name='Nose_Side', mat='trim', tint=DARK, out='dir:0,1,0', mirror=True))
         for k in ('Arch_Liner_F', 'Arch_Liner_R'):
-            x_ = 0. if k[-1] == 'F' else -3.683; Gd(k, 4, 4, 'trim', .008, out='in:%f,.7,.4' % x_); Gd(k, 4, 4, 'trim', .008, out=(x_, .7, .4), name=k + '_Out', chart=k)
-        for k in ('Mirror_Shell',): Gd(k, 5, 3, 'trim', CLAD, mark=DOOR_L)
+            x_ = 0. if k[-1] == 'F' else -3.683; two(Gd(k, 4, 4, 'trim', .008, out='in:%f,.7,.4' % x_))
+        m_ = Gd('Mirror_Shell', 5, 3, 'trim', CLAD, mark=DOOR_L, out=(lambda c: (c.max(0) + c.min(0)) / 2)(sp['Mirror_Shell']['G'].reshape(-1, 3)))
+        # the housing is a cone open at the back: a glass across it, or from behind one looks in
+        r_ = m_['V'][m_['V'][:, 0] < m_['V'][:, 0].min() + 1e-3]; r_ = np.unique(np.round(r_, 4), axis=0); r_ = r_[np.argsort(np.arctan2(r_[:, 2] - r_[:, 2].mean(), r_[:, 1] - r_[:, 1].mean()))]; k_ = len(r_)
+        F_ = np.array([(i, (i + 1) % k_, k_) for i in range(k_)]); add(raw('Mirror_Glass', 'trim', np.r_[r_, [r_.mean(0)]], np.r_[F_, F_[:, ::-1]], N=np.tile([-1., 0, 0], (k_ + 1, 1)), tint=.05, mark=DOOR_L, flat=False))
+        snap([q for q in out if q['name'] in ('Hood', 'Roof', 'Windscreen', 'Back_Glass', 'Tailgate')], shell)
         return out
     return dict(level=level, wheel=wheel, far=far)
+
+
+def snap(parts, shell, reach=.10):
+    """weld: the loose panels (roof, hood, glass, tailgate) lie a centimeter or two inside the opening they fill, and from a low or a high
+    camera that is a line of daylight. Every point on a panel's outer edge within reach of the shell's own edge moves onto it, and where the
+    shell's edge bends between two of them, the corner points of the shell are added to the panel's edge, so that no wedge opens."""
+    def edges(ps):
+        V = np.concatenate([p['V'] for p in ps]); o = np.cumsum([0] + [len(p['V']) for p in ps[:-1]]); F = np.concatenate([p['F'] + k for p, k in zip(ps, o)])
+        key = np.round(V * 1e4).astype(np.int64); _, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.ravel(); E = np.sort(np.r_[inv[F[:, :2]], inv[F[:, 1:]], inv[F[:, [2, 0]]]], axis=1)
+        u, n = np.unique(E, axis=0, return_counts=True); return V, inv, u[n == 1]
+    V, inv, E = edges(shell); first = np.zeros(inv.max() + 1, int); first[inv[::-1]] = np.arange(len(inv))[::-1]; A, B = V[first[E[:, 0]]], V[first[E[:, 1]]]; D = B - A; L2 = np.maximum((D * D).sum(1), 1e-12); W = V[first[np.unique(E)]]
+    for p in parts:
+        Vp, ip, Ep = edges([p]); first_p = np.zeros(ip.max() + 1, int); first_p[ip[::-1]] = np.arange(len(ip))[::-1]; moved = set()
+        for k in np.unique(Ep):
+            i = np.nonzero(ip == k)[0]; q = Vp[i[0]]
+            if abs(q[1]) < 1e-3: continue
+            t = np.clip(((q - A) * D).sum(1) / L2, 0, 1); c = A + D * t[:, None]; d = np.linalg.norm(c - q, axis=1); j = d.argmin()
+            if d[j] <= reach:
+                moved.add(int(k))
+                if d[j] > 1e-5: p['V'][i] = c[j]
+        n0 = len(p['V']); new = {k: [] for k in PER_POINT}; F = []; nrm = p['N'][p['F']].mean((0, 1))
+        for u_, v_ in Ep:
+            if u_ not in moved or v_ not in moved: continue
+            a, b = first_p[u_], first_p[v_]; pa, pb = p['V'][a], p['V'][b]; e = pb - pa; L = e @ e
+            if L < 1e-9: continue
+            t = ((W - pa) @ e) / L; c = pa + e * t[:, None]; d = np.linalg.norm(W - c, axis=1); w = np.nonzero((t > .02) & (t < .98) & (d > 2e-3) & (d < .06))[0]
+            if not len(w): continue
+            w = w[np.argsort(t[w])]; ids = []
+            for q in w:
+                ids.append(n0 + len(new['V'])); tt = t[q]
+                for k in PER_POINT: new[k].append(np.asarray(p[k])[a] * (1 - tt) + np.asarray(p[k])[b] * tt)
+                new['V'][-1] = W[q]
+            ring = [a] + ids + [b]
+            for x, y in zip(ring[1:-1], ring[2:]):
+                P_ = lambda i: p['V'][i] if i < n0 else new['V'][i - n0]
+                f = (a, x, y); nn = np.cross(P_(f[1]) - P_(f[0]), P_(f[2]) - P_(f[0])); F.append(f if nn @ nrm >= 0 else f[::-1])
+        if F:
+            for k in PER_POINT: p[k] = np.concatenate([np.asarray(p[k]), np.array(new[k])])
+            if p.get('tint') is not None and np.ndim(p['tint']) == 2: p['tint'] = np.concatenate([p['tint'], np.zeros((len(new['V']), 3))])
+            p['F'] = np.r_[p['F'], F]
+            for k in ('N',): p[k] = kit_unit(p[k])
 
 
 def colours(parts):
