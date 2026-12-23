@@ -31,5 +31,7 @@ def check(kind, D, work, m):
     for i, ps in enumerate(D['levels']): u = np.concatenate([p['UV01'] for p in ps]); say(u.min() >= 0 and u.max() <= 1, f'level {i} on the sheet', u.min().round(3), u.max().round(3))
     wheels = lambda i: [kit.moved(p, (np.eye(3) if s > 0 else np.diag([-1., -1., 1.]), np.array([x, s * m.TRACK / 2, m.RADIUS]))) for x in (0., -2 * m.BACK) for s in (1, -1) for p in D['wheels'][i]]
     for i, (n, ps) in enumerate(zip(('near', 'street', 'far'), D['levels'] + [D['far']])): print(n); look.views(ps + wheels(i), work(kind, f'look_{n}.jpg'), mid=-m.BACK)
+    # not a pass or fail: a handful of pixels along an edge is nothing, hundreds in one place are an opening. look_open.jpg shows the worst view
+    eyes = [(-m.BACK + x, y, z) for z in (.3, 1.5, 2.6) for x, y in ((-5., 0), (-4., -2.), (4., -2.), (-1.5, -4.), (1.5, -4.))]; print('far, daylight through the car:', look.leaks(D['far'] + wheels(2), eyes, (-m.BACK, 0, .75), path=work(kind, 'look_open.jpg')), 'pixels in', len(eyes), 'views')
     im = Image.new('RGB', (2400, 800)); [im.paste(look.shot(D['wheels'][i], (.25, .9, .25), (0, 0, 0), 42, (800, 800), names=[]), (800 * i, 0)) for i in range(3)]; im.save(work(kind, 'look_wheels.jpg'), quality=92)
     print('CHECK', 'all right' if not bad else f'{len(bad)} to fix'); return bad
