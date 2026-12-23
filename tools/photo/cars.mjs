@@ -14,7 +14,7 @@
 //                  (x left, y up, z forward from the middle of the wheels), to set beside a render of the detailed car
 // Sets (--only): near (six cameras, black), close (lamp, tail, wheel, cabin, grille, badge), street, far, pop (the same
 // camera just inside and outside each switch of level), night, wet, winter, crash, driver (at the wheel, and
-// what the driver sees), colors (white, orange, black), gaps (where a car can be open: from behind, over the roof's back
+// what the driver sees, ahead, to both sides and down), colors (white, orange, black), gaps (where a car can be open: from behind, over the roof's back
 // edge, low from behind, from the front and past the wheels; white, black, orange), gapsstreet (low from behind and from
 // the front at the street level; small in the picture, so give --w 3840 --h 2160), flakes (light snow, front and grille).
 import fs from 'node:fs';
@@ -106,6 +106,11 @@ if (want('driver')) {
   // The view from the driver's seat: three presses of the camera key.
   await t.game((g) => { const c = g.game.cam; g.view(); for (let i = 0; i < 6 && !c.cabv; i++) { g.game.input.pressed.add('camera'); g.step(2); } g.step(40); });
   await t.page.screenshot({ path: path.join(out, 'driver_view.png') });
+  // And looking about: round the driver the game draws the car's far level behind a plain cab, and nothing of it may come through.
+  for (const [n, yaw, pitch] of [['left', 0.8, 0.12], ['leftdown', 1.1, 0.45], ['right', -0.8, 0.12], ['rightdown', -1.1, 0.35], ['down', 0, 0.45]]) {
+    await t.game((g, [y, p]) => { const c = g.game.cam; for (let i = 0; i < 20; i++) { c.freeYaw = y; c.freePitch = p; c.lookIdle = 0; g.step(2); } }, [yaw, pitch]);
+    await t.page.screenshot({ path: path.join(out, `driver_view_${n}.png`) });
+  }
   // The driver gets out and leaves the set.
   await t.game((g, [x, z]) => { g.teleport(x - 14, z - 30, 0); window.__car = null; g.step(5); }, [X, Z]);
 }
