@@ -210,6 +210,7 @@ game.init((f, label) => title.progress(rule(f), label)).then(async () => {
   game.vehicles.mirrorAgain(); // the street in the cars' paint was taken while it was still filling up
   hooks.boot.playableAt = Math.round(performance.now());
   title.ready();
+  game.todo.late();
   // The split-off scripts (core/lazy.ts: the casino's games, ...) follow in idle time.
   startPrefetch();
 }).catch((err: unknown) => {

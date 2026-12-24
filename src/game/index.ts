@@ -27,7 +27,7 @@ import { Pursuit } from './pursuit';
 import { Coop } from './coop';
 import { Convoy } from './convoy';
 import { Stores } from './stores';
-import { StorePanel } from '../ui/storePanel';
+import type { StorePanel } from '../ui/storePanel';
 import { Betting } from './betting';
 import { BetPanel } from '../ui/betPanel';
 import { Derby } from './derby';
@@ -96,7 +96,8 @@ export class ThingsToDo {
   /** Player-run shops: rent a storefront, sell Pardon's finds (fun queue 2, item 25). */
   readonly stores: Stores;
   /** The shop card. */
-  readonly storePanel: StorePanel;
+  /** Null until its script has come (late). */
+  storePanel: StorePanel | null = null;
   /** Spectator betting with play money on derbies and street races (fun queue 2, item 26). */
   readonly betting: Betting;
   /** The bet slip. */
@@ -167,7 +168,6 @@ export class ThingsToDo {
     this.coop = new Coop(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
     this.convoy = new Convoy(game, this.markers);
     this.stores = new Stores(game, this.markers);
-    this.storePanel = new StorePanel(game, this.stores);
     this.betting = new Betting(game);
     this.betPanel = new BetPanel(game, this.betting);
     this.derby = new Derby(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
@@ -289,6 +289,12 @@ export class ThingsToDo {
     g.hud.toast(`Unstuck. You were always at ${g.plan.streetAt(p.x, p.z)}, according to the file.`, 5);
   }
 
+  /** The title card can be lifted: the panels that were not waited for (ui/latePanels.ts). */
+  late(): void {
+    this.menu.panels();
+    if (!this.storePanel) import('../ui/latePanels').then((m) => { this.storePanel ??= new m.StorePanel(this.game, this.stores); }).catch((e: unknown) => console.warn('the shop panel did not load', e));
+  }
+
   update(dt: number): void {
     const g = this.game;
     if (g.state !== 'play') return;
@@ -304,7 +310,7 @@ export class ThingsToDo {
     this.coop.update(dt);
     this.convoy.update(dt);
     this.stores.update(dt);
-    this.storePanel.update();
+    this.storePanel?.update();
     this.derby.update(dt);
     this.betting.update(dt);
     this.betPanel.update();
