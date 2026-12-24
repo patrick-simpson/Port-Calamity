@@ -4,6 +4,7 @@
 //   git archive <commit> | tar -x -C <folder>, then `vite build` in it (the live page of Dec 21 was 5fe84f5); then
 //   node tools/cars/oldnew.mjs <folder>            (the folder that holds dist/)
 //   node tools/cars/oldnew.mjs <folder> --shots    and pictures into shots/cars/
+//   node tools/cars/oldnew.mjs <folder> --knows    the older page is one that knows the three by name (from cc575fd, Dec 23) but has no model of them: themselves there too
 //
 // A and C are this page, B the older one. First A hosts, then B does. Checks: each of the three driven by A, and standing
 // as a job's car of A's, is a pickup, a sedan and a C-Max to B in the right paint, and itself to C; one that A or C gets out of
@@ -14,11 +15,11 @@ import { mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { services, wait, sleep, check, note, failures, rolesSoon, look, modes } from '../net/hardlib.mjs';
 
-const root = process.argv[2], SHOTS = process.argv.includes('--shots');
+const root = process.argv[2], SHOTS = process.argv.includes('--shots'), KNOWS = process.argv.includes('--knows');
 if (!root || !existsSync(path.join(root, 'dist', 'index.html'))) { console.error('usage: node tools/cars/oldnew.mjs <folder of a built older page> [--shots]'); process.exit(2); }
 const dir = path.join('shots', 'cars');
 if (SHOTS) mkdirSync(dir, { recursive: true });
-const REAL = ['f150', 'outback', 'rav4'], AS = { f150: 'pickup', outback: 'sedan', rav4: 'cmax' };
+const REAL = ['f150', 'outback', 'rav4'], AS = KNOWS ? { f150: 'f150', outback: 'outback', rav4: 'rav4' } : { f150: 'pickup', outback: 'sedan', rav4: 'cmax' };
 
 const S = services({ main: 8971, lookup: 8972, backup: 8973 });
 S.startMain(); S.startBackup();
@@ -82,8 +83,8 @@ try {
     // The job lets go: the town's, from its host.
     await A.page.evaluate(() => { window.__mine.held = false; });
     const town = (k, first) => (l) => l.length === 1 && l[0].kind === k && l[0].shared && (first ? l[0].color === l[0].first : l[0].color === car.color);
-    b = await soon(B, at, town(AS[kind], true)); c = await soon(C, at, town(kind, false));
-    check(town(AS[kind], true)(b), `${kind}, left to the town by A: one ${AS[kind]} in its first paint on the older page`, hex(b));
+    b = await soon(B, at, town(AS[kind], !KNOWS)); c = await soon(C, at, town(kind, false));
+    check(town(AS[kind], !KNOWS)(b), `${kind}, left to the town by A: one ${AS[kind]} in its first paint on the older page`, hex(b));
     check(town(kind, false)(c), `${kind}, left to the town by A: itself in its own paint on C`, hex(c));
     if (kind === 'rav4') { await shot(B, 'left-old', at); await shot(C, 'left-new', at); }
   }
@@ -97,21 +98,21 @@ try {
     };
     const got = await door(C);
     const inside = await wait(async () => (await C.car())?.kind === 'f150', 15000);
-    check(got === 'f150' && !!inside, 'C gets into the F-150 the town had', JSON.stringify(await C.car()));
-    let b = await soon(B, at, (l) => l.length === 1 && l[0].kind === 'pickup' && l[0].player);
-    check(b.length === 1 && b[0].kind === 'pickup' && b[0].player, 'and the older page is shown one pickup, C driving', hex(b));
+    check(got === 'f150' && !!inside, 'C gets into the F-150 the town had', `nearest: ${got}; in: ${JSON.stringify(await C.car())}`);
+    let b = await soon(B, at, (l) => l.length === 1 && l[0].kind === AS.f150 && l[0].player);
+    check(b.length === 1 && b[0].kind === AS.f150 && b[0].player, 'and the older page is shown one pickup, C driving', hex(b));
     await out(C);
     const ok = (k) => (l) => l.length === 1 && l[0].kind === k && !l[0].player;
-    const a = await soon(A, at, ok('f150')); b = await soon(B, at, ok('pickup'));
+    const a = await soon(A, at, ok('f150')); b = await soon(B, at, ok(AS.f150));
     check(ok('f150')(a), 'C gets out: one F-150 on A, the host', hex(a));
-    check(ok('pickup')(b), 'and one pickup on the older page', hex(b));
+    check(ok(AS.f150)(b), 'and one pickup on the older page', hex(b));
     // B takes it: a plain pickup from then on.
     await door(B);
-    const inB = await wait(async () => (await B.car())?.kind === 'pickup', 15000);
+    const inB = await wait(async () => (await B.car())?.kind === AS.f150, 15000);
     const a2 = await soon(A, at, (l) => l.length === 1 && l[0].player);
-    check(!!inB && a2.length === 1 && a2[0].player && a2[0].kind === 'pickup', 'the older page can take it and drives a pickup, and that is what A is shown', hex(a2));
-    await out(B); const a3 = await soon(A, at, (l) => l.length === 1 && l[0].kind === 'pickup' && !l[0].player);
-    check(a3.length === 1 && a3[0].kind === 'pickup', 'B gets out: one pickup on A', hex(a3));
+    check(!!inB && a2.length === 1 && a2[0].player && a2[0].kind === AS.f150, 'the older page can take it and drives a pickup, and that is what A is shown', hex(a2));
+    await out(B); const a3 = await soon(A, at, (l) => l.length === 1 && l[0].kind === AS.f150 && !l[0].player);
+    check(a3.length === 1 && a3[0].kind === AS.f150, 'B gets out: one pickup on A', hex(a3));
   }
   // The older page is the host.
   check(await hosting(B), 'B (the older page) hosts', await modes(all));
