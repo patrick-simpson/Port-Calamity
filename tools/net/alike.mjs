@@ -99,7 +99,7 @@ try {
     await wait(async () => (await B.net()).cars.lefts > n0, 12000);
     await alike(all, at, 'bike', b.color, 'and a bicycle left up there stands where it was left');
   }
-  // ── 2b. A car in a paint of its own, left ── (On the beach: open ground, no street through it.)
+  // ── 2b. A car in a paint of its own, left ── (Between the container flats: no street runs through.)
   const lawn = { x: -300, z: 330 };
   await A.go(lawn.x + 20, lawn.z + 12); await B.go(lawn.x, lawn.z); await C.go(lawn.x + 24, lawn.z + 12);
   await sleep(4000);
