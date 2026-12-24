@@ -487,8 +487,31 @@ export class Traffic {
     this.guest = true;
   }
 
+  /**
+   * This browser has dropped out of a town (its network went, or it fell back to the backup) and carries on alone with
+   * the town's cars. The ones standing with nobody in them are remembered: the town still has them, so if this browser
+   * comes back as a guest its own copies go (clearCars), or each would stand inside the one the host shows.
+   */
+  outOfTown(): void {
+    this.townLeft.clear();
+    for (const v of this.orphans) this.townLeft.add(v);
+  }
+  private readonly townLeft = new Set<Vehicle>();
+  /** Back at the wheel (after resume() and the adopt()s): cars left standing here meanwhile get a number no other car has. */
+  numberLeft(): void { for (const v of this.orphans) if (!this.orphanWid.has(v)) this.orphanWid.set(v, this.newWid()); }
+
   /** Stop driving and take every car off the street: the host's are about to be shown instead. */
   clearCars(): void {
+    // (Not one this player is sitting in, or that a job of theirs holds: it is theirs now, as a parked one is in net/cars.ts.)
+    for (const v of this.townLeft) {
+      const i = this.orphans.indexOf(v);
+      if (i >= 0) this.orphans.splice(i, 1);
+      this.dropOrphan(v);
+      if (v.driver !== 'player' && !v.held && !v.removed) this.game.vehicles.remove(v);
+    }
+    this.townLeft.clear();
+    // (Any other left standing here stays, this browser's alone. Its number is the town's to give now.)
+    for (const v of this.orphans) { const w = this.orphanWid.get(v); if (w !== undefined) { this.widUsed[w] = 0; this.orphanWid.delete(v); } }
     for (const d of this.drivers) {
       const v = d.v;
       if (!v) continue;

@@ -311,7 +311,9 @@ export class SharedTraffic {
       this.cars.clear();
       this.byVeh.clear(); this.struck.clear();
       this.stats.takeovers++;
+      tr.numberLeft();
     }
+    if (want === 'local') tr.outOfTown();
     if (want === 'host') { this.force = true; this.sendAt = 0; } else this.clearHost();
     this.onMode?.(was, want);
   }
