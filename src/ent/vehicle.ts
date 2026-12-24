@@ -1306,6 +1306,9 @@ export class Vehicles implements VehiclesApi {
     sheen(this.paneMat, this.sky, 'pane', 0.04 * k, 0.75 * k, 0.2 * k, 0.44 * k, 0, true);
     this.mirror(this.paneMat, 1.4, true);
     for (const m of [this.glassMat, this.glassTintMat, this.paneMat]) burnable(m, 'glass');
+    // Phones: the glass lies in the paint's own planes along the pillars and the roof's front edge, and showed through in dashes. Pushed back, the paint wins.
+    if (low) for (const m of [this.glassMat, this.glassTintMat, this.paneMat]) { m.polygonOffset = true; m.polygonOffsetFactor = 6; m.polygonOffsetUnits = 100; }
+    if (low) { this.detailMat.polygonOffset = true; this.detailMat.polygonOffsetFactor = -2; this.detailMat.polygonOffsetUnits = -30; }
     burnable(this.detailMat, 'detail');
     this.dmgOn = !low && new URLSearchParams(location.search).get('dmg') !== '0';
     if (this.dmgOn) {
