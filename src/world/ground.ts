@@ -19,8 +19,8 @@ import { Batch } from './batch';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MARKS, TILE_M } from './textures';
 import { signalState } from './signals';
-import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, type FloraFile, type Planting, type Rect4 } from './floraAssets';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, treeSeason, type FloraFile, type Planting, type Rect4 } from './floraAssets';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RNG, TAU, clamp, hash2, noise2, smooth } from '../core/util';
 import { assets } from '../core/assets';
 import {
@@ -461,6 +461,33 @@ function blobGeo(): THREE.BufferGeometry {
   return g;
 }
 
+/** What is left of a crown in winter: a spray of bare boughs and forks in the same unit ball a canopy mass fills (tinted dark per instance). */
+function twigGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const stick = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r: number): void => {
+    const d = new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0), len = d.length();
+    const g = new THREE.CylinderGeometry(r * 0.15, r, len, 3, 1, true);
+    g.translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+    g.translate(x0, y0, z0);
+    g.deleteAttribute('uv');
+    parts.push(g);
+  };
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4, e = 0.7 + 0.3 * hash2(i, 3), h = 0.35 + 0.65 * hash2(i, 7);
+    const tx = Math.cos(a) * 0.85 * e, tz = Math.sin(a) * 0.85 * e, ty = 0.05 + 0.75 * h;
+    stick(0, -0.6, 0, tx, ty, tz, 0.035);
+    for (const k of [-1, 1]) {
+      const fx = tx * 0.5, fy = -0.6 + (ty + 0.6) * 0.5, fz = tz * 0.5, b = a + k * 0.55;
+      stick(fx, fy, fz, fx + Math.cos(b) * 0.55, fy + 0.5, fz + Math.sin(b) * 0.55, 0.02);
+    }
+  }
+  const g = mergeGeometries(parts)!;
+  const n = g.getAttribute('position').count, col = new Float32Array(n * 3).fill(1);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
 function trunkGeo(): THREE.BufferGeometry {
   const b = new Batch();
   b.cyl(0, 0, 0, 1, 0.7, 1, 0xffffff, 6, false);
@@ -891,6 +918,8 @@ const FALL: Partial<Record<Species, number[]>> = {
   sugarmaple: [0xe07a28, 0xd9542a, 0xe6a030, 0xc23e2a, 0xeab53a], birch: [0xe0b83a, 0xd9a52e, 0xe8c64a], redoak: [0xa85a2c, 0x9a4a28],
 };
 const FALL_SHARE = 0.45;
+/** The kinds that lose their leaves in winter (floraAssets.ts DECIDUOUS): their stand-in crowns are not drawn while the trees are bare. */
+const LEAFLESS = new Set<Species>(['plane', 'maple', 'oak', 'cherry', 'birch', 'sugarmaple', 'redoak', 'elm']);
 /** The stand-in shape (phones, and everyone until the models load) and how much bigger than it the species is. */
 const SHAPE: Record<Species, [Species, number]> = {
   plane: ['plane', 1], maple: ['maple', 1], oak: ['oak', 1], cypress: ['cypress', 1], palm: ['palm', 1], cherry: ['maple', 0.62],
@@ -943,6 +972,9 @@ class Ground implements WorldPart {
 
   // One canopy mesh, one trunk mesh and one palm crown serve every species.
   private trunks: Inst; private blobs: Inst; private palms: Inst;
+  /** The stand-in crowns of the trees that go bare in winter (phones keep the stand-ins for good), each with whether it is the far shore's. */
+  private blobsDec: Inst; private twigsDec: Inst; private decMeshes: THREE.InstancedMesh[] = [];
+  private decBare = false; private decMain = true;
   /** Every tree planted, for what grows and falls under it. */
   private stood: [Species, number, number][] = [];
   private lamps: Inst;
@@ -1007,8 +1039,10 @@ class Ground implements WorldPart {
     const flat = mats.flat;
     this.trunks = new Inst(trunkGeo(), flat, WIDE_REGION, true);
     this.blobs = new Inst(blobGeo(), flat, WIDE_REGION, true);
+    this.blobsDec = new Inst(blobGeo(), flat, WIDE_REGION, true);
+    this.twigsDec = new Inst(twigGeo(), flat, WIDE_REGION, true);
     this.palms = new Inst(palmGeo(), mats.flatDouble, WIDE_REGION, true);
-    this.standIns = [this.trunks, this.blobs, this.palms];
+    this.standIns = [this.trunks, this.blobs, this.blobsDec, this.twigsDec, this.palms];
     this.propMat = propMaterial(mats);
     this.propFar = propMaterial(mats, CUT_FAR); this.propNear = propMaterial(mats, CUT_NEAR);
     this.lamps = new Inst(lampGeo(), this.propFar, WIDE_REGION, true);
@@ -1036,11 +1070,14 @@ class Ground implements WorldPart {
     this.lamps.build(this.root, true);
     this.trunks.build(this.root, true);
     this.blobs.build(this.root, true);
+    this.blobsDec.build(this.root, true);
+    this.twigsDec.build(this.root, true);
     this.palms.build(this.root, true);
     // The far shore's lamps and stand-in trees are bucketed by region like the island's; out of sight, they are not drawn at all.
-    for (const inst of [this.lamps, this.trunks, this.blobs]) {
-      for (const m of inst.meshes) { m.computeBoundingSphere(); if (m.boundingSphere!.center.z < MAIN_SPLIT_Z - 120) this.mainOnly.push(m); }
+    for (const inst of [this.lamps, this.trunks, this.blobs, this.blobsDec, this.twigsDec]) {
+      for (const m of inst.meshes) { m.computeBoundingSphere(); if (m.boundingSphere!.center.z < MAIN_SPLIT_Z - 120) { this.mainOnly.push(m); m.userData.main = true; } }
     }
+    for (const inst of [this.blobsDec, this.twigsDec]) for (const m of inst.meshes) { m.userData.twig = inst === this.twigsDec; m.visible = inst === this.blobsDec; this.decMeshes.push(m); }
     // Knee-high props are not worth a place in the shadow pass.
     for (const f of this.furn) { f.build(this.root, false); this.hideFar(f.meshes, 150); }
     this.lights();
@@ -2415,6 +2452,8 @@ class Ground implements WorldPart {
     const den = this.den * (lean ? 0.6 : 1);
     this.trunks = new Inst(trunkGeo(), this.mats.flat, WIDE_REGION, true);
     this.blobs = new Inst(blobGeo(), this.mats.flat, WIDE_REGION, true);
+    this.blobsDec = new Inst(blobGeo(), this.mats.flat, WIDE_REGION, true);
+    this.twigsDec = new Inst(twigGeo(), this.mats.flat, WIDE_REGION, true);
     const first = this.stood.length;
     const blocked = (x: number, z: number, r: number): boolean => {
       const g = groundAt(x, z);
@@ -2476,9 +2515,13 @@ class Ground implements WorldPart {
       this.litter(cover, new RNG(3331), first);
       this.hideFar(cover.build(this.root), 160);
     }
-    for (const inst of [this.trunks, this.blobs]) {
+    for (const inst of [this.trunks, this.blobs, this.blobsDec, this.twigsDec]) {
       inst.build(this.root, true);
-      for (const m of inst.meshes) { m.visible = this.mainShown; this.mainOnly.push(m); }
+      const dec = inst === this.blobsDec || inst === this.twigsDec;
+      for (const m of inst.meshes) {
+        m.visible = this.mainShown && (!dec || this.decBare === (inst === this.twigsDec)); this.mainOnly.push(m);
+        if (dec) { m.userData.main = true; m.userData.twig = inst === this.twigsDec; this.decMeshes.push(m); }
+      }
       this.standIns.push(inst);
     }
     if (this.floraWait) { const geo = this.floraWait; this.floraWait = null; this.plantFlora(geo); }
@@ -2517,7 +2560,8 @@ class Ground implements WorldPart {
     const blob = (dx: number, dy: number, dz: number, r: number, ry: number, hex: number): void => {
       if (tint < 0) tint = hex;
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
-      this.blobs.add(x, z, hex, rng.range(0.9, 1.08));
+      const shade = rng.range(0.9, 1.08);
+      if (LEAFLESS.has(sp)) { this.blobsDec.add(x, z, hex, shade); this.twigsDec.add(x, z, 0x52402f, shade); } else this.blobs.add(x, z, hex, shade);
     };
     let th = 3, tr = 0.25, bark = 0x6b4a36;
     const a = rng.range(0, TAU), ax = Math.cos(a), az = Math.sin(a);
@@ -2873,6 +2917,12 @@ class Ground implements WorldPart {
     // The mainland's coast is at about z = -980: beyond fog range of it, none of the far shore is drawn.
     const seeMain = cp.z < -975 + this.game.quality.drawDist + 60;
     if (seeMain !== this.mainShown) { this.mainShown = seeMain; for (const o of this.mainOnly) o.visible = seeMain; }
+    // Winter (and mud season): the trees are bare, the stand-in crowns on phones with them (the models show twigs).
+    const bare = treeSeason.u.value.y > 0.5;
+    if (bare !== this.decBare || seeMain !== this.decMain) {
+      this.decBare = bare; this.decMain = seeMain;
+      for (const m of this.decMeshes) m.visible = (bare === m.userData.twig) && (!m.userData.main || seeMain);
+    }
     if (this.field) {
       this.field.update(this.game.camera);
       floraEnv(env);
