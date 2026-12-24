@@ -30,17 +30,17 @@ export function dentDepth(v: number, end: number, narrow: boolean): number {
 
 /**
  * Add one hit. (nx, nz) the inward normal; `t` where along the struck face its middle lies, measured from the car's middle
- * along (nz, -nx); `w` half the width of what was struck; `v` the car's own change of speed.
+ * along (nz, -nx); `w` half the width of what was struck; `v` the car's own change of speed. Returns which dent it is, or -1.
  */
-export function fold(d: Dents, nx: number, nz: number, t: number, w: number, v: number, hl: number, hw: number): void {
+export function fold(d: Dents, nx: number, nz: number, t: number, w: number, v: number, hl: number, hw: number): number {
   const l = Math.hypot(nx, nz);
-  if (!(l > 1e-3) || !Number.isFinite(l + t + w + v)) return;
+  if (!(l > 1e-3) || !Number.isFinite(l + t + w + v)) return -1;
   t = Math.max(-hl - hw, Math.min(hl + hw, t));
   nx /= l; nz /= l;
   d.own = true; d.rev++;
   w = Math.max(0.1, Math.min(WIDE, w));
   let depth = dentDepth(Math.min(v, 60), nz * nz, w < NARROW);
-  if (depth < 0.008) return;
+  if (depth < 0.008) return -1;
   const s = hl * Math.abs(nz) + hw * Math.abs(nx);
   let x = -nx * s + nz * t, z = -nz * s - nx * t;
   const a = d.a, most = nz * nz * END_MAX + nx * nx * SIDE_MAX;
@@ -60,16 +60,18 @@ export function fold(d: Dents, nx: number, nz: number, t: number, w: number, v: 
     depth = Math.max(a[o + 5], Math.min(most, Math.hypot(depth, a[o + 5])));
   } else if (d.n < MAX_DENTS) at = d.n++;
   else if (depth > low) at = lowAt;
-  else return;
+  else return -1;
   const o = at * DENT_N;
   a[o] = x; a[o + 1] = z; a[o + 2] = nx; a[o + 3] = nz; a[o + 4] = w; a[o + 5] = depth;
+  return at;
 }
 
 /** The same for a caller who knows only the point: the face it lies on is the one the zones would pick (carDamage.ts dent()). */
-export function foldAt(d: Dents, lx: number, lz: number, hl: number, hw: number, v: number, w = 0.6): void {
+export function foldAt(d: Dents, lx: number, lz: number, hl: number, hw: number, v: number, w = 0.6): number {
   const u = Math.max(-1, Math.min(1, lz / hl)), s = Math.max(-1, Math.min(1, lx / hw));
-  if (Math.abs(u) > Math.abs(s) * 0.85) { const k = u > 0 ? -1 : 1; fold(d, 0, k, k * s * hw, w, v, hl, hw); }
-  else { const k = s > 0 ? -1 : 1; fold(d, k, 0, -k * u * hl, w, v, hl, hw); }
+  if (Math.abs(u) > Math.abs(s) * 0.85) { const k = u > 0 ? -1 : 1; return fold(d, 0, k, k * s * hw, w, v, hl, hw); }
+  const k = s > 0 ? -1 : 1;
+  return fold(d, k, 0, -k * u * hl, w, v, hl, hw);
 }
 
 /** Zone 0 to 3 (front, rear, left, right) pushed in by `z`, broadly: all there is to go by when only the zones are known. */
@@ -83,6 +85,15 @@ export interface CarShape { zf: number; zr: number; cf: number; cr: number; hw: 
 
 /** Numbers in one car's row of the dent texture, and those before the first dent. */
 export const ROW_TEXELS = 16, ROW_N = ROW_TEXELS * 4, ROW_HEAD = 16;
+
+/** How deep a dent of depth `D` is drawn: held to what the model has room for (see dentRow). `nz`: its normal's part along the car. */
+export function depthDrawn(D: number, nz: number, m: CarShape): number {
+  const nz2 = nz * nz, end = nz < 0 ? m.zf - m.cf : m.zr - m.cr;
+  const room = nz2 * Math.max(0.8, end + 0.25) + (1 - nz2) * 1.3, cap = Math.min(0.45 * room, nz2 * END_MAX + (1 - nz2) * SIDE_MAX);
+  const q = D / cap;
+  return D / Math.sqrt(Math.sqrt(1 + q * q * q * q));
+}
+
 const _order = new Int32Array(MAX_DENTS), _depth = new Float32Array(MAX_DENTS);
 
 /**
@@ -94,10 +105,7 @@ const _order = new Int32Array(MAX_DENTS), _depth = new Float32Array(MAX_DENTS);
 export function dentRow(d: Dents, m: CarShape, sx: number, sz: number, out: Float32Array): number {
   const a = d.a, R = 0.3;
   for (let i = 0; i < d.n; i++) {
-    const o = i * DENT_N, nz2 = a[o + 3] * a[o + 3], end = a[o + 3] < 0 ? m.zf - m.cf : m.zr - m.cr;
-    const room = nz2 * Math.max(0.8, end + 0.25) + (1 - nz2) * 1.3, cap = Math.min(0.45 * room, nz2 * END_MAX + (1 - nz2) * SIDE_MAX);
-    const q = a[o + 5] / cap;
-    _depth[i] = a[o + 5] / Math.sqrt(Math.sqrt(1 + q * q * q * q));
+    _depth[i] = depthDrawn(a[i * DENT_N + 5], a[i * DENT_N + 3], m);
     let k = i;
     while (k > 0 && _depth[_order[k - 1]] < _depth[i]) { _order[k] = _order[k - 1]; k--; }
     _order[k] = i;

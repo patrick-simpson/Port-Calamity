@@ -212,6 +212,7 @@ export class Remote {
   hasDmg = false;
   private dmgShown = new Uint8Array(DAMAGE_BYTES);
   private dmgCar: Vehicle | null = null;
+  private readonly dmgZones = new Float32Array(4);
   /** Put the tail's damage on the car shown for them (only when it changes, or the car is a new one). */
   private showCarDamage(car: Vehicle, g: Game): void {
     let same = car === this.dmgCar;
@@ -222,12 +223,14 @@ export class Remote {
     const host = car as unknown as { dmg: CarDamage | null };
     if (!('dmg' in host)) return;
     if (this.dmgTail.every((b) => b === 0)) { host.dmg = null; return; }
-    const d = host.dmg ?? (host.dmg = new CarDamage()), flat = d.tyres;
+    const v = g.vehicles as unknown as { brace?: (v: Vehicle) => void; showDamage?: (v: Vehicle, dropped: number, burst: number, was: ArrayLike<number>) => void };
+    if (!fresh) v.brace?.(car);
+    const d = host.dmg ?? (host.dmg = new CarDamage()), flat = d.tyres, was = this.dmgZones;
+    was.set(d.z);
     const dropped = unpack(d, new DataView(this.dmgTail.buffer), 0);
-    // (A car first shown already without its bumper does not drop one in the road here, nor bang for an old flat.)
-    const v = g.vehicles as unknown as { showDamage?: (v: Vehicle, dropped: number, burst: number) => void };
+    // (A new dent folds here as it did there. A car first shown already without its bumper does not drop one in the road here, nor bang for an old flat.)
     const burst = d.tyres & ~flat & ~d.wheelOff;
-    if ((dropped || burst) && !fresh) v.showDamage?.(car, dropped, burst);
+    if (!fresh) v.showDamage?.(car, dropped, burst, was);
   }
   /** Stage 3, step 3 (fight.ts): the health they last told of, whether they are dead until they say otherwise, and the counts. */
   health = 100;

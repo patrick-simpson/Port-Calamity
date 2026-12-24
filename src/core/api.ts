@@ -136,6 +136,8 @@ export interface Vehicle {
   lent?: boolean;
   /** Half length and half width of the collision box, meters. */
   readonly hl: number; readonly hw: number;
+  /** In a crash, and for most of a second after: where the body is drawn, from (x, z), and its nod and lean on top of pitch and roll (ent/crumple.ts). For things drawn on the car; nothing else may read them. */
+  readonly offX?: number; readonly offZ?: number; readonly tip?: number; readonly lean?: number;
   /** How far left of the middle line the driver sits, meters (the model's seat). */
   readonly seatX?: number;
   /** Where a person stands to use a door. side: -1 = left (driver), +1 = right. */

@@ -36,8 +36,9 @@ import { AQUA_S, roads } from '../world/roadCond';
 import { heaveAt } from '../world/seasonData';
 import type { Box, Prop } from '../world/collide';
 import { DentTable } from './dentTex';
-import { fold, foldAt, pushAt, ROW_N, WIDE, type CarShape } from './dents';
-import { CarDamage, LooseParts, damageShader, dent, landMark, partCaps, rowValues, scrape, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
+import { DENT_N, fold, foldAt, pushAt, ROW_N, WIDE, type CarShape } from './dents';
+import type { Crumple } from './crumple';
+import { CarDamage, LooseParts, damageShader, dent, landMark, partCaps, rowValues, scrape, FRONT, REAR, LEFT, RIGHT, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
 
 const STEP = 1 / 120;
 /** Heavier than real gravity: jumps land sooner and cars feel planted. */
@@ -172,6 +173,8 @@ function carShape(a: VehicleAsset): CarShape {
   const p = l.paint.boundingBox!, g = l.glass?.boundingBox ?? null;
   return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, axle: sp.wheelbase / 2 };
 }
+/** How tall a car sits, a sedan's height being 1: the taller, the slower it rocks on its springs. */
+const tallOf = (c: Car): number => clamp(c.spec.height / 1.4, 0.85, 1.45);
 const _fit = new Float32Array(16);
 /** A car's matrix with its body stretched along its own three axes (KindBatch.fit). */
 function fitted(m: Float32Array, f: THREE.Vector3): Float32Array {
@@ -261,6 +264,14 @@ class Car implements Vehicle {
   health = 100;
   /** Dents, glass, lamps, bumpers, tyres (carDamage.ts). Null until the first hit. */
   dmg: CarDamage | null = null;
+  /** A crash of it being shown (crumple.ts); null but for a second or so after each. */
+  fold: Crumple | null = null;
+  /** Where the body is drawn, from (x, z), and its nod and lean on top of pitchV and rollV: from `fold`, or a replay's. Drawn only. */
+  offX = 0; offZ = 0; tip = 0; lean = 0;
+  /** A replay is on: the damage it had then (fx/replay.ts). Undefined: as it is. */
+  then: CarDamage | null | undefined = undefined;
+  /** The damage to draw. */
+  get seen(): CarDamage | null { return this.then !== undefined ? this.then : this.fold !== null && this.fold.on && this.fold.of === this.dmg ? this.fold.show : this.dmg; }
   /** Its row in the dent table, from 1 (dentTex.ts). Only good while the table says so too. */
   dentRow = 0;
   onGround = true;
@@ -1273,6 +1284,7 @@ export class Vehicles implements VehiclesApi {
   envMs = 0; envMax = 0;
 
   constructor(private game: Game) {
+    game.on('start', () => { import('./crumple').then((m) => { this.folder = m.Crumple; }).catch((e: unknown) => console.warn('crashes will not fold', e)); });
     // With the street itself to reflect, the painted-on sky sheen steps back to a trace (k); with the town's pre-made
     // reflection (world/townRefl.ts: low and medium) it steps back part of the way.
     const local = game.quality.name === 'high' && new URLSearchParams(location.search).get('carenv') !== '0';
@@ -1610,6 +1622,7 @@ export class Vehicles implements VehiclesApi {
       if (this.loose.alive > 0) for (let i = 0; i < awake.length; i++) { const c = awake[i]; this.loose.kick(c.x, c.z, c.h, c.hl, c.hw, c.vx, c.vz, this.rnd); }
     }
     this.pairs = 0;
+    if (this.folds.length > 0) this.crumple(dt);
     this.fx(dt);
     this.sync(night);
   }
@@ -1983,7 +1996,7 @@ export class Vehicles implements VehiclesApi {
     if (c.hitT > 0) {
       if (speed < c.hitPeak + HARD_HIT) {
         // A second wall at another angle (an inside corner) costs nothing more, but the car must show it: one mark, drawn only.
-        if (!c.hitMark && (nx !== 0 || nz !== 0) && nx * c.hitNx + nz * c.hitNz < 0.7071 && (c.hitNx !== 0 || c.hitNz !== 0)) { c.hitMark = true; this.foldDent(c, x, z, speed, nx, nz); }
+        if (!c.hitMark && (nx !== 0 || nz !== 0) && nx * c.hitNx + nz * c.hitNz < 0.7071 && (c.hitNx !== 0 || c.hitNz !== 0)) { c.hitMark = true; this.brace(c); this.fold(c, this.foldDent(c, x, z, speed, nx, nz), nx, nz, speed); }
         return false;
       }
       damage = Math.max(0, damage - c.hitDmg);
@@ -2002,28 +2015,76 @@ export class Vehicles implements VehiclesApi {
   private dentAt(c: Car, x: number, z: number, speed: number, nx: number, nz: number): void {
     if (c.wreck || c.puppet || c.shared) return;
     const dx = x - c.x, dz = z - c.z, s = Math.sin(c.h), co = Math.cos(c.h);
+    this.brace(c);
     const d = c.dmg ?? (c.dmg = new CarDamage());
     const r = dent(d, dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed, this.rnd, partCaps(c.spec.kind));
-    this.foldDent(c, x, z, speed, nx, nz);
+    this.fold(c, this.foldDent(c, x, z, speed, nx, nz), nx, nz, speed);
     this.debris(c, r.glass, r.lamps, r.dropped);
     if (r.tyre) this.tyreBurst(c, x, z);
+  }
+
+  // ── The crash as it is seen (crumple.ts) ──
+
+  /** The cars a crash of is being shown, and what is left of earlier ones to use again. */
+  private readonly folds: Car[] = [];
+  private readonly foldPool: Crumple[] = [];
+  /** crumple.ts, once it is here (fetched when she starts to play). */
+  private folder: typeof Crumple | null = null;
+
+  /** Whether a crash of this car is drawn a bit at a time: one that is drawn with its dents, and is no cycle. */
+  private shapeOf(c: Car): CarShape | null { return this.dents === null || c.wreck || isCycleKind(c.spec.kind) ? null : c.batch.draw[1].parts.shape; }
+
+  /** About to be hit (here, or as another browser tells): remember how the car looks. */
+  brace(v: Vehicle): void {
+    const c = v as Car;
+    if (this.folder === null || this.shapeOf(c) === null) return;
+    if (c.fold === null) { c.fold = this.foldPool.pop() ?? new this.folder(); this.folds.push(c); }
+    c.fold.brace(c.seen);
+  }
+
+  /** It has been: fold it from there. `at` its new dent, (nx, nz) the world way it was pushed; 0, 0 for a landing. */
+  private fold(c: Car, at: number, nx: number, nz: number, speed: number): void {
+    const f = c.fold, m = this.shapeOf(c);
+    if (f === null || m === null || c.dmg === null) return;
+    const s = Math.sin(c.h), co = Math.cos(c.h), a = c.dmg.dents.a, know = nx !== 0 || nz !== 0;
+    const lx = know ? nx * co - nz * s : at < 0 || this.hitOn === 2 ? 0 : a[at * DENT_N + 2], lz = know ? nx * s + nz * co : at < 0 || this.hitOn === 2 ? 0 : a[at * DENT_N + 3];
+    f.hit(c.dmg, lx, lz, this.hitOn === 1 ? this.hitV : this.hitOn === 2 ? 0 : speed, at, m, c.hl, tallOf(c), this.hitStill ? c.x : NaN, c.z);
+  }
+
+  /** Once a frame: every crash being shown, a step on. */
+  private crumple(dt: number): void {
+    for (let i = this.folds.length - 1; i >= 0; i--) {
+      const c = this.folds[i], f = c.fold!, s = Math.sin(c.h), co = Math.cos(c.h), m = c.removed ? null : c.batch.draw[1].parts.shape;
+      const more = m !== null && f.step(dt, c.dmg, m, tallOf(c), c.x, c.z, s, co);
+      c.offX = more ? f.x * co + f.z * s : 0; c.offZ = more ? f.z * co - f.x * s : 0;
+      c.tip = more ? f.tip : 0; c.lean = more ? f.lean : 0;
+      c.stale = true;
+      if (more) {
+        if (f.due & 1 && f.lamps.length) { this.shards(c, f.lamps, false); f.lamps.length = 0; }
+        if (f.due & 2 && f.glass.length) { this.shards(c, f.glass, true); f.glass.length = 0; }
+      }
+      if (!more || f.freed) this.loose.free(c, more ? f.freed : ~0);
+      if (!more) { f.clear(); this.foldPool.push(f); c.fold = null; this.folds[i] = this.folds[this.folds.length - 1]; this.folds.pop(); }
+    }
   }
 
   /**
    * What struck the car, for its drawn dent (dents.ts), set by whoever works out the contact just before impact(): how far
    * along the struck face its middle lies (from the car's middle, along (nz, -nx) of the normal), half its width, and the
-   * car's own change of speed. `hitOn`: 0 not known, 1 set, 2 nothing struck it (it landed).
+   * car's own change of speed. `hitOn`: 0 not known, 1 set, 2 nothing struck it (it landed). `hitStill`: what struck it does not move.
    */
+  private hitStill = false;
   private hitOn = 0; private hitT = 0; private hitW = 0; private hitV = 0;
-  /** The drawn dent of a hit at world (x, z) that pushed the car along (nx, nz). Nothing that drives the car reads it. */
-  private foldDent(c: Car, x: number, z: number, speed: number, nx: number, nz: number): void {
-    if (c.wreck || c.puppet || c.shared) return;
+  /** The drawn dent of a hit at world (x, z) that pushed the car along (nx, nz): its number, or -1. Nothing that drives the car reads it. */
+  private foldDent(c: Car, x: number, z: number, speed: number, nx: number, nz: number): number {
+    if (c.wreck || c.puppet || c.shared) return -1;
     const d = (c.dmg ?? (c.dmg = new CarDamage())).dents, s = Math.sin(c.h), co = Math.cos(c.h), dx = x - c.x, dz = z - c.z;
-    if (this.hitOn === 2) { d.own = true; return; }
+    if (this.hitOn === 2) { d.own = true; return -1; }
     if (nx !== 0 || nz !== 0) {
       const on = this.hitOn === 1;
-      fold(d, nx * co - nz * s, nx * s + nz * co, on ? this.hitT : dx * nz - dz * nx, on ? this.hitW : 1, on ? this.hitV : speed, c.hl, c.hw);
-    } else foldAt(d, dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed);
+      return fold(d, nx * co - nz * s, nx * s + nz * co, on ? this.hitT : dx * nz - dz * nx, on ? this.hitW : 1, on ? this.hitV : speed, c.hl, c.hw);
+    }
+    return foldAt(d, dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed);
   }
 
   /** A tyre burst in a crash: the bang (audio/vehicles.ts listens) and a few chunks of rubber. Uses none of the car's random numbers. */
@@ -2034,15 +2095,11 @@ export class Vehicles implements VehiclesApi {
 
   /** Glass bits for each broken pane and lamp (local points, pairs), and a bumper into the road for each that came off. */
   private debris(c: Car, glass: number[], lamps: number[], dropped: number): void {
-    const fx = this.game.fx?.emitters, s = Math.sin(c.h), co = Math.cos(c.h);
-    if (fx) {
-      for (let k = 0; k < glass.length + lamps.length; k += 2) {
-        const g = k < glass.length, a = g ? glass : lamps, j = g ? k : k - glass.length;
-        const lx = a[j] * c.hw, lz = a[j + 1] * c.hl;
-        fx.debris(c.x + lx * co + lz * s, c.y + (g ? c.spec.height * 0.75 : 0.65), c.z - lx * s + lz * co, c.vx * 0.5, c.vz * 0.5,
-          g ? 26 : 8, g ? 0xcfe3ea : 0xf2f0ea, g ? 3.5 : 2.5);
-      }
-    }
+    // In the middle of a fold each waits for its moment: the bits are thrown then, and the parts, which are off here and now, are drawn on the car till then.
+    const f = c.fold !== null && c.fold.on ? c.fold : null;
+    if (f) { for (const g of glass) f.glass.push(g); for (const l of lamps) f.lamps.push(l); } else { this.shards(c, glass, true); this.shards(c, lamps, false); }
+    if (!dropped) return;
+    this.loose.waitFor(f ? c : null);
     // (With ?dmg=0 the car keeps bumpers, doors and bonnet in the picture, and LooseParts does not draw them.)
     if (dropped & 1) this.loose.drop(c.x, c.y, c.z, c.h, true, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
     if (dropped & 2) this.loose.drop(c.x, c.y, c.z, c.h, false, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
@@ -2062,6 +2119,18 @@ export class Vehicles implements VehiclesApi {
     }
   }
 
+  /** Bits of glass from each broken pane, or of lens from each lamp (local points, pairs). */
+  private shards(c: Car, at: number[], pane: boolean): void {
+    const fx = this.game.fx?.emitters;
+    if (!fx) return;
+    const s = Math.sin(c.h), co = Math.cos(c.h);
+    for (let j = 0; j < at.length; j += 2) {
+      const lx = at[j] * c.hw, lz = at[j + 1] * c.hl;
+      fx.debris(c.x + c.offX + lx * co + lz * s, c.y + (pane ? c.spec.height * 0.75 : 0.65), c.z + c.offZ - lx * s + lz * co, c.vx * 0.5, c.vz * 0.5,
+        pane ? 26 : 8, pane ? 0xcfe3ea : 0xf2f0ea, pane ? 3.5 : 2.5);
+    }
+  }
+
   /** Sparks off a car's corner at local (lx, lz): a wheel torn off, or a hub dragging. */
   private sparkAt(c: Car, lx: number, lz: number, n: number): void {
     const fx = this.game.fx?.emitters;
@@ -2072,10 +2141,17 @@ export class Vehicles implements VehiclesApi {
 
   /**
    * What another browser (src/net) or the derby says has newly come off or burst on this car: the parts fall here too, and
-   * a tyre goes with its bang. `burst`: the wheels, in the bits of CarDamage.tyres.
+   * a tyre goes with its bang. `burst`: the wheels, in the bits of CarDamage.tyres. `was`: the four zones before the news,
+   * if brace() was called then: the hardest hit of them folds here as it did there.
    */
-  showDamage(v: Vehicle, dropped: number, burst = 0): void {
-    const c = v as Car;
+  showDamage(v: Vehicle, dropped: number, burst = 0, was?: ArrayLike<number>): void {
+    const c = v as Car, m = this.shapeOf(c);
+    if (was && c.dmg !== null && c.fold !== null && m !== null) {
+      let zone = 0, more = 0;
+      for (let i = 0; i < 4; i++) { const g = c.dmg.z[i] - was[i]; if (g > more) { more = g; zone = i; } }
+      const v = more * 26 + 2.5;
+      if (more > 0.01) c.fold.hit(c.dmg, zone === LEFT ? -1 : zone === RIGHT ? 1 : 0, zone === FRONT ? -1 : zone === REAR ? 1 : 0, v, -2 - zone, m, c.hl, tallOf(c));
+    }
     if (dropped) this.debris(c, [], [], dropped);
     if (burst) {
       const s = Math.sin(c.h), co = Math.cos(c.h), i = Math.log2(burst & -burst);
@@ -2177,7 +2253,7 @@ export class Vehicles implements VehiclesApi {
    * from how the velocity changed, so a slide loads the outside springs too; tall bodies lean more and slower.
    */
   private sway(c: Car, dt: number): void {
-    const sh = Math.sin(c.h), ch = Math.cos(c.h), tall = clamp(c.spec.height / 1.4, 0.85, 1.45);
+    const sh = Math.sin(c.h), ch = Math.cos(c.h), tall = tallOf(c);
     // Toward the car's left (+X on the model); a body leans away from it, which is roll > 0.
     const lat = c.onGround ? clamp(((c.vx - c.pvx) * ch - (c.vz - c.pvz) * sh) / dt, -13, 13) : 0;
     c.pvx = c.vx; c.pvz = c.vz;
@@ -2320,7 +2396,7 @@ export class Vehicles implements VehiclesApi {
     if (-vn > 2) c.loose = Math.max(c.loose, 0.35);
     // Dragged along it: the paint wears through on that flank and the metal sparks.
     if (Math.abs(vt) > 4 && !c.puppet && !c.shared && !c.wreck) this.rub(c, px, pz, Math.abs(vt));
-    if (-vn > HARD_HIT) { this.hitV = j * c.invM / (1 + WALL_REST); this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE, nx, nz); }
+    if (-vn > HARD_HIT) { this.hitV = j * c.invM / (1 + WALL_REST); this.hitStill = true; this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE, nx, nz); this.hitStill = false; }
     this.hitOn = 0;
   }
 
@@ -3079,15 +3155,17 @@ export class Vehicles implements VehiclesApi {
   private pose(c: Car): void {
     const sp = c.spec, ws = c.batch.model.wheels;
     // A wheel torn off: that corner of the body sits down on its brake disc.
-    const wo = c.dmg !== null ? c.dmg.wheelOff : 0;
-    _e.set(-(c.pitch + c.pitchV + (wo ? ((wo & 3) ? -0.05 : 0.05) : 0)), c.h, c.groundRoll + c.rollV + (wo ? ((wo & 5) ? -0.035 : 0.035) : 0));
+    const dmg = c.seen, wo = dmg !== null ? dmg.wheelOff : 0, px = c.x + c.offX, pz = c.z + c.offZ;
+    // (In a crash it dips by no more than its springs have.)
+    const nod = c.tip === 0 ? c.pitchV : clamp(c.pitchV + c.tip, Math.min(c.pitchV, -0.105), Math.max(c.pitchV, 0.09));
+    _e.set(-(c.pitch + nod + (wo ? ((wo & 3) ? -0.05 : 0.05) : 0)), c.h, c.groundRoll + c.rollV + c.lean + (wo ? ((wo & 5) ? -0.035 : 0.035) : 0));
     _q.setFromEuler(_e);
-    _p.set(c.x, c.y + c.lift - c.susp, c.z);
+    _p.set(px, c.y + c.lift - c.susp, pz);
     // The wheels follow the road, not the body, so the gap in the arches opens and closes.
     // (A cycle's wheels lean with it: they are the bottom of the frame.)
     _e.set(-c.pitch, c.h, c.groundRoll + (sp.track === 0 ? c.rollV : 0));
     _qg.setFromEuler(_e);
-    _o.set(c.x, c.y + c.lift, c.z);
+    _o.set(px, c.y + c.lift, pz);
     if (carHooks.pose !== null && c.driver === 'player') carHooks.pose(c, _q, _p, _qg, _o);
     _m.compose(_p, _q, _one);
     _m.toArray(c.mat);
@@ -3096,7 +3174,7 @@ export class Vehicles implements VehiclesApi {
       const w = ws[i], left = w.x > 0, front = i < 2;
       _p.copy(w);
       // Shoved back with its arch by the drawn dents (a picture: the car rolls on where it always did).
-      if (c.dmg !== null && c.dmg.dents.n > 0 && this.dmgOn) { pushAt(c.dmg.dents, w.x, w.z, _bent); _p.x += _bent.x; _p.z += _bent.z; }
+      if (dmg !== null && dmg.dents.n > 0 && this.dmgOn) { pushAt(dmg.dents, w.x, w.z, _bent); _p.x += _bent.x; _p.z += _bent.z; }
       _p.applyQuaternion(_qg);
       _p.add(_o);
       // Right-hand wheels are turned about so the same hub faces outward, which reverses their spin.
@@ -3104,7 +3182,7 @@ export class Vehicles implements VehiclesApi {
       _qs.setFromAxisAngle(X_AXIS, (front ? c.spinF : c.spinR) * (left ? 1 : -1));
       _q.copy(_qg).multiply(_qw).multiply(_qs);
       // A burst tyre sits on its rim: the wheel shrinks and drops toward the road.
-      const flat = c.wreck || c.dmg !== null && (c.dmg.tyres & (1 << ((front ? 0 : 2) + (left ? 0 : 1)))) !== 0;
+      const flat = c.wreck || dmg !== null && (dmg.tyres & (1 << ((front ? 0 : 2) + (left ? 0 : 1)))) !== 0;
       const gone = wo !== 0 && wo === 1 << ((front ? 0 : 2) + (left ? 0 : 1));
       if (flat) { _s.y = _s.z = sp.wheelR * 0.86; _p.y -= sp.wheelR * 0.12; }
       if (gone) _s.set(0.0001, 0.0001, 0.0001);
@@ -3180,16 +3258,17 @@ export class Vehicles implements VehiclesApi {
       // Its dents (carDamage.ts): a row of the table for a car that has any, is burnt out or has lost something. The far model
       // of a wreck is blackened by its finish alone, as on phones: with its glass gone there is no cabin to see.
       let row = 0;
-      if (s.parts.shape !== null && this.dents !== null && (c.dmg !== null || c.wreck)) {
+      const dmg = c.seen;
+      if (s.parts.shape !== null && this.dents !== null && (dmg !== null || c.wreck)) {
         const burnt = c.wreck && c.lod < 2 && !low;
-        if (burnt || c.dmg !== null && !c.dmg.clean()) {
+        if (burnt || dmg !== null && !dmg.clean()) {
           row = this.dents.row(c, stamp, d3);
-          if (row && !this.dents.same(row, c.dmg, s.parts.shape, f === null ? 1 : f.z, burnt)) { rowValues(c.dmg, c.hl, c.hw, s.parts.shape, f === null ? 1 : f.x, f === null ? 1 : f.z, _dmgV, burnt); this.dents.write(row, _dmgV); }
+          if (row && !this.dents.same(row, dmg, s.parts.shape, f === null ? 1 : f.z, burnt)) { rowValues(dmg, c.hl, c.hw, s.parts.shape, f === null ? 1 : f.x, f === null ? 1 : f.z, _dmgV, burnt); this.dents.write(row, _dmgV); }
         }
       }
       // (The paint finish rides on the dust number, two per step, and the row on that, eight per step: the shaders take them apart again.)
       // A battered car is a grubby one too.
-      if (put1(s.dirt, i, (c.wreck ? 0.7 : c.dmg ? Math.min(0.97, c.dirt + 0.6 * c.dmg.wear()) : c.dirt) + 2 * (c.wreck ? 3 : c.finish) + 8 * row)) dirty |= D_DIRT;
+      if (put1(s.dirt, i, (c.wreck ? 0.7 : dmg ? Math.min(0.97, c.dirt + 0.6 * dmg.wear()) : c.dirt) + 2 * (c.wreck ? 3 : c.finish) + 8 * row)) dirty |= D_DIRT;
       // The lenses themselves light up; the glow sprites in lamps() are the halo round them.
       if (s.lamps && s.lamps2) {
         // One lens does both jobs on most cars: the brake section glows dimly with the tail lamps and flares when braking.
@@ -3221,17 +3300,17 @@ export class Vehicles implements VehiclesApi {
       if (d3 < 25600 && !c.sunk && !c.ditch && c.y > c.wl - 0.2) {
         const a = (c.onGround ? 1 : Math.max(0, 1 - c.airTime * 5)) * (1 - clamp01((Math.abs(c.pitch) - 0.06) * 7)) * (1 - smooth((d3 - 14400) / 11200));
         if (a > 0.02) {
-          const s = Math.sin(c.h), co = Math.cos(c.h), len = c.spec.length + 0.7;
-          shadow.add(c.x, c.y + c.lift + 0.03, c.z, s * len, co * len, c.spec.width + 0.6, 0.46 * a);
+          const s = Math.sin(c.h), co = Math.cos(c.h), len = c.spec.length + 0.7, px = c.x + c.offX, pz = c.z + c.offZ;
+          shadow.add(px, c.y + c.lift + 0.03, pz, s * len, co * len, c.spec.width + 0.6, 0.46 * a);
           // Within 40 m, where a car is big enough on screen to be seen sitting on the road: a tighter dark under the
           // body and a small hard patch where each tyre meets the ground (the sun's shadow never darkens that seam,
           // and without it a car reads as hovering a finger's breadth up). Same draw call.
           if (d3 < 1600) {
             const sp = c.spec, y = c.y + c.lift + 0.035, bl = sp.length * 0.84, h2 = sp.wheelbase / 2, t2 = sp.track / 2, pl = sp.wheelR * 1.45;
-            shadow.add(c.x, y, c.z, s * bl, co * bl, sp.width * 0.86, 0.3 * a);
+            shadow.add(px, y, pz, s * bl, co * bl, sp.width * 0.86, 0.3 * a);
             for (let w = 0; w < 4; w++) {
               const fa = w < 2 ? h2 : -h2, sd = w & 1 ? t2 : -t2;
-              shadow.add(c.x + s * fa + co * sd, y + 0.002, c.z + co * fa - s * sd, s * pl, co * pl, sp.wheelW * 1.7, 0.55 * a);
+              shadow.add(px + s * fa + co * sd, y + 0.002, pz + co * fa - s * sd, s * pl, co * pl, sp.wheelW * 1.7, 0.55 * a);
             }
           }
         }
@@ -3336,7 +3415,7 @@ export class Vehicles implements VehiclesApi {
 
   /** Glow sprites at the lamp positions. They only show from the side they shine toward. */
   private lamps(c: Car, dx: number, dz: number, dist: number, night: number): void {
-    const model = c.batch.model, m = c.mat, glow = this.glow;
+    const model = c.batch.model, m = c.mat, glow = this.glow, dmg = c.seen, px = c.x + c.offX, pz = c.z + c.offZ;
     // +1 when the camera is dead ahead of the car, -1 dead astern.
     const facing = dist > 0.01 ? (dx * Math.sin(c.h) + dz * Math.cos(c.h)) / dist : 0;
     const grow = 1 + dist / 110;
@@ -3345,7 +3424,7 @@ export class Vehicles implements VehiclesApi {
     if (c.lights && ahead > 0.01) {
       const s = 1.0 * grow, k = ahead;
       for (const l of model.head) {
-        if (c.dmg && c.dmg.lamps & (l.x > 0 ? HEAD_L : HEAD_R)) continue;
+        if (dmg && dmg.lamps & (l.x > 0 ? HEAD_L : HEAD_R)) continue;
         glow.add(m[0] * l.x + m[4] * l.y + m[8] * l.z + m[12], m[1] * l.x + m[5] * l.y + m[9] * l.z + m[13], m[2] * l.x + m[6] * l.y + m[10] * l.z + m[14], k, k * 0.86, k * 0.58, s);
       }
     }
@@ -3361,7 +3440,7 @@ export class Vehicles implements VehiclesApi {
       if (s > 0) {
         s *= grow; r *= astern; g *= astern; b *= astern;
         for (const l of model.tail) {
-          if (c.dmg && c.dmg.lamps & (l.x > 0 ? TAIL_L : TAIL_R)) continue;
+          if (dmg && dmg.lamps & (l.x > 0 ? TAIL_L : TAIL_R)) continue;
           glow.add(m[0] * l.x + m[4] * l.y + m[8] * l.z + m[12], m[1] * l.x + m[5] * l.y + m[9] * l.z + m[13], m[2] * l.x + m[6] * l.y + m[10] * l.z + m[14], r, g, b, s);
         }
       }
@@ -3378,16 +3457,16 @@ export class Vehicles implements VehiclesApi {
       const own = c.driver === 'player' && this.game.post !== null, reach = own ? 1.6 : 1, from = c.hl - (own ? -0.4 : 0.6);
       // A broken lamp throws no light: one left shines from its own side, and none at all leaves the road dark. Not so on the
       // player's own car, whose beam stays whole: a crash may look worse, but it must not make the drive home harder.
-      const out = c.dmg && c.driver !== 'player' ? c.dmg.lamps : 0, hl = out & HEAD_L ? 1 : 0, hr = out & HEAD_R ? 1 : 0;
+      const out = dmg && c.driver !== 'player' ? dmg.lamps : 0, hl = out & HEAD_L ? 1 : 0, hr = out & HEAD_R ? 1 : 0;
       const lit = 1 - 0.45 * (hl + hr) - 0.1 * hl * hr, off = (hr - hl) * 0.35 * c.hw;
-      if (c.lights && lit > 0) this.pool.add(c.x + s * from + co * off, c.y + 0.2, c.z + co * from - s * off, s * reach, co * reach, (own ? 0.44 : 0.7) * dark * dark * far * lit, 0);
-      if (c.braking && night > 0.4) this.pool.add(c.x - s * (c.hl - 0.5), c.y + 0.2, c.z - co * (c.hl - 0.5), -s, -co, 0.24 * night * night * far, 1);
+      if (c.lights && lit > 0) this.pool.add(px + s * from + co * off, c.y + 0.2, pz + co * from - s * off, s * reach, co * reach, (own ? 0.44 : 0.7) * dark * dark * far * lit, 0);
+      if (c.braking && night > 0.4) this.pool.add(px - s * (c.hl - 0.5), c.y + 0.2, pz - co * (c.hl - 0.5), -s, -co, 0.24 * night * night * far, 1);
       // A wet road carries the lamps toward whoever is looking at them: the same beam shapes, laid from the car to the eye.
       const wet = this.wetReach && this.game.post ? this.wet * dark * far : 0;
       if (wet > 0.03 && dist > 5) {
         const ux = dx / dist, uz = dz / dist;
-        if (c.lights && ahead > 0.05 && hl + hr < 2) this.pool.add(c.x + s * c.hl + co * off, c.y + 0.2, c.z + co * c.hl - s * off, ux, uz, 0.55 * wet * ahead * (1 - 0.45 * (hl + hr)), 0);
-        if ((c.lights || c.braking) && astern > 0.05) this.pool.add(c.x - s * c.hl, c.y + 0.2, c.z - co * c.hl, ux, uz, (c.braking ? 0.34 : 0.16) * wet * astern, 1);
+        if (c.lights && ahead > 0.05 && hl + hr < 2) this.pool.add(px + s * c.hl + co * off, c.y + 0.2, pz + co * c.hl - s * off, ux, uz, 0.55 * wet * ahead * (1 - 0.45 * (hl + hr)), 0);
+        if ((c.lights || c.braking) && astern > 0.05) this.pool.add(px - s * c.hl, c.y + 0.2, pz - co * c.hl, ux, uz, (c.braking ? 0.34 : 0.16) * wet * astern, 1);
       }
     }
   }

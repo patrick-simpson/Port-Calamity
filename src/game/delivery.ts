@@ -23,6 +23,7 @@
 import * as THREE from 'three';
 import type { Game } from '../core/game';
 import type { Person, Vehicle } from '../core/api';
+import { pinTo } from '../ent/occupants';
 import { isPickupKind, type VehicleKind } from '../ent/vehicleSpecs';
 import type { Blip } from '../ui/hud';
 import type { RoadEdge } from '../world/plan';
@@ -131,7 +132,6 @@ export class Delivery {
   private mats: Record<string, THREE.Material> | null = null;
   private geos: Record<string, THREE.BufferGeometry> | null = null;
   private card: HTMLDivElement | null = null; private cardT = 0;
-  private readonly e = new THREE.Euler(0, 0, 0, 'YXZ');
 
   constructor(
     private readonly game: Game,
@@ -651,9 +651,7 @@ export class Delivery {
     // The items still showing are the first `aboard` of the list in load order (the top ones go first).
     const its = this.loadItems, nShow = aboard;
     for (let i = 0; i < its.length; i++) its[i].visible = i >= its.length - nShow;
-    this.e.set(-v.pitch, v.h, v.roll);
-    grp.quaternion.setFromEuler(this.e);
-    grp.position.set(v.x, v.y, v.z);
+    pinTo(grp, v);
   }
 
   private looseMesh(x: number, z: number): THREE.Object3D {

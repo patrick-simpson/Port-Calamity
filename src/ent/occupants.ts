@@ -42,10 +42,16 @@ function place(v: Vehicle, across: number, along: number, up: number, out: { x: 
   // Turned with the body as vehicle.ts draws it (pitched up a ramp, rolled on a camber, up and down on its springs),
   // so a seat on a slope is still inside the cabin. Local x is the car's left (right of a car facing (s, c) is (-c, s)).
   const k = v as { lift?: number; susp?: number };
-  seatV.set(-across, cushion(v.spec.kind) + up, a).applyEuler(seatE.set(-v.pitch, v.h, v.roll, 'YXZ'));
-  out.x = v.x + seatV.x;
-  out.z = v.z + seatV.z;
+  seatV.set(-across, cushion(v.spec.kind) + up, a).applyEuler(seatE.set(-(v.pitch + (v.tip ?? 0)), v.h, v.roll + (v.lean ?? 0), 'YXZ'));
+  out.x = v.x + (v.offX ?? 0) + seatV.x;
+  out.z = v.z + (v.offZ ?? 0) + seatV.z;
   out.y = v.y + (k.lift ?? 0) - (k.susp ?? 0) + seatV.y;
+}
+
+/** Put something fixed to a car (a load, a number, a plow) where the car is drawn. */
+export function pinTo(o: THREE.Object3D, v: Vehicle): void {
+  o.position.set(v.x + (v.offX ?? 0), v.y, v.z + (v.offZ ?? 0));
+  o.quaternion.setFromEuler(seatE.set(-(v.pitch + (v.tip ?? 0)), v.h, v.roll + (v.lean ?? 0), 'YXZ'));
 }
 
 /** Where passenger seat i of car v is now: the point on the cushion under the sitter's hips. False if there is no such seat. */

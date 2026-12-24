@@ -27,6 +27,7 @@ import { BUILDING_SITES } from '../world/buildings';
 import { groundAt, WATER_Y } from '../world/plan';
 import { progress } from '../world/progress';
 import { roads } from '../world/roadCond';
+import { pinTo } from '../ent/occupants';
 import { money } from '../core/util';
 import { save } from './save';
 import { taper } from './activities';
@@ -87,7 +88,6 @@ export class Plow {
   private scanT = 0;
   private lines = 0;
   private rig: THREE.Group | null = null; private rigFor: Vehicle | null = null; private rigKind: Kind | null = null;
-  private readonly eul = new THREE.Euler(0, 0, 0, 'YXZ');
   private strips: Cleared | null = null;
 
   constructor(private readonly game: Game, private readonly markers: Markers, private readonly isFree: () => boolean, private readonly setBusy: (id: string | null) => void) {
@@ -366,9 +366,7 @@ export class Plow {
   private syncRig(v: Vehicle, kind: Kind): void {
     if (this.rigFor !== v || !this.rig || this.rigKind !== kind) this.buildRig(v, kind);
     const grp = this.rig as THREE.Group;
-    this.eul.set(-v.pitch, v.h, v.roll, 'YXZ');
-    grp.quaternion.setFromEuler(this.eul);
-    grp.position.set(v.x, v.y, v.z);
+    pinTo(grp, v);
   }
 
   private rigOff(): void { if (this.rig) { this.rig.removeFromParent(); this.rig = null; this.rigFor = null; this.rigKind = null; } }

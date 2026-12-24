@@ -25,6 +25,7 @@ import type { Vehicle } from '../core/api';
 import type { Blip } from '../ui/hud';
 import type { VehicleKind } from '../ent/vehicleSpecs';
 import { foldAt } from '../ent/dents';
+import { pinTo } from '../ent/occupants';
 import { CarDamage, damageOf, dent, partCaps, pack, unpack, DAMAGE_BYTES } from '../ent/carDamage';
 import { DERBY } from '../world/places';
 import { groundAt } from '../world/plan';
@@ -32,6 +33,9 @@ import { RNG, TAU } from '../core/util';
 import { save } from './save';
 import { taper } from './activities';
 import type { Markers, Pt } from './script';
+
+/** A car's zones as they were before the latest news of them. */
+const ZONES = new Float32Array(4);
 
 export const JOIN_S = 30;
 export const ROUND_S = 240;
@@ -116,7 +120,8 @@ interface VehiclesX {
   ghost(kind: VehicleKind, color: number): Vehicle;
   unghost(v: Vehicle): void;
   ghostPose(v: Vehicle, x: number, y: number, z: number, h: number, pitch: number, roll: number, steer: number, speed: number, braking: boolean, reversing: boolean, dt: number): void;
-  showDamage(v: Vehicle, dropped: number, burst?: number): void;
+  showDamage(v: Vehicle, dropped: number, burst?: number, was?: ArrayLike<number>): void;
+  brace(v: Vehicle): void;
   wake(v: Vehicle): void;
 }
 
@@ -377,9 +382,11 @@ export class Derby {
         const e = this.ents.get(AI_BASE + m.bytes[o]);
         const host = e?.car as unknown as { dmg: CarDamage | null } | undefined;
         if (!e || !host || !('dmg' in host)) continue;
-        const first = !host.dmg, d = host.dmg ?? (host.dmg = new CarDamage()), flat = d.tyres;
+        const first = !host.dmg;
+        if (!first) { this.vx.brace(e.car!); ZONES.set(host.dmg!.z); }
+        const d = host.dmg ?? (host.dmg = new CarDamage()), flat = d.tyres;
         const dropped = unpack(d, dv, o + 1), burst = first ? 0 : d.tyres & ~flat & ~d.wheelOff;
-        if (dropped || burst) this.vx.showDamage(e.car!, dropped, burst);
+        if (!first) this.vx.showDamage(e.car!, dropped, burst, ZONES); else if (dropped) this.vx.showDamage(e.car!, dropped, burst);
         if (dropped) this.stats.bumpers++;
       }
     } else if (m.kind === DK.Stat) {
@@ -857,8 +864,7 @@ export class Derby {
         e.plates = grp;
       }
       e.plates.visible = true;
-      e.plates.position.set(v.x, v.y, v.z);
-      e.plates.rotation.set(-v.pitch, v.h, v.roll);
+      pinTo(e.plates, v);
     }
   }
 

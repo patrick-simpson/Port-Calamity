@@ -580,10 +580,10 @@ export function damageShader(mat: THREE.Material, part: 'paint' | 'detail' | 'gl
 // ── Parts in the road ────────────────────────────────────────────────────────
 
 /** What a part hangs on while it still hangs, and gets its first push from: a car's pose and speed. */
-export interface Anchor { x: number; y: number; z: number; h: number; vx: number; vz: number }
+export interface Anchor { x: number; y: number; z: number; h: number; vx: number; vz: number; /** Where its body is drawn, from there (crumple.ts). */ offX?: number; offZ?: number }
 
 const BUMPER = 0, DOOR = 1, HOOD = 2, WHEEL = 3;
-interface Piece {
+export interface Piece {
   i: number; live: boolean; rest: boolean; kind: number;
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
   h: number; spin: number; tilt: number; roll: number; tiltT: number; rollT: number; spinA: number;
@@ -592,9 +592,11 @@ interface Piece {
   /** Seconds lived; seconds it is still held on its hinge, and how long it has been; and the hinge in the car's frame (+x left, +z forward). */
   t: number; hang: number; hangT: number; side: number; ax: number; ay: number; az: number; len: number;
   car: Anchor | null; kick: number;
+  /** Not drawn yet: the car it is still seen on (crumple.ts), and how long that has been. It lives and falls all the same, so a crash comes out as it always did. */
+  wait: Anchor | null; late: number; color: number;
 }
 /** Seconds a part lies in the road before it shrinks away, and how long the shrinking takes. */
-const LIFE = 30, FADE = 2.5;
+export const LIFE = 30, FADE = 2.5;
 export const MAX_PARTS = 24;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _ew = new THREE.Euler(0, 0, 0, 'YZX');
 const _v = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -609,6 +611,8 @@ class Pool {
   alive = 0;
   /** False: the pieces of this pool are worked out as ever but nothing of them is drawn or sent to the video card (LooseParts). */
   private shown = true;
+  /** The car the next piece is still seen on, or null: drawn at once. */
+  wait: Anchor | null = null;
   show(on: boolean): void { this.shown = on; this.mesh.visible = on; }
   /** (gx, gy, gz): the dimensions of the unit geometry, which the instance scale is taken from. */
   constructor(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Material, readonly cap: number, readonly gx: number, readonly gy: number, readonly gz: number, colored: boolean, shadows: boolean) {
@@ -626,7 +630,7 @@ class Pool {
     for (let i = 0; i < cap; i++) {
       this.pieces.push({
         i, live: false, rest: true, kind: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, h: 0, spin: 0, tilt: 0, roll: 0, tiltT: 0, rollT: 0, spinA: 0,
-        sx: 1, sy: 1, sz: 1, t: 0, hang: 0, hangT: 0, side: 1, ax: 0, ay: 0, az: 0, len: 1, car: null, kick: 0,
+        sx: 1, sy: 1, sz: 1, t: 0, hang: 0, hangT: 0, side: 1, ax: 0, ay: 0, az: 0, len: 1, car: null, kick: 0, wait: null, late: 0, color: 0xffffff,
       });
     }
     scene.add(mesh);
@@ -637,18 +641,24 @@ class Pool {
     for (let i = 0; i < this.cap; i++) if (!this.pieces[i].live) { p = this.pieces[i]; break; }
     if (!p) { p = this.pieces[this.next++ % this.cap]; this.alive--; }
     this.alive++;
-    p.live = true; p.rest = false; p.kind = kind; p.t = 0; p.hang = 0; p.hangT = 0; p.car = null; p.kick = 0;
+    p.live = true; p.rest = false; p.kind = kind; p.t = 0; p.hang = 0; p.hangT = 0; p.car = null; p.kick = 0; p.wait = this.wait; p.late = 0;
     p.vx = p.vy = p.vz = 0; p.spin = 0; p.tilt = p.roll = p.tiltT = p.rollT = p.spinA = 0; p.side = 1;
     if (p.i >= this.mesh.count) this.mesh.count = p.i + 1;
     return p;
   }
   paint(p: Piece, color: number): void {
+    p.color = color;
+    this.tint(p.i, color);
+  }
+  tint(i: number, color: number): void {
     if (!this.shown) return;
-    this.mesh.setColorAt(p.i, _c.setHex(color));
+    if (!this.mesh.instanceColor) return;
+    this.mesh.setColorAt(i, _c.setHex(color));
     this.mesh.instanceColor!.needsUpdate = true;
   }
   write(p: Piece, f: number): void {
     if (!this.shown) return;
+    if (p.wait !== null) f = 0.0001;
     if (p.kind === WHEEL) _q.setFromEuler(_ew.set(p.spinA, p.h, p.roll)); else _q.setFromEuler(_e.set(-p.tilt, p.h, p.roll));
     _m.compose(_v.set(p.x, p.y, p.z), _q, _s.set(p.sx / this.gx * f, p.sy / this.gy * f, p.sz / this.gz * f));
     this.mesh.setMatrixAt(p.i, _m);
@@ -671,8 +681,9 @@ class Pool {
 export class LooseParts {
   private readonly bumpers: Pool;
   private readonly panels: Pool;
-  private readonly wheels: Pool;
-  private readonly pools: Pool[];
+  readonly wheels: Pool;
+  /** (fx/replay.ts reads and draws them.) */
+  readonly pools: Pool[];
 
   /**
    * `worn`: whether a car is drawn without the bumper, door or bonnet it has lost. Where it is not (`?dmg=0`), a
@@ -715,6 +726,18 @@ export class LooseParts {
     const out: { kind: number; x: number; y: number; z: number; hang: boolean; rest: boolean; t: number; shown: boolean }[] = [];
     for (const pl of this.pools) for (const p of pl.pieces) if (p.live) out.push({ kind: p.kind, x: p.x, y: p.y, z: p.z, hang: p.hang > 0, rest: p.rest, t: p.t, shown: this.worn || p.kind === WHEEL });
     return out;
+  }
+
+  /** The parts made next stay unseen until free() lets them go: their car is still drawn with them on. */
+  waitFor(car: Anchor | null): void { for (const pl of this.pools) pl.wait = car; }
+  /** What `car` has shed is off it in the picture too: `what` as DentResult.dropped. */
+  free(car: Anchor, what: number): void {
+    for (const pl of this.pools) for (const p of pl.pieces) {
+      if (!p.live || p.wait !== car) continue;
+      if (!(what & (p.kind === BUMPER ? 3 : p.kind === DOOR ? p.side > 0 ? DROP_DOOR_L : DROP_DOOR_R : p.kind === HOOD ? DROP_HOOD : -DROP_WHEEL))) continue;
+      p.wait = null; p.late = p.t;
+      if (p.hang > 0) this.pose(p); else pl.write(p, 1);
+    }
   }
 
   /** A bumper off a car at (x, y, z) heading h: `front` says which end, w the car's width. */
@@ -764,9 +787,20 @@ export class LooseParts {
     this.wheels.write(p, 1);
   }
 
-  /** A part still on its hinge: where its car puts it now. */
-  private pose(p: Piece): void {
-    const car = p.car!, s = Math.sin(car.h), c = Math.cos(car.h), t = p.hangT;
+  /** A part still on its hinge: drawn where its car's body is drawn, and swinging only since it was seen to come loose. */
+  pose(p: Piece): void {
+    const car = p.car!, x = car.offX ?? 0, z = car.offZ ?? 0;
+    if (p.late > 0 || x !== 0 || z !== 0) {
+      this.seat(p, p.hangT - p.late);
+      p.x += x; p.z += z;
+      this.panels.write(p, 1);
+      this.seat(p, p.hangT);
+    } else { this.seat(p, p.hangT); this.panels.write(p, 1); }
+  }
+
+  /** Where its car puts it `t` seconds after it came loose. */
+  seat(p: Piece, t: number): void {
+    const car = p.car!, s = Math.sin(car.h), c = Math.cos(car.h);
     const hx = car.x + p.ax * c + p.az * s, hy = car.y + p.ay, hz = car.z - p.ax * s + p.az * c;
     if (p.kind === DOOR) {
       // Swings outward about the hinge at its front edge, overshoots and rattles.
@@ -781,7 +815,6 @@ export class LooseParts {
       p.x = hx + s * Math.cos(th) * p.len / 2; p.y = hy + Math.sin(th) * p.len / 2; p.z = hz + c * Math.cos(th) * p.len / 2;
       p.h = car.h; p.tilt = th; p.roll = 0;
     }
-    this.panels.write(p, 1);
   }
 
   /** The hinge lets go. */
@@ -823,6 +856,8 @@ export class LooseParts {
       for (const p of pl.pieces) {
         if (!p.live) continue;
         p.t += dt;
+        // (Its car's fold is over long before this, unless the car has gone.)
+        if (p.wait !== null && p.t > 0.8) { p.wait = null; p.late = p.t; }
         if (p.kick > 0) p.kick -= dt;
         if (p.hang > 0) {
           p.hangT += dt; p.hang -= dt;

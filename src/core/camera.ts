@@ -420,9 +420,10 @@ export class CameraRig implements CameraApi {
     this.pitch = clamp(DRIVE_PITCH + this.slope + this.freePitch - under, -0.35, PITCH_MAX);
 
     const lead = 1 / CHASE_RATE - CHASE_LAG, top = v.y + v.spec.height * 0.55 + 0.3;
-    const tx = v.x + v.vx * lead, tz = v.z + v.vz * lead;
+    // (Where it is drawn: a crash slides the body on a little while its nose folds.)
+    const ox = v.offX ?? 0, oz = v.offZ ?? 0, tx = v.x + ox + v.vx * lead, tz = v.z + oz + v.vz * lead;
     if (this.snapping) {
-      L.px = v.x - v.vx * CHASE_LAG; L.pz = v.z - v.vz * CHASE_LAG; L.py = top;
+      L.px = v.x + ox - v.vx * CHASE_LAG; L.pz = v.z + oz - v.vz * CHASE_LAG; L.py = top;
     } else {
       // Damped, not rigid: a knock or a kerb moves the car and not the whole city.
       // (A car put somewhere else has not driven there: start again from where it is.)
