@@ -13,7 +13,7 @@
 | `flora_atlas` + `flora_mask`, `flora_far` + `flora_far_mask` | `flora_atlas.ktx2`, `flora_far.ktx2` | the mask's red channel joined in as alpha offline (`alpha` in config.json, what floraAssets.ts did in JS); `flora_mask` itself gets none. |
 | (generated) | `ktx.json` | picture name -> `.ktx2` name. The build also bakes it into the code as `__KTX__`. |
 
-The scripts get one small step as well: `shadernotes.mjs` takes the notes (whole lines that start with `//`) out of the shaders, which the
+The scripts get one small step as well: `shadernotes.mjs` takes the notes (`//`), empty lines and the space that sets lines in out of the shaders, which the
 minifier cannot do, because a shader is a piece of text to it. 15 kB less, gzipped, before the title card lets anyone start. The source keeps
 its notes, and the dev server serves them.
 

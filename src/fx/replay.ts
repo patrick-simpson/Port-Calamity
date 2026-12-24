@@ -18,6 +18,8 @@
 // pedestrian sent flying at speed, unless the setting is off, a mission or job holds the floor (todo.busy), the
 // police want her, or one played in the last 25 s. J (and the REPLAY key on touch) rewatches the last ten
 // seconds at any time.
+//
+// This file is not part of the opening download: fx/replayDeck.ts stands in for it and fetches it once she is playing.
 
 import * as THREE from 'three';
 import type { Game } from '../core/game';
@@ -25,6 +27,7 @@ import type { Person, Vehicle } from '../core/api';
 import { groundAt } from '../world/plan';
 import { waterLevelAt } from '../world/mainland';
 import { save } from '../game/save';
+import type { ReplayDeck } from './replayDeck';
 
 const FR = 680;            // frames kept (11.3 s at 60 a second)
 const STEP = 1 / 61;       // the least time between two samples
@@ -36,7 +39,6 @@ const KEEP = 10;           // seconds the rewatch key plays
 const COOL = 25;           // seconds between automatic replays
 const SHOT = 2.7;          // seconds on screen per camera shot
 const CAR_R2 = 75 * 75, PED_R2 = 32 * 32, RAG_R2 = 70 * 70;
-const STORE = 'pc-replay';
 const FEET = 3.28084, MPH = 2.23694;
 
 // Channel numbers and the pelvis height, as in ent/character.ts.
@@ -120,19 +122,9 @@ const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 const _v = new THREE.Vector3(), _look = new THREE.Vector3();
 
 export class Replay {
-  /** Automatic replays (the menu's setting; kept in this browser). */
-  auto = true;
   playing = false;
-  /** Recording at all (off only with ?replay=off). */
-  rec = true;
   /** For the tests and the lead's measurements: samples taken, replays played. */
   readonly stats = { frames: 0, played: 0, skipped: 0 };
-  /**
-   * Where the game's own lens is (the camera rig's placing this frame), also while a replay has the camera somewhere
-   * else: the simulation keeps running under a replay, and what it asks of "the camera" (is this person near enough
-   * to fly as a ragdoll?) is about the live game, not the replay's cinematic shot of a spot 50 m back down the road.
-   */
-  readonly lens = new THREE.Vector3();
 
   // ── The buffer ──
   private readonly times = new Float64Array(FR);
@@ -193,13 +185,8 @@ export class Replay {
   private rateEl: HTMLElement | null = null;
   private skipEl: HTMLElement | null = null;
 
-  constructor(private readonly game: Game) {
+  constructor(private readonly game: Game, private readonly deck: ReplayDeck) {
     for (let i = 0; i < NP; i++) { this.pupM.push(new Float64Array(16)); this.pupC.push(new Float32Array(NCH)); }
-    try { this.auto = localStorage.getItem(STORE) !== '0'; } catch { /* default on */ }
-    // ?replay=0: no automatic replays; ?replay=off: nothing recorded at all (for measuring what recording costs).
-    const q = new URLSearchParams(location.search).get('replay');
-    if (q === '0' || q === 'off') this.auto = false;
-    if (q === 'off') this.rec = false;
     this.install();
     game.on('impact', (e) => {
       const v = game.player.seated;
@@ -220,23 +207,18 @@ export class Replay {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       if (game.cheats.claims(e)) return;
-      this.rewatch();
+      deck.rewatch();
     });
     addEventListener('mousedown', () => { if (this.playing && performance.now() - this.startedAt > 250) { this.stats.skipped++; this.stop(); } }, true);
   }
 
-  setAuto(on: boolean): void {
-    this.auto = on;
-    try { localStorage.setItem(STORE, on ? '1' : '0'); } catch { /* fine */ }
-  }
-
-  /** The rewatch key: the last ten seconds, now. A second press stops it. */
-  rewatch(): void {
-    if (this.playing) { this.stop(); return; }
-    if (this.game.state !== 'play') return;
-    if (this.count < 40) { this.game.hud.toast('Nothing worth replaying yet. Give it a moment.', 2.5); return; }
+  /** The last ten seconds, now; a second press stops it. False when there is not enough of a recording yet. */
+  rewatch(): boolean {
+    if (this.playing) { this.stop(); return true; }
+    if (this.count < 40) return false;
     this.pending = null;
     this.start(this.clock - KEEP, this.clock, 'manual', 0, 0, 0);
+    return true;
   }
 
   /** Seconds of recording held, for the tests. */
@@ -245,10 +227,9 @@ export class Replay {
   // ── Every frame (from CameraRig.update, after the camera has moved) ─────────
 
   update(dt: number): void {
-    this.lens.copy(this.game.camera.position);
     if (this.playing) { this.play(dt); return; }
     const g = this.game;
-    if (dt <= 0 || g.state !== 'play' || !this.rec) return;
+    if (dt <= 0 || g.state !== 'play') return;
     this.acc += dt;
     if (this.acc < STEP) return;
     this.clock += this.acc;
@@ -264,7 +245,7 @@ export class Replay {
 
   private allowed(): boolean {
     const g = this.game;
-    return this.auto && g.state === 'play' && !g.todo?.busy && g.player.heat <= 0 && this.clock - this.lastAuto > COOL && !g.view;
+    return this.deck.auto && g.state === 'play' && !g.todo?.busy && g.player.heat <= 0 && this.clock - this.lastAuto > COOL && !g.view;
   }
 
   /** Something spectacular has happened: play it once it has finished happening (merged with one already waiting). */

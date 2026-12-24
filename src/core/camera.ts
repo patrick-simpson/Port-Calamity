@@ -17,7 +17,7 @@ import type { Prop } from '../world/collide';
 import { angleDiff, clamp, clamp01, damp, headingOf, lerp, smooth, wrapAngle } from './util';
 import { WATER_Y, groundAt } from '../world/plan';
 import { waterLevelAt } from '../world/mainland';
-import { Replay } from '../fx/replay';
+import { ReplayDeck } from '../fx/replayDeck';
 import { CabView } from '../fx/cabView';
 
 const PITCH_MIN = -0.5, PITCH_MAX = 1.2;
@@ -161,11 +161,11 @@ export class CameraRig implements CameraApi {
   private rumble = 0;
   private clock = 0;
   private titleT = 0;
-  /** Stunt replay and slow motion (fx/replay.ts): records after the camera moves, and takes the lens while it plays. */
-  readonly replay: Replay;
+  /** Stunt replay and slow motion (fx/replayDeck.ts): records after the camera moves, and takes the lens while it plays. */
+  readonly replay: ReplayDeck;
 
   constructor(private game: Game) {
-    this.replay = new Replay(game);
+    this.replay = new ReplayDeck(game);
     this.cab = new CabView(game);
     game.on('impact', (e) => {
       const v = game.player.seated;
