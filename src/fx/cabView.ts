@@ -13,7 +13,7 @@ import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import { ACC } from '../core/access';
 import { MPH, clamp, clamp01, damp } from '../core/util';
-import { CUSHION, SEAT_BACK, isBoatKind, type VehicleKind } from '../ent/vehicleSpecs';
+import { CUSHION, FLOOR, NO_FLOOR, SEAT_BACK, isBoatKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { trains } from '../world/train';
 import { COACH_CUSHION, COACH_SEATS } from '../world/coach';
 import { DECK } from '../world/ferryBoat';
@@ -125,6 +125,8 @@ const MAT = {
   glove: dark(0x1d2a3a, 0x080b0f),
   skin: dark(0xc99b79, 0x2a1f18),
   steel: dark(0x8b9094, 0x22282b),
+  carpet: dark(0x2d2e31, 0x0e0e10),
+  rubber: dark(0x1b1b1d, 0x050505),
 };
 
 /** A box with its middle at (x, y, z). */
@@ -542,10 +544,13 @@ export class CabView {
     // The headliner: a flat panel over the front seats and a sun visor on the driver's side.
     const lining = box(r, MAT.lining, mid, topY + 0.01, zh / 2 - 0.15, wide - 0.1, 0.02, zh + 0.5);
     lining.position.y = topY + 0.01;
-    // Door tops either side, at the sill: the line the side window sits on.
+    // Door tops either side, at the sill: the line the side window sits on. Down to the floor when the car has one (below).
     const sill = P.dy + 0.0;
-    box(r, MAT.trim, mid + half, sill - 0.2, 0.0, 0.1, 0.42, 1.6);
-    box(r, MAT.trim, mid - half, sill - 0.2, 0.0, 0.1, 0.42, 1.6);
+    const fy = NO_FLOOR || FLOOR[v.spec.kind] === undefined ? NaN : FLOOR[v.spec.kind]! - EYE[1];
+    if (Number.isNaN(fy)) {
+      box(r, MAT.trim, mid + half, sill - 0.2, 0.0, 0.1, 0.42, 1.6);
+      box(r, MAT.trim, mid - half, sill - 0.2, 0.0, 0.1, 0.42, 1.6);
+    } else this.buildFloor(r, v, { fy, sill, dz, dy: P.dy, mid, half, wide });
     // The rear-view mirror: a dark case with a pale glass on a short stem from the header.
     const mir = box(r, MAT.trim, mid + 0.04, topY - 0.15, zh - 0.1, 0.19, 0.055, 0.025);
     mir.rotation.y = 0.12;
@@ -554,6 +559,32 @@ export class CabView {
     glass.rotation.y = Math.PI + 0.12; glass.frustumCulled = false;
     r.add(glass);
     bar(r, MAT.trim, mid + 0.02, topY - 0.01, zh - 0.02, mid + 0.04, topY - 0.13, zh - 0.1, 0.01);
+  }
+
+  /**
+   * What looking down shows: a floor and footwell, from the car's own floor height (ent/vehicleSpecs.ts FLOOR, where the
+   * driver's soles rest too). Doors down to the floor, the toe board under the dash, a hump down the middle, the seat's
+   * cushion under the eye and the pedals. Nine boxes; nothing here moves.
+   */
+  private buildFloor(r: THREE.Group, v: Vehicle, o: { fy: number; sill: number; dz: number; dy: number; mid: number; half: number; wide: number }): void {
+    const { fy, sill, dz, mid, half, wide } = o;
+    // The cushion is under and a little behind the eye, whatever the kind: the head leans back from the hips.
+    const sz = -0.12;
+    const zt = dz - 0.06, z1 = -1.3;
+    // Doors: from the floor to the sill line, back past the seat and forward to the toe board.
+    for (const sd of [-1, 1]) box(r, MAT.trim, mid + sd * half, (fy + sill + 0.01) / 2 - 0.01, (zt + z1) / 2, 0.1, sill + 0.01 - fy + 0.02, zt - z1);
+    // Floor carpet, the toe board and the hump along the middle.
+    box(r, MAT.carpet, mid, fy - 0.015, (zt + z1) / 2, wide - 0.14, 0.03, zt - z1);
+    box(r, MAT.carpet, mid, (fy + o.dy - 0.38) / 2, zt, wide - 0.14, o.dy - 0.38 - fy, 0.05);
+    box(r, MAT.carpet, mid, fy + 0.045, (zt - 0.1 - 0.3) / 2, 0.24, 0.09, zt - 0.1 + 0.3);
+    // The driver's cushion under the eye: a bolster at its front edge.
+    const cy = CUSHION[v.spec.kind] - EYE[1];
+    box(r, MAT.trim, 0, cy - 0.08, sz - 0.02, 0.5, 0.16, 0.5);
+    box(r, MAT.rubber, 0, cy - 0.01, sz + 0.22, 0.5, 0.03, 0.06);
+    // Pedals: brake and accelerator, up on the toe board (to the right of the column: -x is the driver's right).
+    const py = fy + 0.17, pz = zt - 0.06;
+    box(r, MAT.rubber, -0.06, py, pz, 0.11, 0.05, 0.016).rotation.x = -0.55;
+    box(r, MAT.rubber, -0.2, py - 0.02, pz, 0.065, 0.2, 0.016).rotation.x = -0.55;
   }
 
   private buildBars(parts: Parts, rig: 'bike' | 'scooter'): void {
