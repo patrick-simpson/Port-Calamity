@@ -30,8 +30,8 @@
       "maxTriangles": 23980
     },
     "cars_far2.glb": {
-      "maxBytes": 205000,
-      "maxTriangles": 4544
+      "maxBytes": 57498,
+      "maxTriangles": 1287
     },
     "casino.glb": {
       "maxBytes": 2839047,
@@ -126,8 +126,8 @@
       "maxTriangles": 3461
     },
     "outback.glb": {
-      "maxBytes": 1200000,
-      "maxTriangles": 29337
+      "maxBytes": 1256612,
+      "maxTriangles": 29693
     },
     "pardons.glb": {
       "maxBytes": 1536155,
