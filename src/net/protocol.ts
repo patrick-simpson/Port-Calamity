@@ -736,6 +736,18 @@ export const TRAFFIC_MAX_CARS = 96;
 export const TRAFFIC_X0 = -1640;
 export const TRAFFIC_Z0 = -2400;
 export const TRAFFIC_STEP = 0.05;
+// (Dec 24) The streets rebuilt on Nov 24 run on to z -2915, and sixteen bits from TRAFFIC_Z0 end at -2400: every car, bicycle and
+// walker north of that line was put ON it on the other screens. The origin cannot move (older pages share it), so north of the
+// line z goes round the sixteen bits, and a car's height says that it did: 200 m up, where no car ever is. An older page has
+// those cars high over the sea instead of in a heap on the line. People have no height: a bit for each, behind the frame.
+const NORTH_SPAN = 65536 * TRAFFIC_STEP, NORTH_LIFT = 200, NORTH_ABOVE = 110;
+const wireZ = (z: number): number => clampU16(((z < TRAFFIC_Z0 ? z + NORTH_SPAN : z) - TRAFFIC_Z0) / TRAFFIC_STEP);
+/** Reads the z at `o` and the height at `oy` of a car into `c`. */
+function getZY(d: DataView, o: number, oy: number, c: { y: number; z: number }): void {
+  c.z = d.getUint16(o, true) * TRAFFIC_STEP + TRAFFIC_Z0;
+  c.y = d.getInt16(oy, true) / 100;
+  if (c.y > NORTH_ABOVE) { c.y -= NORTH_LIFT; c.z -= NORTH_SPAN; }
+}
 /** Bits of TrafficCar.flags. Driverless: left standing by a driver who got out. The high 4 bits are the damage. */
 export const TrafficFlag = { Braking: 1, Reversing: 2, Horn: 4, Driverless: 8 } as const;
 export const TRAFFIC_DAMAGE_SHIFT = 4;
@@ -806,8 +818,8 @@ function putCar(d: DataView, o: number, c: TrafficCar): void {
   d.setUint8(o, c.id & 0xff);
   d.setUint8(o + 1, (c.kind & 15) | ((c.paint & 15) << 4));
   d.setUint16(o + 2, clampU16((c.x - TRAFFIC_X0) / TRAFFIC_STEP), true);
-  d.setUint16(o + 4, clampU16((c.z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
-  d.setInt16(o + 6, clampI16(c.y * 100), true);
+  d.setUint16(o + 4, wireZ(c.z), true);
+  d.setInt16(o + 6, clampI16((c.z < TRAFFIC_Z0 ? c.y + NORTH_LIFT : c.y) * 100), true);
   const turn = (((c.yaw % TAU) + TAU) % TAU) / TAU;
   d.setUint16(o + 8, Math.round(turn * 65535) & 0xffff, true);
   d.setInt8(o + 10, clampI8(c.speed * 4));
@@ -821,8 +833,7 @@ function getCar(d: DataView, o: number, c: TrafficCar): void {
   const kp = d.getUint8(o + 1);
   c.kind = kp & 15; c.paint = kp >> 4;
   c.x = d.getUint16(o + 2, true) * TRAFFIC_STEP + TRAFFIC_X0;
-  c.z = d.getUint16(o + 4, true) * TRAFFIC_STEP + TRAFFIC_Z0;
-  c.y = d.getInt16(o + 6, true) / 100;
+  getZY(d, o + 4, o + 6, c);
   c.yaw = (d.getUint16(o + 8, true) / 65535) * TAU;
   c.speed = d.getInt8(o + 10) / 4;
   c.steer = d.getInt8(o + 11) / 127;
@@ -924,7 +935,7 @@ export function decodeTraffic(buf: ArrayBuffer, out: TrafficFrame): boolean {
 // crowd, exactly as before), and a newer guest whose host is an older page hears no people frames and so keeps its
 // private crowd too.
 //   0 kind (Frame.World)  1 id  2 WorldKind.People  3 flags u8 (1 = whole: anybody not in this frame has gone)  4 n u8
-//   5.. n records of PED_BYTES
+//   5.. n records of PED_BYTES, then only when somebody is north of TRAFFIC_Z0 (see NORTH_SPAN) one bit for each: 1 = north
 // A record is sent only when the person is no longer where the last one says they would be by now (walking on the
 // way they faced at the speed they had), or looks different; a whole frame goes every PEOPLE_WHOLE_MS and when
 // somebody arrives. So a person standing still, or walking straight down a pavement, costs almost nothing.
@@ -952,7 +963,7 @@ export function pedHealthBits(health: number): number {
 /** Round a record to what the wire carries, in place (the host predicts from exactly what the guests were told). */
 export function quantPed(r: PedRec): void {
   r.x = clampU16((r.x - TRAFFIC_X0) / TRAFFIC_STEP) * TRAFFIC_STEP + TRAFFIC_X0;
-  r.z = clampU16((r.z - TRAFFIC_Z0) / TRAFFIC_STEP) * TRAFFIC_STEP + TRAFFIC_Z0;
+  r.z = wireZ(r.z) * TRAFFIC_STEP + TRAFFIC_Z0 - (r.z < TRAFFIC_Z0 ? NORTH_SPAN : 0);
   r.h = ((Math.round((((r.h % TAU) + TAU) % TAU) / TAU * 256) & 255) / 256) * TAU;
   const sp = Math.round(r.speed * 32);
   r.speed = (sp > 255 ? 255 : sp > 0 ? sp : 0) / 32;
@@ -962,16 +973,22 @@ export function encodePeople(whole: boolean, recs: readonly PedRec[], n: number,
   const d = new DataView(out.buffer, out.byteOffset, out.byteLength);
   d.setUint8(0, Frame.World); d.setUint8(1, 0); d.setUint8(2, WorldKind.People);
   d.setUint8(3, whole ? 1 : 0); d.setUint8(4, n);
-  let o = PEOPLE_HEADER_BYTES;
+  let o = PEOPLE_HEADER_BYTES, north = false;
   for (let i = 0; i < n; i++, o += PED_BYTES) {
     const r = recs[i];
     d.setUint8(o, r.id & 0xff);
     d.setUint16(o + 1, clampU16((r.x - TRAFFIC_X0) / TRAFFIC_STEP), true);
-    d.setUint16(o + 3, clampU16((r.z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
+    d.setUint16(o + 3, wireZ(r.z), true);
+    if (r.z < TRAFFIC_Z0) north = true;
     d.setUint8(o + 5, Math.round((((r.h % TAU) + TAU) % TAU) / TAU * 256) & 255);
     const sp = Math.round(r.speed * 32);
     d.setUint8(o + 6, sp > 255 ? 255 : sp > 0 ? sp : 0);
     d.setUint8(o + 7, r.flags & 0xff);
+  }
+  if (north) for (let i = 0; i < n; i += 8, o++) {
+    let bits = 0;
+    for (let k = i; k < n && k < i + 8; k++) if (recs[k].z < TRAFFIC_Z0) bits |= 1 << (k - i);
+    d.setUint8(o, bits);
   }
   return o;
 }
@@ -986,11 +1003,13 @@ export function decodePeople(buf: ArrayBuffer, out: PeopleFrame): boolean {
   out.whole = (d.getUint8(3) & 1) !== 0;
   out.n = n;
   let o = PEOPLE_HEADER_BYTES;
+  const north = o + n * PED_BYTES, marked = len >= north + Math.ceil(n / 8);
   for (let i = 0; i < n; i++, o += PED_BYTES) {
     const r = out.recs[i] ?? (out.recs[i] = blankPed());
     r.id = d.getUint8(o);
     r.x = d.getUint16(o + 1, true) * TRAFFIC_STEP + TRAFFIC_X0;
     r.z = d.getUint16(o + 3, true) * TRAFFIC_STEP + TRAFFIC_Z0;
+    if (marked && (d.getUint8(north + (i >> 3)) >> (i & 7)) & 1) r.z -= NORTH_SPAN;
     r.h = (d.getUint8(o + 5) / 256) * TAU;
     r.speed = d.getUint8(o + 6) / 32;
     r.flags = d.getUint8(o + 7);
@@ -1549,8 +1568,8 @@ export function encodeHeld(cars: readonly HeldCar[], n: number): ArrayBuffer {
     d.setUint8(o + 1, c.kind & 0xff);
     d.setUint8(o + 2, (col >> 16) & 0xff); d.setUint8(o + 3, (col >> 8) & 0xff); d.setUint8(o + 4, col & 0xff);
     d.setUint16(o + 5, clampU16((c.x - TRAFFIC_X0) / TRAFFIC_STEP), true);
-    d.setUint16(o + 7, clampU16((c.z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
-    d.setInt16(o + 9, clampI16(c.y * 100), true);
+    d.setUint16(o + 7, wireZ(c.z), true);
+    d.setInt16(o + 9, clampI16((c.z < TRAFFIC_Z0 ? c.y + NORTH_LIFT : c.y) * 100), true);
     const turn = (((c.yaw % TAU) + TAU) % TAU) / TAU;
     d.setUint16(o + 11, Math.round(turn * 65535) & 0xffff, true);
     d.setInt8(o + 13, clampI8(c.pitch * 200));
@@ -1569,11 +1588,13 @@ export function decodeHeld(buf: ArrayBuffer): { id: number; cars: HeldCar[] } | 
   const cars: HeldCar[] = [];
   for (let i = 0, o = HELD_HEADER_BYTES; i < n; i++, o += HELD_CAR_BYTES) {
     const sd = d.getUint8(o);
+    const at = { y: 0, z: 0 };
+    getZY(d, o + 7, o + 9, at);
     cars.push({
       slot: sd & 7, damage: sd >> 4, kind: d.getUint8(o + 1), real: (sd & HELD_REAL) !== 0,
       color: (d.getUint8(o + 2) << 16) | (d.getUint8(o + 3) << 8) | d.getUint8(o + 4),
-      x: d.getUint16(o + 5, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(o + 7, true) * TRAFFIC_STEP + TRAFFIC_Z0,
-      y: d.getInt16(o + 9, true) / 100, yaw: (d.getUint16(o + 11, true) / 65535) * TAU,
+      x: d.getUint16(o + 5, true) * TRAFFIC_STEP + TRAFFIC_X0, z: at.z,
+      y: at.y, yaw: (d.getUint16(o + 11, true) / 65535) * TAU,
       pitch: d.getInt8(o + 13) / 200, roll: d.getInt8(o + 14) / 200,
     });
   }
