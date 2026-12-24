@@ -9,6 +9,7 @@
 // ('YXZ': -pitch, heading, roll) like every body in this game. Nothing here allocates per frame.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import { ACC } from '../core/access';
@@ -87,6 +88,9 @@ const CAB: Partial<Record<VehicleKind, { cw: number; belt: number; e: number; ro
   outback: { cw: 1.16, belt: 1.07, e: 0.1, roof: 1.5, hc: 1.08, nose: 2.31 },
   rav4: { cw: 1.2, belt: 1.115, e: 0.17, roof: 1.585, hc: 1.155, nose: 2.21 },
 };
+
+/** Where the cab ends behind the seats (z), in the trucks whose bed or body starts closer than a car's back seat. */
+const CAB_BACK: Partial<Record<VehicleKind, number>> = { pickup: -0.74, tow: -0.3, engine: 1.86 };
 
 /** The driver's eye in the car's own frame (x left, y up, z forward): [x, y, z]. */
 function carEye(v: Vehicle, out: number[]): void {
@@ -564,27 +568,52 @@ export class CabView {
   /**
    * What looking down shows: a floor and footwell, from the car's own floor height (ent/vehicleSpecs.ts FLOOR, where the
    * driver's soles rest too). Doors down to the floor, the toe board under the dash, a hump down the middle, the seat's
-   * cushion under the eye and the pedals. Nine boxes; nothing here moves.
+   * cushion under the eye, the pedals, and boxes over the wheels where the car's own reach into the cabin. Nothing here moves,
+   * so the boxes are drawn as one mesh for each of the three materials.
    */
-  private buildFloor(r: THREE.Group, v: Vehicle, o: { fy: number; sill: number; dz: number; dy: number; mid: number; half: number; wide: number }): void {
-    const { fy, sill, dz, mid, half, wide } = o;
+  private buildFloor(root: THREE.Group, v: Vehicle, o: { fy: number; sill: number; dz: number; dy: number; mid: number; half: number; wide: number }): void {
+    const r = new THREE.Group();
+    const { sill, dz, mid, half, wide } = o, S = v.spec, cab = CAB[S.kind]!;
+    // (A hair over the body's own floor panel, or that would show through.)
+    const fy = o.fy + 0.012;
     // The cushion is under and a little behind the eye, whatever the kind: the head leans back from the hips.
     const sz = -0.12;
-    const zt = dz - 0.06, z1 = -1.3;
+    // A flat-faced cab (the bus, the fire engine) ends at its windscreen; the others have the footwell running on under the cowl.
+    const zt = Math.min(dz - 0.06, cab.nose - cab.cw < 0.6 ? cab.cw - EYE[2] - 0.05 : 9), zb = Math.max(-1.3, (CAB_BACK[S.kind] ?? -9) - EYE[2]);
+    // The wheel housings of the body: their radius and top, the same for all, from the wheel's own size. (No higher than the dash's underside.)
+    const wr = S.wheelR + 0.1, top = Math.min(S.wheelR + wr - EYE[1], o.dy - 0.395);
+    // The floor ends in the back of a seat, ahead of whichever wheels are behind the driver.
+    let z1 = zb;
+    for (const wz of [S.wheelbase / 2, -S.wheelbase / 2]) {
+      const near = wz - wr - EYE[2], far = wz + wr - EYE[2];
+      if (far < -0.4) z1 = Math.max(z1, far + 0.03);
+      else if (near < zt) {
+        // Wheels beside the feet: a carpeted box over each, as far in as they swing.
+        const z0 = Math.max(near, zb), w = half - 0.47;
+        for (const sd of [-1, 1]) box(r, MAT.carpet, mid + sd * (half - w / 2), (fy + top) / 2, (z0 + zt) / 2, w, top - fy, zt - z0);
+      }
+    }
     // Doors: from the floor to the sill line, back past the seat and forward to the toe board.
-    for (const sd of [-1, 1]) box(r, MAT.trim, mid + sd * half, (fy + sill + 0.01) / 2 - 0.01, (zt + z1) / 2, 0.1, sill + 0.01 - fy + 0.02, zt - z1);
-    // Floor carpet, the toe board and the hump along the middle.
-    box(r, MAT.carpet, mid, fy - 0.015, (zt + z1) / 2, wide - 0.14, 0.03, zt - z1);
-    box(r, MAT.carpet, mid, (fy + o.dy - 0.38) / 2, zt, wide - 0.14, o.dy - 0.38 - fy, 0.05);
+    for (const sd of [-1, 1]) box(r, MAT.trim, mid + sd * half, (fy + sill + 0.01) / 2 - 0.01, (zt + zb) / 2, 0.1, sill + 0.01 - fy + 0.02, zt - zb);
+    // Floor carpet, the toe board and the hump along the middle, all run into the doors; the seat back behind.
+    box(r, MAT.carpet, mid, fy - 0.015, (zt + z1) / 2, wide, 0.03, zt - z1);
+    box(r, MAT.carpet, mid, (fy + o.dy - 0.38) / 2, zt, wide, o.dy - 0.38 - fy, 0.05);
     box(r, MAT.carpet, mid, fy + 0.045, (zt - 0.1 - 0.3) / 2, 0.24, 0.09, zt - 0.1 + 0.3);
+    box(r, MAT.trim, mid, (fy + sill) / 2, z1, wide, sill - fy, 0.08);
     // The driver's cushion under the eye: a bolster at its front edge.
-    const cy = CUSHION[v.spec.kind] - EYE[1];
+    const cy = CUSHION[S.kind] - EYE[1];
     box(r, MAT.trim, 0, cy - 0.08, sz - 0.02, 0.5, 0.16, 0.5);
     box(r, MAT.rubber, 0, cy - 0.01, sz + 0.22, 0.5, 0.03, 0.06);
     // Pedals: brake and accelerator, up on the toe board (to the right of the column: -x is the driver's right).
     const py = fy + 0.17, pz = zt - 0.06;
     box(r, MAT.rubber, -0.06, py, pz, 0.11, 0.05, 0.016).rotation.x = -0.55;
     box(r, MAT.rubber, -0.2, py - 0.02, pz, 0.065, 0.2, 0.016).rotation.x = -0.55;
+    for (const mat of [MAT.trim, MAT.carpet, MAT.rubber]) {
+      const parts = (r.children as THREE.Mesh[]).filter((m) => m.material === mat);
+      const one = new THREE.Mesh(mergeGeometries(parts.map((m) => { m.updateMatrix(); return m.geometry.applyMatrix4(m.matrix); })), mat);
+      one.frustumCulled = false;
+      root.add(one);
+    }
   }
 
   private buildBars(parts: Parts, rig: 'bike' | 'scooter'): void {
