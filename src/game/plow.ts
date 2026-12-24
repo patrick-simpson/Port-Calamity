@@ -358,7 +358,9 @@ export class Plow {
       box(steel, W * 0.6, 0.06, L * 0.46, 0, H + 0.62, -L * 0.1);
       box(steel, 0.5, 0.05, 0.5, 0, 0.45, -L * 0.5 - 0.3);
     }
-    box(amber, 0.7, 0.14, 0.2, 0, H + (kind === 'salt' ? 0.9 : 0.14), kind === 'salt' ? L * 0.12 : L * 0.05);
+    // The beacon stands on the roof (the cab's own top, which is lower than the spec height on a pickup and the tow truck), or on the hopper's plate.
+    const top = sp.kind === 'tow' ? 2.1 : sp.kind === 'f150' ? 1.9 : sp.kind === 'pickup' ? 1.85 : H;
+    box(amber, 0.7, 0.14, 0.2, 0, kind === 'salt' ? H + 0.72 : top + 0.05, kind === 'salt' ? L * 0.12 : L * 0.05);
     this.game.scene.add(grp);
     this.rig = grp; this.rigFor = v; this.rigKind = kind;
   }
