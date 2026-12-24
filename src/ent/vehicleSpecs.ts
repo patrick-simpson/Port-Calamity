@@ -309,7 +309,7 @@ export const PASSENGER_SEATS: Record<VehicleKind, readonly (readonly [number, nu
   engine: [[0.85, 0, 0], [-0.55, -1.1, 0], [0.55, -1.1, 0]],
   // Two in front (the driver is one), three behind.
   f150: [FRONT(), ...REAR2(0.9, 0, 0.48), [0, -0.9, 0]],
-  outback: [FRONT(), ...REAR2(0.87, 0, 0.48), [0, -0.87, 0]],
+  outback: [FRONT(), ...REAR2(0.92, 0.09, 0.38), [0, -0.92, 0.09]],
   rav4: [FRONT(), ...REAR2(0.86, 0, 0.48), [0, -0.86, 0]],
 };
 
@@ -326,8 +326,10 @@ export const CUSHION: Record<VehicleKind, number> = {
   bike: 0.9, scooter: 0.19,
   engine: 1.4,
   // A cap's top is about 1.0 m above these, and the linings of the three are at 1.88, 1.53 and 1.58.
-  f150: 0.8, outback: 0.52, rav4: 0.57,
+  f150: 0.8, outback: 0.46, rav4: 0.57,
 };
+/** Cars whose floor is closer than usual under the seat: whoever sits there has the feet further up and forward (Person.feetUp), or the shoes hang out below the sills. */
+export const FEET_UP: Partial<Record<VehicleKind, boolean>> = { outback: true };
 /** Seats this far behind the driver's door (the model's seat), meters: the tow truck's door line is ahead of its cab's seats. */
 export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75 };
 

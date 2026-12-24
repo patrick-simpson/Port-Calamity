@@ -942,7 +942,7 @@ export class Player implements PlayerApi {
     if (v === this.rideCar) {
       // A passenger hands nothing back: the car is its driver's.
       this.rideCar = null;
-      this.person.bench = false;
+      this.person.bench = this.person.feetUp = false;
       this.person.visible = true;
       if (this.mode === 'ride') this.mode = 'foot';
       return;

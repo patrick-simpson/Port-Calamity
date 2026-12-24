@@ -196,6 +196,8 @@ class Body implements Person {
   readonly mor = new Float32Array(16);
   /** Written by whoever seats them: on a bench instead of at a wheel. */
   bench = false;
+  /** Written with bench: the car's floor is close under the seat. */
+  feetUp?: boolean = false;
   palFor: Look | null = null;
   kind = 0;
   face = 0;
@@ -1105,7 +1107,8 @@ function sitBench(b: Body, o: Float32Array): void {
   const fwd = hash2(s, 3) < 0.5 ? 0 : 4;
   for (let i = 0; i < 2; i++) {
     const l = i * 4, ahead = l === fwd ? 1 : 0;
-    o[LSW + l] = 1.5 + pitch; o[LKN + l] = 1.5 - 0.3 * ahead; o[LAB + l] = 0.12;
+    if (b.feetUp) { o[LSW + l] = 1.76 + pitch; o[LKN + l] = 0.78 - 0.06 * ahead; } else { o[LSW + l] = 1.5 + pitch; o[LKN + l] = 1.5 - 0.3 * ahead; }
+    o[LAB + l] = 0.12;
     // Sole flat on the ground whatever the knee is doing.
     o[LFT + l] = -pitch + o[LSW + l] - o[LKN + l] + (ahead ? 0.05 : 0);
     const k = i * 3;
@@ -1129,6 +1132,7 @@ function sit(b: Body, o: Float32Array): void {
   // Left foot resting, right foot further out on the pedal.
   o[LSW] = 1.32; o[LKN] = 1.05; o[LAB] = 0.1;
   o[LSW + 4] = 1.25; o[LKN + 4] = 0.8; o[LAB + 4] = 0.08;
+  if (b.feetUp) { o[LSW] = 1.58; o[LKN] = 0.78; o[LSW + 4] = 1.52; o[LKN + 4] = 0.62; }
   o[LFT] = -0.3 - pitch + o[LSW] - o[LKN];
   o[LFT + 4] = -0.45 - pitch + o[LSW + 4] - o[LKN + 4];
   for (let i = 0; i < 2; i++) {

@@ -666,7 +666,7 @@ export class Remote {
           const p = this.rp;
           rags.setRemote(per, p.x, p.y, p.z, this.ragQ, this.ragL, dt, true);
         } else if (rags.flying(per)) rags.drop(per);
-        per.bench = (c.flags & PlayerFlag.Bench) !== 0;
+        per.bench = (c.flags & PlayerFlag.Bench) !== 0; per.feetUp = false;
         per.speed = this.pose === 'down' ? 0 : this.speed;
         // (A swimmer treads water upright with the feet far below the surface, so the head is where it would be standing.)
         top = this.pose === 'down' ? 0.9 : this.pose === 'sit' ? 1.6 : 1.82 * per.look.height + 0.3;
