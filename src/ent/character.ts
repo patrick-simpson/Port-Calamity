@@ -555,8 +555,8 @@ vec4 pcP = vec4(pcQ, 1.0);` : 'vec4 pcP = vec4(position, 1.0);';
 { float pcHv = texelFetch(uPeople, ivec2(${MOR0 + 1}, int(aRow + 0.5)), 0).w;
   ${V5 ? `vec3 pcSw = pcSwing(pcP.xyz, int(aSkin.w + 0.5), texelFetch(uPeople, ivec2(${SWING0}, int(aRow + 0.5)), 0));` : ''}
   if (pcHv != 0.0) pcP.xyz += pcHeft(pcP.xyz, pcHv, int(aSkin.x + 0.5));
-  { float pcSit = texelFetch(uPeople, ivec2(${SIT0}, int(aRow + 0.5)), 0).x; int pcPt = int(aSkin.w + 0.5);
-    if (pcSit < 0.999 && (pcPt == 12 || pcPt == 16) && pcP.y < ${HIP.toFixed(2)}) pcP.y = ${HIP.toFixed(2)} + (pcP.y - ${HIP.toFixed(2)}) * pcSit; }
+  { int pcPt = int(aSkin.w + 0.5);
+    if ((pcPt == 12 || pcPt == 16) && pcP.y < ${HIP.toFixed(2)}) pcP.y = ${HIP.toFixed(2)} + (pcP.y - ${HIP.toFixed(2)}) * min(1.0, texelFetch(uPeople, ivec2(${SIT0}, int(aRow + 0.5)), 0).x); }
   ${V5 ? 'pcP.xyz += pcSw;' : ''} }`;
     // The nearest street lamp, as a vector in view space from this vertex (the crowd mesh sits at the origin, so
     // `transformed` is already in world space).

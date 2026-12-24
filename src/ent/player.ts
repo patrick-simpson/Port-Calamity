@@ -951,7 +951,7 @@ export class Player implements PlayerApi {
     v.ctl.accel = 0; v.ctl.steer = 0; v.ctl.handbrake = false; v.ctl.horn = false;
     this.car = null;
     this.person.visible = true;
-    this.person.bench = false;
+    this.person.bench = false; this.person.drop = undefined;
     this.game.emit('exit', { vehicle: v });
   }
 
