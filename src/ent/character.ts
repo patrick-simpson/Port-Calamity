@@ -88,7 +88,9 @@ const SWING0 = LAMP0 + 1;
 const BEND0 = SWING0 + 1;
 /** Unit V6: the phone's screen (world xyz) and how far it is raised to be read (w), for its glow and the light it throws on the face. */
 const PHONE0 = BEND0 + 1;
-const TEX_W = PHONE0 + 1;
+/** A seated person's cloth: how much of a dress or skirt's hang below the hips is kept (1: all of it). */
+const SIT0 = PHONE0 + 1;
+const TEX_W = SIT0 + 1;
 /** A person this far (m, along the ground) from a lamp head is out of its light. */
 const LAMP_R = 11;
 const LAMP_OUT = new Float32Array(3);
@@ -115,6 +117,8 @@ const LEG = THIGH + SHIN;
 const REACH = LEG * 0.985;
 const TOE = 0.19, HEEL = 0.07;
 const HIP_X = 0.092;
+/** How far a dress hangs below the hips in the bind pose, bone units (a skirt's hem is shorter). */
+const HEM = 0.43;
 const SPINE = 0.1, NECK = 0.46, SHOULDER = 0.4;
 const UPPER = 0.28, FORE = 0.24;
 const STAND_HIP = 0.887;
@@ -198,6 +202,8 @@ class Body implements Person {
   bench = false;
   /** Written with bench: the car's floor is close under the seat. */
   feetUp?: boolean = false;
+  /** Written with bench or at a wheel: how far the floor is below the seat point (Person.drop). */
+  drop?: number = undefined;
   palFor: Look | null = null;
   kind = 0;
   face = 0;
@@ -549,6 +555,8 @@ vec4 pcP = vec4(pcQ, 1.0);` : 'vec4 pcP = vec4(position, 1.0);';
 { float pcHv = texelFetch(uPeople, ivec2(${MOR0 + 1}, int(aRow + 0.5)), 0).w;
   ${V5 ? `vec3 pcSw = pcSwing(pcP.xyz, int(aSkin.w + 0.5), texelFetch(uPeople, ivec2(${SWING0}, int(aRow + 0.5)), 0));` : ''}
   if (pcHv != 0.0) pcP.xyz += pcHeft(pcP.xyz, pcHv, int(aSkin.x + 0.5));
+  { float pcSit = texelFetch(uPeople, ivec2(${SIT0}, int(aRow + 0.5)), 0).x; int pcPt = int(aSkin.w + 0.5);
+    if (pcSit < 0.999 && (pcPt == 12 || pcPt == 16) && pcP.y < ${HIP.toFixed(2)}) pcP.y = ${HIP.toFixed(2)} + (pcP.y - ${HIP.toFixed(2)}) * pcSit; }
   ${V5 ? 'pcP.xyz += pcSw;' : ''} }`;
     // The nearest street lamp, as a vector in view space from this vertex (the crowd mesh sits at the origin, so
     // `transformed` is already in world space).
@@ -1094,6 +1102,28 @@ function down(b: Body, o: Float32Array): void {
 }
 
 /** On a bench: thighs level, shins down, back against the slats, hands in the lap. */
+/**
+ * Fold both legs so the soles rest on a floor `b.drop` below the seat: two bones, the ankle put `reach` ahead of the hip and
+ * the drop below it, the knee up over the line between them. `lean` is how far the body's pitch tips the legs forward; angles
+ * come out as the pose channels have them (swing, knee). Soles end 1 cm above the floor.
+ */
+const LEG_DY = -0.022;
+function floorLegs(b: Body, o: Float32Array, lean: number, reach0: number, reach1: number): void {
+  const k = (b.look as { height?: number }).height || 1;
+  const dy0 = Math.max(0.02, (b.drop! - 0.01) / k + LEG_DY), maxD = 0.97 * LEG;
+  for (let i = 0; i < 2; i++) {
+    const l = i * 4;
+    // A leg only stretches so far: if the floor is further down than that, the sole hovers, and never sinks.
+    const dy = Math.min(dy0, maxD - 0.05);
+    const R = Math.min(i ? reach1 : reach0, Math.sqrt(Math.max(0, maxD * maxD - dy * dy)));
+    const d = Math.hypot(R, dy);
+    const knee = Math.PI - Math.acos(clamp((THIGH * THIGH + SHIN * SHIN - d * d) / (2 * THIGH * SHIN), -1, 1));
+    const up = Math.acos(clamp((THIGH * THIGH + d * d - SHIN * SHIN) / (2 * THIGH * d), -1, 1));
+    o[LSW + l] = Math.atan2(R, dy) + up - lean;
+    o[LKN + l] = knee;
+  }
+}
+
 function sitBench(b: Body, o: Float32Array): void {
   o.fill(0);
   const t = b.t, breath = Math.sin(t * 1.5), s = b.seed;
@@ -1116,6 +1146,10 @@ function sitBench(b: Body, o: Float32Array): void {
     o[AAB + k] = -0.02;
     o[AEL + k] = 1.05;
   }
+  if (b.drop !== undefined) {
+    floorLegs(b, o, -pitch, 0.6, 0.66);
+    for (let i = 0; i < 2; i++) { const l = i * 4; o[LFT + l] = -pitch + o[LSW + l] - o[LKN + l] + (l === fwd ? 0.05 : 0); }
+  }
   o[BREATH] = breath;
 }
 
@@ -1133,6 +1167,7 @@ function sit(b: Body, o: Float32Array): void {
   o[LSW] = 1.32; o[LKN] = 1.05; o[LAB] = 0.1;
   o[LSW + 4] = 1.25; o[LKN + 4] = 0.8; o[LAB + 4] = 0.08;
   if (b.feetUp) { o[LSW] = 1.58; o[LKN] = 0.78; o[LSW + 4] = 1.52; o[LKN + 4] = 0.62; }
+  if (b.drop !== undefined) floorLegs(b, o, -pitch, 0.7, 0.76);
   o[LFT] = -0.3 - pitch + o[LSW] - o[LKN];
   o[LFT + 4] = -0.45 - pitch + o[LSW + 4] - o[LKN + 4];
   for (let i = 0; i < 2; i++) {
@@ -2135,6 +2170,8 @@ export class People implements PeopleApi {
       if (d < 0) { D[q] = b.x; D[q + 1] = b.y + 6; D[q + 2] = b.z; D[q + 3] = 0; }
       else { D[q] = LAMP_OUT[0]; D[q + 1] = LAMP_OUT[1]; D[q + 2] = LAMP_OUT[2]; D[q + 3] = LAMP_NIGHT * LAMP_I * (1 - smooth((d - (LAMP_R - 3)) / 3)); }
     }
+    // Seated in a car: a dress or skirt keeps only as much hang as fits above the floor (the cloth hangs from the hips alone).
+    D[o + SIT0 * 4] = b.drop !== undefined && b.shown === 'sit' ? clamp((b.drop - 0.04) / (HEM * k), 0.08, 1) : 1;
     {
       // Unit V5: the swing of hanging cloth and long hair (pcSwing): the walk's phase and how much of a walk this is.
       const q = o + SWING0 * 4, walking = !b.rag && (b.shown === 'walk' || b.shown === 'run');

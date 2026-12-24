@@ -18,7 +18,7 @@ import type { Look, Person, Vehicle } from '../core/api';
 import type { Game } from '../core/game';
 import { RNG } from '../core/util';
 import { PlayerMode } from '../net/protocol';
-import { CUSHION, FEET_UP, PASSENGER_SEATS, SEAT_BACK, isBoatKind, isCycleKind, type VehicleKind } from './vehicleSpecs';
+import { CUSHION, FEET_UP, PASSENGER_SEATS, SEAT_BACK, isBoatKind, isCycleKind, seatDrop, type VehicleKind } from './vehicleSpecs';
 
 /** Cars nearer the camera than this get their occupants drawn, meters. */
 export const OCC_R = 40;
@@ -61,6 +61,12 @@ export function seatSpot(v: Vehicle, i: number, out: { x: number; y: number; z: 
   }
   place(v, seat[0], seat[1], seat[2], out);
   return true;
+}
+
+/** How far below passenger seat i of car v the floor is (Person.drop), or undefined where there is no seat or no floor. */
+export function passengerDrop(v: Vehicle, i: number): number | undefined {
+  const seat = PASSENGER_SEATS[v.spec.kind][i];
+  return seat ? seatDrop(v.spec.kind, seat[2]) : undefined;
 }
 
 /** Where the driver of car v sits. */
@@ -141,7 +147,7 @@ export class Occupants {
     const g = this.game;
     // Other players riding: seated against the car as it is drawn this frame (net/ride.ts decides who sits where).
     g.net?.ride.seatOthers();
-    for (const d of this.demo) if (!d.v.removed && seatSpot(d.v, d.seat, this.at)) { const p = d.p; p.x = this.at.x; p.y = this.at.y; p.z = this.at.z; p.h = d.v.h; if (p.pose !== 'sit') { p.pose = 'sit'; this.game.people.settle(p); } p.bench = true; p.feetUp = FEET_UP[d.v.spec.kind]; p.speed = 0; p.visible = true; }
+    for (const d of this.demo) if (!d.v.removed && seatSpot(d.v, d.seat, this.at)) { const p = d.p; p.x = this.at.x; p.y = this.at.y; p.z = this.at.z; p.h = d.v.h; if (p.pose !== 'sit') { p.pose = 'sit'; this.game.people.settle(p); } p.bench = true; p.feetUp = FEET_UP[d.v.spec.kind]; p.drop = passengerDrop(d.v, d.seat); p.speed = 0; p.visible = true; }
     // (The rental cycles' riders are drawn on every preset: there is no glass to see them through, and no other way to see who rides.)
     const st = ++this.stamp, eye = g.view ? g.view.pos : g.camera.position, r2 = OCC_R * OCC_R;
     const cand = this.cand, dist = this.dist;
@@ -169,7 +175,7 @@ export class Occupants {
       driverSpot(v, this.at);
       p.x = this.at.x; p.y = this.at.y; p.z = this.at.z; p.h = v.h;
       // A scooter's rider stands on the deck; a bike's sits on the saddle.
-      p.pose = v.spec.kind === 'scooter' ? 'stand' : 'sit'; p.bench = false; p.feetUp = FEET_UP[v.spec.kind]; p.speed = 0; p.visible = true; p.health = 100;
+      p.pose = v.spec.kind === 'scooter' ? 'stand' : 'sit'; p.bench = false; p.feetUp = FEET_UP[v.spec.kind]; p.drop = seatDrop(v.spec.kind); p.speed = 0; p.visible = true; p.health = 100;
     }
     this.drawn = cand.length;
   }

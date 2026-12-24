@@ -25,6 +25,7 @@ import { JOB_BYTES, JobKind, JobRider, SEND_HZ, blankJob, decodeJob, encodeJob, 
 import type { Vehicle } from '../core/api';
 import { FEET_UP, PASSENGER_SEATS } from '../ent/vehicleSpecs';
 import { seatSpot } from './ride';
+import { passengerDrop } from '../ent/occupants';
 import type { Connection } from './conn';
 import type { Remote } from './remote';
 import type { TownHeld } from './held';
@@ -173,7 +174,7 @@ export class TownJobs {
     if (!f.p) { f.p = g.people.spawn(this.at.x, this.at.z, car.h, riderLook(g, look)); f.look = look; }
     const p = f.p;
     p.x = this.at.x; p.y = this.at.y; p.z = this.at.z; p.h = car.h;
-    p.pose = 'sit'; p.bench = true; p.feetUp = FEET_UP[car.spec.kind]; p.speed = 0; p.visible = true;
+    p.pose = 'sit'; p.bench = true; p.feetUp = FEET_UP[car.spec.kind]; p.drop = passengerDrop(car, Math.min(2, n - 1)); p.speed = 0; p.visible = true;
   }
 
   // ── Frame ──────────────────────────────────────────────────────────────────

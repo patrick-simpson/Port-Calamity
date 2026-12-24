@@ -330,6 +330,23 @@ export const CUSHION: Record<VehicleKind, number> = {
 };
 /** Cars whose floor is closer than usual under the seat: whoever sits there has the feet further up and forward (Person.feetUp), or the shoes hang out below the sills. */
 export const FEET_UP: Partial<Record<VehicleKind, boolean>> = { outback: true, rav4: true };
+/**
+ * The top of the floor in the footwell of each car, meters above the road: where the soles of whoever sits there rest, and where
+ * the dashboard view's floor is (fx/cabView.ts). The cars tools/blender/cars.py builds have their floor a hair above the sill
+ * (sill + 0.012); the five real cars' files (Bolt, C-Max, F-150, Outback, RAV4) were measured where their own floor panel is.
+ */
+export const FLOOR: Partial<Record<VehicleKind, number>> = {
+  sedan: 0.182, hatch: 0.182, coupe: 0.182, muscle: 0.182, sports: 0.142, taxi: 0.182, cruiser: 0.182,
+  pickup: 0.372, van: 0.312, tow: 0.512, bus: 0.352, engine: 0.592,
+  bolt: 0.215, cmax: 0.205, f150: 0.615, outback: 0.293, rav4: 0.285,
+};
+/** How far below the sitter's seat point the floor is, for Person.drop (what the legs are folded to reach); undefined for a kind with no floor (boats, cycles). `up`: how much a seat is raised above the kind's cushion. */
+/** `?floor=0`: the cars as they were before the floors (legs on a fixed pose, no floor in the dashboard view): for side-by-side pictures. */
+export const NO_FLOOR = typeof location !== 'undefined' && new URLSearchParams(location.search).get('floor') === '0';
+export function seatDrop(kind: VehicleKind, up = 0): number | undefined {
+  const f = NO_FLOOR ? undefined : FLOOR[kind];
+  return f === undefined ? undefined : CUSHION[kind] + up - f;
+}
 /** Seats this far behind the driver's door (the model's seat), meters: the tow truck's door line is ahead of its cab's seats. */
 export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75 };
 
