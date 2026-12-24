@@ -10,6 +10,7 @@
 // --paint f1f2f0   the paint of every set but colors, in place of black (white shows a bad spot in the shading, black hides it)
 // --steps 3       game steps after each camera move (more lets the screen reflections settle)
 // --dist 1         the built game in dist/ (compressed models and texture sheets) in place of the source
+// --build <dir>  the built game in <dir>/dist instead (tools/lead/verify.ps1 leaves one in scratch/verify)
 // --cams <json>    also these cameras, saved as match_<name>.png: { "side": [[eye], [target], lens in mm] } in the car's own frame
 //                  (x left, y up, z forward from the middle of the wheels), to set beside a render of the detailed car
 // Sets (--only): near (six cameras, black), close (lamp, tail, wheel, cabin, grille, badge), street, far, pop (the same
@@ -38,7 +39,7 @@ const own = !BASE || (there(kind + '.glb') && (!LOW || there('cars_far2.glb')));
 if (!own) console.log(`NOTE no ${there(kind + '.glb') ? 'cars_far2.glb' : kind + '.glb'} yet: these pictures show the ${BASE} in its place`);
 
 async function open(query) {
-  const t = await boot({ start: false, wait: false, dist: !!opt.dist, width: +(opt.w ?? 1920), height: +(opt.h ?? 1080), query: `net=0&save=0&${/xmas=/.test(query) ? '' : 'xmas=0&'}stage=4&${query}${opt.q ? '&q=' + opt.q : ''}${laid.length ? '&have=' + laid.join(',') : ''}${opt.query ? '&' + opt.query : ''}` });
+  const t = await boot({ start: false, wait: false, dist: !!(opt.dist || opt.build), root: opt.build, width: +(opt.w ?? 1920), height: +(opt.h ?? 1080), query: `net=0&save=0&${/xmas=/.test(query) ? '' : 'xmas=0&'}stage=4&${query}${opt.q ? '&q=' + opt.q : ''}${laid.length ? '&have=' + laid.join(',') : ''}${opt.query ? '&' + opt.query : ''}` });
   if (opt.models) {
     for (const f of laid) await t.page.route(`**/models/${f}*`, (r) => r.fulfill({ path: path.join(opt.models, f), contentType: f.endsWith('.glb') ? 'model/gltf-binary' : 'image/webp' }));
     t.errors.length = 0;
