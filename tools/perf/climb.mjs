@@ -31,7 +31,7 @@ const install = (t) => t.page.evaluate(() => {
     links: 0,
     /** Every rung's shaders made, as the governor would have it done: a little a frame. */
     async ready() { for (let i = 0; i < X.rungs.length; i++) for (let k = 0; k < 3000 && !X.prepare(i); k++) await new Promise((r) => requestAnimationFrame(r)); return X.readied; },
-    reset() { X.to(0); V.step = 0; V.log.length = 0; V.fails.length = 0; V.restUntil = 0; V.restNext = V.handheld ? 180 : 45; V.known = 0; V.capped = false; V.capHold = 60; V.capUntil = 0; V.demoted = null; V.budget = 1000 / 60; V.upWait.fill(V.upBase); V.descent.length = 0; V.quietUntil = 0; V.paces.length = 0; V.pace = 1000 / 60; V.test = null; M.clear(); V.okRun = V.slowRun = V.roomRun = 0; V.changedAt = V.raisedAt = -1e9; V.apply(); },
+    reset() { X.to(0); V.step = 0; V.log.length = 0; V.fails.length = 0; V.restUntil = 0; V.lostAt = -1e9; V.restNext = V.handheld ? 180 : 45; V.known = 0; V.capped = false; V.capHold = 60; V.capUntil = 0; V.demoted = null; V.budget = 1000 / 60; V.upWait.fill(V.upBase); V.descent.length = 0; V.quietUntil = 0; V.paces.length = 0; V.pace = 1000 / 60; V.test = null; M.clear(); V.okRun = V.slowRun = V.roomRun = 0; V.changedAt = V.raisedAt = -1e9; V.apply(); },
     run(secs, o) {
       const beat = o.beat ?? 1000 / 60, t0 = now, start = V.log.length; let top = 0, low = 0, long = 0, n = 0;
       while (now - t0 < secs * 1000) {
@@ -201,9 +201,12 @@ async function real() {
     await t.page.evaluate(async () => { const L = window.__load, V = window.__game.game.gov, g = V.meter.gpu; for (L.n = 100; L.n < 60000; L.n = Math.ceil(L.n * 1.2)) { V.meter.clear(); await new Promise((r) => setTimeout(r, 350)); if (V.meter.gpu > g + 13) break; } });
     await wait(25); r = await report('the graphics card made slow'); console.log(r.text); check(r.level < top, 'the graphics card made slow: it goes', `${top} > ${r.level}, step ${r.step}`);
     await t.page.evaluate(() => { window.__load.n = 0; });
-    await wait(mobile ? 260 : 150); r = await report('let go'); console.log(r.text); const again = r.level; check(again > 0 || r.step === 0, 'let go: it comes back', `${again} of ${r.of}, step ${r.step}`);
+    await wait(mobile ? 260 : 150); r = await report('let go'); console.log(r.text); const again = r.level; check(r.step === 0 && again >= 1, 'let go: it comes back', `${again} of ${r.of}, step ${r.step}`);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 5 });
-    await wait(30); r = await report('the processor made slow'); console.log(r.text); check(r.level < Math.max(1, again), 'the processor made slow: it goes', `${again} > ${r.level}, step ${r.step}`);
+    await wait(30); r = await report('the processor made slow'); console.log(r.text); 
+    // Extra pixels ask nothing of the processor, so those may stay; whatever does ask must be gone.
+    const heavy = await t.page.evaluate((n) => window.__game.game.gov.extras.rungs.slice(0, n).filter((x) => x.cpu >= 1.03).map((x) => x.name), r.level);
+    check(!heavy.length, 'the processor made slow: what asks more of it goes', `${again} > ${r.level}, step ${r.step} ${heavy}`);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     check(!t.errors.length, 'no page errors', t.errors.join(' | ').slice(0, 300));
     await t.close();

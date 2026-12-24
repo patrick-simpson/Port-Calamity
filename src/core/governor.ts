@@ -579,6 +579,8 @@ export class Governor {
   private readonly fails: number[] = [];
   private restUntil = 0;
   private restNext: number;
+  private restNow = 0;
+  private lostAt = -1e9;
   private raisedAt = -1e9;
   private known = 0;
   private wanting = false;
@@ -832,8 +834,10 @@ export class Governor {
     const other = this.light;
     // (One lost later, a phone warming up or something else running, may come back twice: then it too is left off.)
     this.fails[i] = (this.fails[i] ?? 0) + (other ? 0.34 : soon ? (this.tried ? 2 : 1) : 0.67);
-    this.restUntil = now + this.restNext * 1000;
-    this.restNext = Math.min(REST_MAX, this.restNext * 2);
+    // Several lost in one slow spell are one lesson, not several: the rest doubles once.
+    if (now - this.lostAt > 60000) { this.restNow = this.restNext; this.restNext = Math.min(REST_MAX, this.restNext * 2); }
+    this.lostAt = now;
+    this.restUntil = now + this.restNow * 1000;
     this.known = Math.min(this.known, i);
     // (Far too long a frame takes everything at once; when it is the processor's, only what asks more of the processor, and what came after it.)
     const heavy = this.busy ? x.rungs.findIndex((r) => r.cpu >= 1.03) : 0;
