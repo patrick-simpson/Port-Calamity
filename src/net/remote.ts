@@ -165,6 +165,9 @@ function drawTag(cv: HTMLCanvasElement, text: string, say = false, paused = fals
   return w / TAG_H;
 }
 
+/** Scratch for Remote.showCarDamage: a car's zones before the latest news of them. */
+const ZONES = new Float32Array(4);
+
 export class Remote {
   /** Smoothed, as drawn this frame. */
   x = 0; y = 0; z = 0; h = 0;
@@ -212,7 +215,6 @@ export class Remote {
   hasDmg = false;
   private dmgShown = new Uint8Array(DAMAGE_BYTES);
   private dmgCar: Vehicle | null = null;
-  private readonly dmgZones = new Float32Array(4);
   /** Put the tail's damage on the car shown for them (only when it changes, or the car is a new one). */
   private showCarDamage(car: Vehicle, g: Game): void {
     let same = car === this.dmgCar;
@@ -225,7 +227,7 @@ export class Remote {
     if (this.dmgTail.every((b) => b === 0)) { host.dmg = null; return; }
     const v = g.vehicles as unknown as { brace?: (v: Vehicle) => void; showDamage?: (v: Vehicle, dropped: number, burst: number, was: ArrayLike<number>) => void };
     if (!fresh) v.brace?.(car);
-    const d = host.dmg ?? (host.dmg = new CarDamage()), flat = d.tyres, was = this.dmgZones;
+    const d = host.dmg ?? (host.dmg = new CarDamage()), flat = d.tyres, was = ZONES;
     was.set(d.z);
     const dropped = unpack(d, new DataView(this.dmgTail.buffer), 0);
     // (A new dent folds here as it did there. A car first shown already without its bumper does not drop one in the road here, nor bang for an old flat.)
