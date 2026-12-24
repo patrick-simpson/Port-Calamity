@@ -369,7 +369,11 @@ export class FireDept {
   private warm(o: Vehicle, x: number, z: number, r: number, reach: number, rate: number, dt: number): void {
     const dx = o.x - x, dz = o.z - z;
     if (Math.abs(dx) > 18 || Math.abs(dz) > 18) return;
-    const gap = Math.hypot(dx, dz) - r - o.hw * 1.4;
+    // The gap is to its bodywork, not its middle: a car end-on to the fire is nearer than one the same distance off broadside.
+    // (Counted from the middle all round, a parked row never caught on a dry road: the blast shoves the next car a metre
+    // off, which left two and a half metres between the bumpers and hardly any heat across them.)
+    const d = Math.hypot(dx, dz) || 1, end = (dx * Math.sin(o.h) + dz * Math.cos(o.h)) / d, side = o.hw * 1.4;
+    const gap = d - r - side - Math.max(0, o.hl * 0.8 - side) * end * end;
     if (gap >= reach) return;
     const was = o.health;
     const k = gap < -0.4 ? THROUGH : 1 - Math.max(0, gap) / reach;
