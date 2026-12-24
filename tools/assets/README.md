@@ -13,6 +13,10 @@
 | `flora_atlas` + `flora_mask`, `flora_far` + `flora_far_mask` | `flora_atlas.ktx2`, `flora_far.ktx2` | the mask's red channel joined in as alpha offline (`alpha` in config.json, what floraAssets.ts did in JS); `flora_mask` itself gets none. |
 | (generated) | `ktx.json` | picture name -> `.ktx2` name. The build also bakes it into the code as `__KTX__`. |
 
+The scripts get one small step as well: `shadernotes.mjs` takes the notes (whole lines that start with `//`) out of the shaders, which the
+minifier cannot do, because a shader is a piece of text to it. 15 kB less, gzipped, before the title card lets anyone start. The source keeps
+its notes, and the dev server serves them.
+
 The cars' normal/occlusion atlases are made offline: `node tools/assets/carsheet.mjs` (cars.py runs it after every export) gathers
 every kind's `<kind>_n.webp` / `<kind>_o.webp` into `cars_sheet_n.webp` and `cars_sheet_o.webp` (4 x 4 squares of 1024; which
 kind sits where is in `src/ent/carsheet.json`, read by the tool and by the game. The bus and the fire engine share one square,

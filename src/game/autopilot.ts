@@ -173,9 +173,9 @@ export class Autopilot {
 
   private sync(): void {
     const sig = this.active ? 'on' : this.offer && !this.game.input.touch ? 'offer' : '';
-    this.chip.dataset.s = sig;
     if (sig === this.shown) return;
     this.shown = sig;
+    this.chip.dataset.s = sig;
     this.chip.classList.toggle('on', sig === 'on');
     this.chip.classList.toggle('offer', sig === 'offer');
     this.chipTxt.textContent = sig === 'on' ? 'Driving you there' : 'I  Drive me there';

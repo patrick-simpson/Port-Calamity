@@ -401,7 +401,7 @@ export class Gigs {
     const def = CARGO[d.cargo], eta = Math.max(0, d.par - r.t);
     g.hud.objective(`Deliver ${d.item} to ${d.to.name}${d.to.house ? '' : ', ' + g.plan.streetAt(t.x, t.z)}.`);
     const pay = this.pay(r);
-    g.hud.timer(def.hot ? 'Pizza heat' : 'Order', def.hot ? `${Math.round(r.heat)}% · ${money(pay.total)}` : `${money(pay.total)} · ${eta > 0 ? clock(Math.round(eta)) : 'late'}`, (def.hot && r.heat < 35 && !kid.on) || (!def.hot && eta <= 0 && !kid.on));
+    g.hud.timer(def.hot ? 'Pizza heat' : 'Order', def.hot ? `${Math.round(r.heat)}% · ${money(pay.total)}` : `${money(pay.total)} · ${eta > 0 ? clock(Math.round(eta)) : 'late'}`, (def.hot && r.heat < 35 && !kid.on) || (!def.hot && eta <= 0 && !kid.on), !def.hot && def.fragile > 0 ? r.cond / 100 : -1);
     this.drawMeter(vv);
     if (Math.hypot(vv.x - t.x, vv.z - t.z) < ARRIVE + 1 && Math.abs(vv.speed) < 3) this.arrive(vv);
   }

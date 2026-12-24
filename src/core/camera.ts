@@ -152,6 +152,11 @@ export class CameraRig implements CameraApi {
   private ins = false;
   private insP = 0; private insRoll = 0;
 
+  /** The part of the picture, from the bottom, that the phone's prompt bar has (ui/touch.ts); 0 on a computer and with every button on the screen. */
+  clear = 0;
+  /** How far the view is tipped down for it, radians: where it is easing to, and what is in the picture now. */
+  private tip = 0;
+  tipped = 0;
   private trauma = 0;
   private rumble = 0;
   private clock = 0;
@@ -565,6 +570,37 @@ export class CameraRig implements CameraApi {
     if (ex * ex + ez * ez < w * w) this.bHit = true;
   };
 
+  /**
+   * A phone has its prompt between the thumbs, where the tail of a tall car would be: tip the view down just enough that what she drives (or
+   * her shoes) stands above it. Worked out from the vehicle and the boom, not from where things are this frame, so it is one steady angle.
+   */
+  private wantTip(): number {
+    const O = this.out, p = this.game.player;
+    if (this.clear <= 0 || this.ins || this.mode === 'title' || this.swoop) return 0;
+    let up: number, back: number, aim: number, ahead: number, pitch: number;
+    if (this.mode === 'drive') {
+      const v = p.seated;
+      if (!v) return 0;
+      up = v.spec.height * 0.55 + 0.3; back = v.hl; pitch = DRIVE_PITCH; aim = 0.085; ahead = 1.6 + Math.min(Math.hypot(v.vx, v.vz), 45) * 0.07;
+    } else { up = SHOULDER * p.person.look.height; back = 0.2; pitch = FOOT_PITCH; aim = 0.09; ahead = 0; }
+    const far = Math.cos(pitch) * O.dist, high = up + Math.sin(pitch) * O.dist;
+    const tail = Math.atan2(high, Math.max(far - back, 0.8)), mid = Math.atan2(high - up - aim * O.dist, far + ahead);
+    const low = Math.atan((1 - 2 * this.clear) * Math.tan(O.fov * Math.PI / 360));
+    return clamp(tail - mid - low, 0, this.clear > 0.24 ? 0.27 : 0.14);
+  }
+
+  /**
+   * Which way the view looks, as it would without that tip: what she shoots and throws goes by this, so a phone aims exactly where a computer
+   * does (the HUD puts the reticle there: hud.ts).
+   */
+  sight(out: THREE.Vector3): THREE.Vector3 {
+    const cam = this.game.camera, a = this.tipped;
+    cam.getWorldDirection(out);
+    if (a > 0 && !this.game.view) out.multiplyScalar(Math.cos(a)).addScaledVector(this.above.set(0, 1, 0).applyQuaternion(cam.quaternion), Math.sin(a));
+    return out;
+  }
+  private readonly above = new THREE.Vector3();
+
   private place(dt: number): void {
     const g = this.game, cam = g.camera, O = this.out, L = this.live, F = this.from;
     const e = this.blendT >= 1 ? 1 : ease(this.blendT);
@@ -654,6 +690,12 @@ export class CameraRig implements CameraApi {
       tx = lerp(tx, cx + Math.sin(O.yaw) * ce * 10, kin); ty = lerp(ty, cy + se * 10, kin); tz = lerp(tz, cz + Math.cos(O.yaw) * ce * 10, kin);
     }
     cam.lookAt(tx, ty, tz);
+    if (this.clear > 0 || this.tip > 0) {
+      this.tip = this.to(this.tip, this.wantTip(), 3, dt);
+      if (this.tip < 0.0005 && this.clear === 0) this.tip = 0;
+      this.tipped = this.tip * (1 - kin) * (1 - this.aim) * (1 - this.low);
+      if (this.tipped > 0) cam.rotateX(-this.tipped);
+    }
     if (kin > 0) cam.rotateZ(-this.insRoll * kin);
 
     const hit = this.trauma * this.trauma, hum = this.rumble;

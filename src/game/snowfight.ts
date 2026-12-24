@@ -223,7 +223,7 @@ export class SnowFight {
     if (this.cool > 0 || this.scoop > 0) return;
     if (this.ammo < 1) { this.toast('Out of snowballs. Scoop some (R) from the snow underfoot.', 2.5); return; }
     this.ammo--; this.cool = 0.4; this.stats.thrown++;
-    const dir = new THREE.Vector3(); g.camera.getWorldDirection(dir);
+    const dir = g.cam.sight(new THREE.Vector3());
     dir.y += 0.12; dir.normalize();
     const x = p.x + dir.x * 0.6, y = p.y + 1.45 + dir.y * 0.6, z = p.z + dir.z * 0.6;
     this.launch(this.me, this.seq++ & 0xff, this.team, x, y, z, dir.x * SPEED, dir.y * SPEED, dir.z * SPEED, true);

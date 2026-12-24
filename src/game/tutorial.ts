@@ -27,6 +27,7 @@ import { findsCatalogued } from '../world/pardonsCatalogue';
 import { isBoatKind, isCycleKind } from '../ent/vehicleSpecs';
 import { money } from '../core/util';
 import { TutorialCard, type CardView } from '../ui/tutorialCard';
+import { viaMore } from '../ui/touch';
 import { STEPS, OFFER, DONE, REWARD } from './tutorialData';
 
 /** Quorum Square, the heart of Tepid Falls. */
@@ -82,6 +83,8 @@ export class Tutorial {
   }
 
   get active(): boolean { return this.phase === 'step'; }
+  /** The small phone key this step is about, if it is about one: a player who had hidden it finds it inside MORE (ui/touch.ts). */
+  get wants(): 'photo' | 'radio' | '' { const id = this.phase === 'step' ? STEPS[this.idx].id : ''; return id === 'photo' || id === 'radio' ? id : ''; }
   get done(): boolean { return !!this.best['tut.done']; }
   get paid(): boolean { return !!this.best['tut.paid']; }
 
@@ -171,8 +174,10 @@ export class Tutorial {
     if (this.phase === 'step') {
       const s = STEPS[this.idx], ines = s.who === 'Ines' && !this.townsfolk.on;
       let goal = s.goal, kb = s.kb, touch = s.touch;
+      // (With every button on the glass, or that one kept on it, there is no MORE to go through.)
+      if ((s.id === 'photo' || s.id === 'radio') && !viaMore(s.id)) touch = touch.replace(/^MORE, then (\w+)/, '$1 button');
       if (s.id === 'shop') { const pard = this.pardonsOpen(); if (!pard) { goal = 'Catch a fish from Pelican Pier.'; kb = 'G at the fishing sign'; touch = 'USE button'; } }
-      if (s.id === 'cross' && !progress.complete) { goal = 'Cross to Tepid Falls: take the ferry from Pelican Landing.'; kb = 'F on the dock, when the ferry is in'; touch = 'GET IN button on the dock'; }
+      if (s.id === 'cross' && !progress.complete) { goal = 'Cross to Tepid Falls: take the ferry from Pelican Landing.'; kb = 'F on the dock, when the ferry is in'; touch = 'USE button on the dock'; }
       return { who: ines ? 'Lou' : s.who, say: ines && s.old ? s.old : s.say, n: this.idx + 1, of: STEPS.length, goal, kb, touch, mode: 'step', phone };
     }
     return null;

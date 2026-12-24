@@ -385,6 +385,9 @@
 
 /* ── Objective strip ───────────────────────────────────────────────────── */
 
+/* The five pieces of the middle. Each has its own place, except on a phone with few buttons (below), where this is a column. */
+.hud-mid { display: contents; }
+
 .hud-objective {
   position: absolute;
   top: 0;
@@ -968,6 +971,7 @@
   padding: 0.2em 0.8em 0.25em;
 }
 .hud-timer.on { display: flex; }
+.hud-timer i { display: none; }
 .hud-timer b { font-family: var(--f-mono); font-weight: 600; font-size: 1.9em; line-height: 1; }
 .hud-timer.urgent b { color: var(--vermilion); }
 /* Subtitles for spoken clips (Settings > Accessibility): never more than two lines, above the mission line. */
@@ -1002,6 +1006,130 @@ body.acc-calm .hud-heat.a .hud-pips, body.acc-calm .hud-heat.b .hud-pips, body.a
 #hud.touch .hud-sub { bottom: 3.2em; font-size: 1.2em; max-width: calc(100% - 26em); }
 #hud.touch .hud-timer { top: 5.6em; }
 #hud.paused .hud-sub, #hud.paused .hud-timer { visibility: hidden; }
+
+/* ── Few (Settings > Buttons on the screen, the default on a phone since Dec 22 2026) ──────────────────
+   The corners say only what is news. The radar is smaller and its own ring carries condition and padding, so the figures come up
+   when they change, when they are bad, or (padding) when there is some. The speed ticket is the number and a thin fuel line. Cash
+   and the clock share one line. Everything needs .few, so All and every computer keep the full paperwork above. */
+
+#hud.few { --rule: 1.5px; }
+#hud.few .hud-slip { box-shadow: 0 0 0 1px rgba(20, 33, 61, 0.2); }
+#hud.few .hud-radar { width: 11.56em; height: 11.56em; }
+/* (Letters she can read at arm's length; the em here is this line's own.) */
+#hud.few .hud-turn { left: 0; top: 9.9em; max-width: 12.6em; font-size: 1.25em; gap: 0.4em; padding: 0.22em 0.55em 0.26em 0.4em; }
+/* The top middle is one column, each piece under the last: the objective, the clock or the meter, then whatever is there for a moment
+   (somebody speaking while a prompt has the bottom, a caption, the station just tuned to, the name of the place). */
+#hud.few .hud-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }
+#hud.few .hud-objective, #hud.few .hud-timer, #hud.few .hud-cc, #hud.few .hud-place, #hud.few .hud-radio { position: relative; inset: auto !important; flex: none; transform: none; }
+#hud.few .hud-objective { max-width: none; }
+#hud.few .hud-objective-tx { width: var(--ow, auto); }
+#hud.few .hud-timer b { font-size: 1.7em; }
+#hud.few .hud-timer.lv { padding-bottom: calc(0.25em + 4px); }
+#hud.few .hud-timer.lv i { display: block; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--teal, #2a9d8f); transform-origin: 0 50%; }
+#hud.few .hud-timer.lv.urgent i { background: var(--vermilion); }
+#hud.few .hud-place:not(.on), #hud.few:not(.tuned) .hud-radio { display: none; }
+/* (Its own style says absolute: without the !important it would lie on the objective. With a clock or a meter up it is only the station's name.) */
+#hud.few .hud-radio { position: relative !important; font-size: 12px !important; }
+#hud.few .hud-timer.on ~ .hud-radio { padding: 0.05em 0.8em 0.1em !important; font-size: 11px !important; }
+#hud.few .hud-timer.on ~ .hud-radio span, #hud.few.tuned .hud-timer.on ~ .hud-place { display: none !important; }
+#hud.few .hud-cc { max-width: max(23em, calc(100% - 132px - 37em)); font-size: 12px; }
+/* What somebody says: between the thumbs at the bottom, where the prompt's bar goes, or in the column above while a prompt is there.
+   Its place, width and size come from hud.ts (layLine). */
+#hud.few .hud-sub {
+  position: fixed;
+  left: var(--sx, 30%);
+  bottom: var(--fb, 12px);
+  box-sizing: border-box;
+  width: var(--sw, 40%);
+  max-width: none;
+  padding: 3px 10px 5px;
+  border-left-width: 3px;
+  transform: none;
+  font-size: var(--sf, 13px);
+  line-height: 1.18;
+}
+#hud.few .hud-sub b { display: inline; margin-right: 0.35em; white-space: nowrap; }
+#hud.few.saytop .hud-sub { position: relative; left: auto; bottom: auto; flex: none; align-self: flex-start; margin-left: calc(var(--sx, 30%) - max(14px, env(safe-area-inset-left))); }
+/* On foot with something to fire, MORE is as high as the notices: they stand left of it (--nr, from touch.ts), and under the column's second line. */
+#hud.few .hud-toasts { position: relative; right: var(--nr, 0px); }
+#hud.few .hud-reticle, #hud.few .hud-hitmark { top: calc(50% - var(--ry, 0px)); }
+
+/* Cash, clock, and the weather only when it is not fair. */
+#hud.few .hud-cash {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  column-gap: 0.75em;
+  min-width: 0;
+  padding: 0.2em 0.7em 0.24em;
+}
+#hud.few .hud-amt { font-size: 1.95em; line-height: 1.1; }
+#hud.few .hud-meta { display: contents; }
+#hud.few .hud-clock { padding-left: 0.6em; border-left: 1.5px solid var(--vermilion); font-size: 1.3em; line-height: 1.2; }
+#hud.few .hud-wx { grid-column: 1 / -1; font-size: 1.1em; line-height: 1.25; text-align: right; }
+#hud.few .hud-wx.fair { display: none; }
+/* "+ $480" steps out to the left of the slip for its two seconds. */
+#hud.few .hud-cash-top { position: absolute; right: 100%; top: 0; min-height: 0; margin-right: 0.6em; opacity: 1; }
+#hud.few .hud-delta { padding: 0.28em 0.6em 0.3em; background: var(--ink); color: var(--bone); white-space: nowrap; }
+
+/* Speed: the number, and a thin line for the tank. The words only when it is low or she is stopped at a pump. */
+#hud.few .hud-drive { left: 12.9em; gap: 0.4em; }
+#hud.few .hud-speed { width: auto; min-width: 8.6em; padding: 0.05em 0.7em 0.42em; }
+#hud.few .hud-speed-hd, #hud.few .hud-scale { display: none; }
+#hud.few .hud-speed-row { margin-top: 0; gap: 0.45em; }
+#hud.few .hud-mph { font-size: 3em; line-height: 1.05; }
+#hud.few .hud-mph-unit { font-size: 1.35em; }
+#hud.few .hud-fuel { margin-top: 0.1em; row-gap: 0.25em; }
+#hud.few .hud-fuel-e, #hud.few .hud-fuel-f, #hud.few .hud-fuel-lamp, #hud.few .hud-fuel-tx { display: none; }
+#hud.few .hud-fuel-bar { height: 3px; min-width: 0; border: 0; background: rgba(20, 33, 61, 0.2); }
+#hud.few .hud-fuel-bar::before { content: none; }
+#hud.few .hud-fuel.low .hud-fuel-lamp, #hud.few .hud-fuel.low .hud-fuel-tx, #hud.few .hud-fuel.pump .hud-fuel-tx { display: block; }
+#hud.few .hud-fuel.low .hud-fuel-bar, #hud.few .hud-fuel.pump .hud-fuel-bar { height: 5px; }
+#hud.few .hud-vname { font-size: 1.45em; }
+
+/* Condition and padding: beside the radar's lower edge, only when there is something to say. */
+#hud.few .hud-vitals { left: 12.9em; top: 9.1em; flex-direction: row; gap: 0.4em; }
+#hud.few .hud-vital { display: none; }
+#hud.few .hud-vitals.news .hud-vital:first-child, #hud.few .hud-vitals.pad .hud-vital:last-child { display: flex; font-size: 1.4em; }
+
+/* The weapon slip moves up under the smaller radar, and under the turn line while there is one. */
+#hud.few .hud-arm { top: calc(max(10px, env(safe-area-inset-top)) + 12.3em); min-width: 9.6em; padding: 0.18em 0.6em 0.24em; }
+#hud.few .hud-arm-name { font-size: 1.35em; }
+#hud.few .hud-arm-mag { font-size: 1.7em; }
+#hud.few .hud-turn.on ~ .hud-right .hud-arm { top: calc(max(10px, env(safe-area-inset-top)) + 17.6em); }
+
+/* Left-handed, on foot and armed, the thumb's stack is where they go: beside the radar instead (on foot there is no speed there). */
+body.pc-aside #hud.few .hud-right .hud-arm, body.pc-aside #hud.few .hud-turn.on ~ .hud-right .hud-arm { left: calc(max(14px, env(safe-area-inset-left)) + 12.9em); top: max(10px, env(safe-area-inset-top)); }
+body.pc-aside #hud.few .hud-turn { left: 10.3em; top: 4em; }
+body.pc-aside #hud.few .hud-vitals { top: 10.2em; }
+body.pc-aside.pc-tray #hud.few .hud-turn, body.pc-aside.pc-tray #hud.few .hud-vitals, body.pc-aside #hud.few.saytop .hud-turn { visibility: hidden; }
+
+/* MORE is open over the notices: they wait. The station just tuned to has the top of the column to itself, clear of the tray. */
+body.pc-tray #hud.few .hud-toasts { visibility: hidden; }
+body.pc-tray #hud.few.tuned .hud-objective, body.pc-tray #hud.few.tuned .hud-timer, body.pc-tray #hud.few.tuned .hud-cc, body.pc-tray #hud.few.tuned .hud-place { display: none; }
+
+/* Held upright the pieces stand in rows: the radar with cash, heat and speed beside it; the middle column across the whole width; then
+   the turn line and the weapon on the left and the notice on the right; and the picture. */
+@media (max-width: 560px) {
+  #hud.few .hud-heat { padding: 0.15em 0.6em; }
+  #hud.few .hud-heat-word { font-size: 1.5em; }
+  #hud.few .hud-pip { width: 1.1em; height: 1.55em; }
+  #hud.few .hud-drive { top: 7.7em; }
+  #hud.few .hud-vitals { left: 23em; top: 7.7em; flex-direction: column; gap: 0.2em; }
+  #hud.few .hud-vitals.news ~ .hud-drive .hud-vname, #hud.few .hud-vitals.pad ~ .hud-drive .hud-vname { display: none; }
+  #hud.few .hud-drive { flex-direction: row-reverse; align-items: flex-start; }
+  #hud.few .hud-mid { top: 12.6em; }
+  #hud.few .hud-cc { max-width: 100%; }
+  #hud.few .hud-turn { top: 17.04em; }
+  #hud.few .hud-arm { top: calc(max(10px, env(safe-area-inset-top)) + 21.3em); }
+  #hud.few .hud-turn.on ~ .hud-right .hud-arm { top: calc(max(10px, env(safe-area-inset-top)) + 28.2em); }
+  #hud.few .hud-toasts { position: fixed; right: max(14px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 21.3em); }
+  /* A caption goes over the bar; and while somebody speaks up here, or the card about turning the phone is up, that lower row waits. */
+  #hud.few .hud-cc { position: absolute; inset: auto 0 calc(var(--fb, 12px) - max(12px, env(safe-area-inset-bottom)) + 62px) !important; margin: 0 auto; }
+  #hud.few.saytop .hud-toasts, #hud.few.saytop .hud-turn, #hud.few.saytop .hud-arm,
+  body.pc-turn #hud.few .hud-toasts, body.pc-turn #hud.few .hud-turn, body.pc-turn #hud.few .hud-arm { visibility: hidden; }
+}
 
 /* Asked for less motion: money and stamps fade in place. */
 @media (prefers-reduced-motion: reduce) {

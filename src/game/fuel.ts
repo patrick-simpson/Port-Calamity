@@ -83,6 +83,8 @@ export class Fuel {
   readonly spots: Spot[] = [];
   readonly doors: { x: number; z: number; st: StationSite }[] = [];
   private filling: Filling | null = null;
+  /** Stopped at a pump or a charger, as of the last look: a phone's speed slip has the tank in words then. */
+  private atPump = false;
   private told = 0;
   private first: boolean;
   /** The mission or job running last frame (its id), to see a new one start. */
@@ -182,10 +184,11 @@ export class Fuel {
     if (now >= LOW) { if (this.lowCar === v) this.lowCar = null; if (this.emptyCar === v) this.emptyCar = null; }
 
     const pct = Math.round(now * 100);
-    hud.fuel(now, t.ev ? `${pct}% · ${Math.round(rangeMi(v, t))} mi` : `${pct}% · ${(now * t.cap).toFixed(1)} gal`, now < LOW, t.ev);
+    hud.fuel(now, t.ev ? `${pct}% · ${Math.round(rangeMi(v, t))} mi` : `${pct}% · ${(now * t.cap).toFixed(1)} gal`, now < LOW, t.ev, this.atPump);
 
     if (this.filling) { this.fill(dt); return; }
     const slow = Math.abs(v.speed) < 1.2;
+    this.atPump = false;
     if (!slow) return;
 
     // At a pump or a charger.
@@ -195,6 +198,7 @@ export class Fuel {
       if (d < (s.kind === 'gas' ? PUMP_R : CHARGER_R) && d < sd) { sd = d; spot = s; }
     }
     if (spot) {
+      this.atPump = true;
       const name = v.spec.name, st = spot.st;
       if (spot.kind === 'gas') {
         if (t.ev) {

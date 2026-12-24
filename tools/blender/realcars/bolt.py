@@ -96,7 +96,7 @@ def run():
 
 # Colours are linear albedo. Paint takes its colour from the game.
 GRILLE = (.185, .19, .205)
-CLAD, GLOSS, DARK, CHROME, RUBBER = .024, .010, .004, .85, .012
+CLAD, GLOSS, DULL, DARK, CHROME, RUBBER = .024, .010, .012, .004, .85, .012
 SILVER = (.62, .63, .64); BLUE = (.02, .16, .42); LIGHT = (.30, .29, .27); SEAT = (.40, .385, .355)
 AMBER = (1., .36, .03); CLEAR = (.85, .87, .9); RED = (.42, .010, .008); REDHOT = (.80, .022, .016); REDDARK = (.075, .003, .003)
 
@@ -348,10 +348,12 @@ def recipe(sp, g):
                  ('Refl_Red', r.intersection(box(0, 0, 4.747, 2)), 'trim', RED),
                  ('Strip_Tail', PG('Strip_Tail').buffer(.001), 'chrome', CHROME), ('Strip', U(.006, 'Strip_F', 'Strip_R'), 'chrome', CHROME), ('Clad', unary_union([U(.012, *black).buffer(.002), notch]), 'trim', CLAD)]
         rows = [np.c_[hs, cz(hs)], np.c_[hs, cz(hs) - .16], np.c_[hs, .50 + 0 * hs], np.c_[np.linspace(.42, 1.05, 30), np.interp(np.linspace(.42, 1.05, 30), [.42, .50, .60, .72, 1.0], [.368, .408, .494, .53, .57])]] + [np.asarray(l) for l, _o in sp['Bumper_Rear']['lines']]
-        add(regions(LOW, whole, areas, ('paint', None), lines=rows, h=.62, blur=.08, tol=.0150, emax=.8, open_=ends))
         F_ = dict(rings=FLAT, h=.42, emax=.60, tol=.0055, min_edge=.02, blur=.02, blurall=True, wide=.006); top = dict(F_, tol=.0068, gap=-.014)
-        add(panel(sp['Hood'], mat='paint', **top)); sp['Pillar_Rail']['bump'] = sp['Roof']['bump'] = None; rail = add(panel(sp['Pillar_Rail'], mat='paint', **top)); roof = add(panel(sp['Roof'], mat='paint', **top))
+        hood = add(panel(sp['Hood'], mat='paint', **top)); q = hood['V']; q = q[(q[:, 0] > .58) & (q[:, 1] > .1)]       # the corners of its front edge: the grille gets points there too, and tuck() lays them just under it
+        skin = add(regions(LOW, whole, areas, ('paint', None), lines=rows, pts=LOW.inv(q), h=.62, blur=.08, tol=.0150, emax=.8, open_=ends))
+        sp['Pillar_Rail']['bump'] = sp['Roof']['bump'] = None; rail = add(panel(sp['Pillar_Rail'], mat='paint', **top)); roof = add(panel(sp['Roof'], mat='paint', **top))
         glass = {k: add(panel(sp[k], mat='glass', **dict(F_, gap=g_, off=0., tol=.0065))) for k, g_ in (('Windscreen', -.012), ('Hatch_Glass', -.030))}
+        tuck(roof, [glass['Windscreen']], .001)
         # The spoiler grows out of the back edges of roof and pillar: it starts at their own points (same place, same normal, so
         # they become one point in the file and no line of daylight can open between them), runs to the big car's back edge and
         # its outer end to the corner of the rear glass, and is closed underneath as far as the glass. The normals of the back
@@ -365,8 +367,9 @@ def recipe(sp, g):
         band = Polygon(biggest(U(.010, 'Frame_Front', 'Frame_Rear', 'Frame_Tri', 'Quarter_Black', 'Hatch_Fin', 'Chrome_Front', 'Chrome_Rear', 'Chrome_Tri', 'Chrome_Quarter')).exterior).buffer(.008)
         more = lambda dx, dz, *b: translate(band.intersection(box(*b)), dx, dz); band = unary_union([band, more(0, -.03, -1., 0, 0, 3), more(0, -.012, -2.62, 0, -1., 3), more(.018, 0, -3.1, 1.15, -2.6, 1.32)])      # it reaches in behind the painted skins round it: one could look between the two
         # The bright line round the panes is light gray plastic here, not chrome: so close to black a mirror shows the warm street in it, and it turned copper on dark cars.
-        add(regions(g['SIDE'], band, [('Bright', U(.006, 'Chrome_Front', 'Chrome_Rear', 'Chrome_Quarter', 'Chrome_Tri').buffer(.001), 'trim', (.44, .45, .46))] + [('Glass_' + k, PG('Glass_Side_' + k), 'glass', None) for k in 'FRT'], ('gloss', GLOSS), h=.6, tol=.0132, emax=.8, name='Band'))
-        add(panel(sp['Wedge'], mat='gloss', tint=GLOSS, **dict(F_, tol=.004, gap=-.006)))
+        # The black round it and at the foot of the pillar is dull for the same reason: big flat triangles of piano black mirror one patch of the brick street each.
+        band = add(regions(g['SIDE'], band, [('Bright', U(.006, 'Chrome_Front', 'Chrome_Rear', 'Chrome_Quarter', 'Chrome_Tri').buffer(.001), 'trim', (.44, .45, .46))] + [('Glass_' + k, PG('Glass_Side_' + k), 'glass', None) for k in 'FRT'], ('trim', DULL), h=.6, tol=.0132, emax=.8, name='Band'))
+        wedge = add(panel(sp['Wedge'], mat='trim', tint=DULL, **dict(F_, tol=.004, gap=-.006))); tuck(hood, [*skin, wedge], .001)       # no row of dashes along the front edge of the hood
         for q in (oval('Badge_Front', sp['Badge_Front_Gold']['S'], (0., .757), .066, .030, .010, False, n=8)[1], oval('Badge_Rear', sp['Badge_Rear_Gold']['S'], (0., 1.0665), .076, .031, .010, False, n=8)[1]):
             q['mat'] = 'trim'; e = [q['F'][i][q['F'][i] != 8] for i in range(8)]; q['F'] = np.array([(0, *f) for f in e if 0 not in f]); add(tidy(q))       # eight corners and no middle point
         # the plate: light, with a dark rim, or a white car would swallow it
@@ -377,7 +380,14 @@ def recipe(sp, g):
         V = np.r_[cup(-.722, 1.), cup(-.605, .92), [(-.548, *c)]]; N = np.r_[out_, unit(out_ + [.55, 0, 0]), [(1., 0, 0)]]
         for nm, ix, mat, t_ in (('Mirror_Cap', (0, 1, 2), 'paint', None), ('Mirror_Body', (3, 4, 5), 'gloss', GLOSS)):
             F = np.array([f for i in ix for j in [(i + 1) % 6] for f in ((i, i + 6, j + 6), (i, j + 6, j), (i + 6, 12, j + 6))]); f = V[F]; w = (np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0]) * N[F].mean(1)).sum(1) < 0; F[w] = F[w][:, ::-1]; add(raw(nm, mat, V, F, N=N, tint=t_, flat=False))
-        F = np.array([(0, i, i + 1) for i in range(1, 5)]); f = V[F]; F = F[:, ::-1] if np.cross(f[0, 1] - f[0, 0], f[0, 2] - f[0, 0])[0] > 0 else F; add(raw('Mirror_Glass', 'chrome', V, F, N=np.tile([-1., 0, 0], (13, 1)), tint=.16, flat=False)); add(grid(sp['Mirror_Foot'], 2, 3, mat='gloss', tint=GLOSS, out=(-.6, .84, 1.015)))
+        F = np.array([(0, i, i + 1) for i in range(1, 5)]); f = V[F]; F = F[:, ::-1] if np.cross(f[0, 1] - f[0, 0], f[0, 2] - f[0, 0])[0] > 0 else F; add(raw('Mirror_Glass', 'chrome', V, F, N=np.tile([-1., 0, 0], (13, 1)), tint=.16, flat=False))
+        # Its foot. In the dashboard view the game draws this level round the driver behind a plain cab, whose door panel is further
+        # out than the skin here: a foot that begins at the skin stood out of the panel. So it begins inside the panel, and the
+        # last stretch to the skin is a collar that slopes up and back so steeply that the driver only gets to see its back,
+        # which is not drawn. `check` tells (look.inside).
+        V = sp['Mirror_Foot']['G'][[3, -1]][:, [0, 11, 21]].reshape(-1, 3); N = np.array([(.97, .24, 0), (-.24, .2, .95), (-.35, .3, -.88)])
+        V = np.r_[V, [(-.475, .736, 1.050), (-.715, .732, 1.085), (-.715, .760, .965)]]; N = np.r_[N, N, N]
+        add(raw('Mirror_Foot', 'trim', V, facing(V, [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5), (0, 1, 7), (0, 7, 6), (1, 2, 8), (1, 8, 7)], N), N=N, tint=DULL, flat=False))
         add(grid(sp['Aerial'], 3, 2, mat='paint', out=(-2.5, 0, 1.5)))
         add(raw('Foot_Back', 'trim', np.array([(.02, .715, .925), (-.76, .715, .995), (-.76, .715, 1.04), (-.03, .685, 1.02)]), np.array([(0, 1, 2), (0, 2, 3)]), N=np.tile([0., 1., 0], (4, 1)), tint=.012, flat=False))      # dark behind the small holes at the foot of the front pillar
         # a dark wall across the car just inside the rear shoulders, showing both ways: from behind one looked in between body and side window and out at the front

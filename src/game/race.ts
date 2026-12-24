@@ -32,6 +32,7 @@ import { taper, type RaceDef } from './activities';
 import type { Markers, Pt } from './script';
 import { BUILT_LOCAL, BUILT_ROUTE0 } from '../net/protocol';
 import { Rivals } from './rivals';
+import { viaMore } from '../ui/touch';
 
 /** Seconds others have to drive to the marker after a call. */
 export const JOIN_S = 30;
@@ -178,10 +179,13 @@ export class Racing {
     const rec = this.record(at), mine = save.data.best['race:' + at.name];
     const many = this.link && at.idx < BUILT_LOCAL ? this.link.others().length : 0;
     const what = `${at.laps > 1 ? `${at.laps} laps · ` : ''}par ${fmt(at.par * 1000)}`;
-    const recT = rec ? ` · record ${fmt(rec.race)} by ${rec.raceBy}${at.laps > 1 ? `, lap ${fmt(rec.lap)} by ${rec.lapBy}` : ''}` : ' · no record yet';
+    // (A phone has a HORN button, not an H, and room for the start of a line: what the button does comes before the record.)
+    const horn = g.input.touch ? (viaMore('horn') ? 'MORE, then HORN:' : 'HORN:') : '';
+    const recT = rec ? ` · record ${fmt(rec.race)} by ${rec.raceBy}${at.laps > 1 ? `, lap ${fmt(rec.lap)} by ${rec.lapBy}` : ''}` : horn ? '' : ' · no record yet';
     if (!many && g.input.eat('horn')) this.withRivals = !this.withRivals;
-    const riv = many ? '' : this.withRivals ? ` · ${this.rivalCount} rivals ([H] time trial alone)` : ' · time trial ([H] add rivals)';
-    this.prompt = `[G] ${many ? 'Call a race' : 'Race'}: "${at.name}" · ${what}${recT}${mine !== undefined && rec?.raceBy !== 'you' ? ` · your best ${fmt(mine * 1000)}` : ''}${riv}`;
+    const riv = many ? '' : horn ? (this.withRivals ? ` · ${this.rivalCount} rivals. ${horn} race alone` : ` · time trial. ${horn} add rivals`)
+      : this.withRivals ? ` · ${this.rivalCount} rivals ([H] time trial alone)` : ' · time trial ([H] add rivals)';
+    this.prompt = `[G] ${many ? 'Call a race' : 'Race'}: "${at.name}" · ${what}${horn ? riv : ''}${recT}${mine !== undefined && rec?.raceBy !== 'you' ? ` · your best ${fmt(mine * 1000)}` : ''}${horn ? '' : riv}`;
     if (g.input.eat('interact')) this.call(at);
   }
 

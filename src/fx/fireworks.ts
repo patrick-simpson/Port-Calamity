@@ -23,6 +23,7 @@ import { money } from '../core/util';
 import { WATER_Y, groundAt, isWater } from '../world/plan';
 import { fwBoom, fwCrackle, fwLift } from '../audio/fireworks';
 import { ACC } from '../core/access';
+import { viaMore } from '../ui/touch';
 
 // ── Calendar ─────────────────────────────────────────────────────────────────
 
@@ -878,17 +879,22 @@ export class Fireworks {
         if (p.money < BOX_PRICE) { if (this.told <= 0) { this.told = 4; g.hud.toast(`Pier-o-Technics wants ${money(BOX_PRICE)}. They do not take IOUs; IOUs are flammable.`, 4); } }
         else {
           p.money -= BOX_PRICE; this.boxes += BOX_SHELLS;
-          g.hud.toast(`A box of ${BOX_SHELLS}. Press L (or the rocket button) to light one where you stand. Point it at the sky, not at Gerald.`, 6);
+          const how = g.input.touch ? (viaMore('light') ? 'MORE, then FIREWORK, lights one' : 'The rocket button lights one') : 'Press L (or the rocket button) to light one';
+          g.hud.toast(`A box of ${BOX_SHELLS}. ${how} where you stand. Point it at the sky, not at Gerald.`, 6);
         }
       }
     } else if (this.prompting) { g.hud.prompt(null); this.prompting = false; }
     this.touchButton();
   }
 
+  private readonly light = (): void => { this.lightOne(); };
+
   /** On a touch screen, a round rocket button while she has fireworks and is on foot. */
   private touchButton(): void {
     const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-    const want = coarse && this.boxes > 0 && this.game.state === 'play' && !this.game.player.vehicle;
+    let want = coarse && this.boxes > 0 && this.game.state === 'play' && !this.game.player.vehicle;
+    // With few buttons on the screen it is one of the keys inside MORE (ui/touch.ts); the round one is All's.
+    if (coarse && this.game.touchUI.offer('light', want, this.light)) want = false;
     if (!want) { if (this.btn && this.btn.style.display !== 'none') this.btn.style.display = 'none'; return; }
     if (!this.btn) {
       const b = document.createElement('button');
