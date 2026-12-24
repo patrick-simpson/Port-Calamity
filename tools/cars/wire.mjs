@@ -147,7 +147,7 @@ else {
 // ── Which kerbs and lanes get one (vehicleSpecs.ts realCar): off, none; on, a share, by place alone ──
 {
   const spots = []; for (let i = 0; i < 40000; i++) spots.push([(i * 7.31) % 1900 - 950, (i * 13.77) % 2100 - 900]);
-  check(C.REAL_CARS === false, 'the three are switched off (REAL_CARS)');
+  check(C.REAL_CARS === true, 'the three are switched on (REAL_CARS)');
   check(C.KINDS.every((k) => spots.slice(0, 500).every(([x, z]) => C.realCar(k, x, z, false) === k)), 'off, every car is what the dice said');
   const share = (k) => spots.filter(([x, z]) => C.realCar(k, x, z, true) !== k).length / spots.length;
   const s = { pickup: share('pickup'), sedan: share('sedan'), hatch: share('hatch') };

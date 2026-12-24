@@ -334,11 +334,11 @@ export const FEET_UP: Partial<Record<VehicleKind, boolean>> = { outback: true, r
 export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75 };
 
 /**
- * THE SWITCH for the F-150, the Outback and the RAV4 in this page's own streets: off until their models exist. Off, nothing
+ * THE SWITCH for the F-150, the Outback and the RAV4 in this page's own streets: on since Dec 23, 2026, when their models came in. Off, nothing
  * here ever makes one (traffic, the kerbs, jobs), and every street is exactly what it was. It does not matter to the others'
  * cars: a page always understands one that arrives from another player, can be driven off in it, and passes it on.
  */
-export const REAL_CARS: boolean = false;
+export const REAL_CARS: boolean = true;
 /**
  * Phones (the low preset) draw those three as the older kind each goes by (baseKind), stretched to its size, for good, and
  * never fetch their file. Off: only until the file is there. For a phone that proves slower with three more kinds in the street.
