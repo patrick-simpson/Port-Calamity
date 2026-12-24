@@ -35,7 +35,9 @@ import { waterLevelAt } from '../world/mainland';
 import { AQUA_S, roads } from '../world/roadCond';
 import { heaveAt } from '../world/seasonData';
 import type { Box, Prop } from '../world/collide';
-import { CarDamage, LooseParts, damageShader, dent, landMark, mark, partCaps, scrape, shaderValues, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
+import { DentTable } from './dentTex';
+import { fold, foldAt, pushAt, ROW_N, WIDE, type CarShape } from './dents';
+import { CarDamage, LooseParts, damageShader, dent, landMark, partCaps, rowValues, scrape, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
 
 const STEP = 1 / 120;
 /** Heavier than real gravity: jumps land sooner and cars feel planted. */
@@ -135,6 +137,8 @@ interface SetParts {
   lampGeo: THREE.BufferGeometry | null;
   rim: number;
   sections: boolean;
+  /** Where its metal and glass are, for the dents; null for a model that is drawn without them. */
+  shape: CarShape | null;
 }
 
 // Instance buffers are only sent to the GPU when what is written into them differs from what is already there.
@@ -157,10 +161,17 @@ function put4(a: Float32Array, k: number, x: number, y: number, z: number, w: nu
   a[k] = x; a[k + 1] = y; a[k + 2] = z; a[k + 3] = w;
   return a[k] !== o0 || a[k + 1] !== o1 || a[k + 2] !== o2 || a[k + 3] !== o3;
 }
-const D_MAT = 1, D_COL = 2, D_DIRT = 4, D_LAMP = 8, D_LAMP2 = 16, D_WHEEL = 32, D_RIM = 64, D_DMG = 128;
+const D_MAT = 1, D_COL = 2, D_DIRT = 4, D_LAMP = 8, D_LAMP2 = 16, D_WHEEL = 32, D_RIM = 64;
 const DMG_TEST = typeof location !== 'undefined' && new URLSearchParams(location.search).get('dmgtest') === '1';
-/** One car's damage numbers for the shader (carDamage.ts shaderValues): aDmg then aDmh. */
-const _dmgV = new Float32Array(8);
+/** One car's row of the dent table (carDamage.ts rowValues). */
+const _dmgV = new Float32Array(ROW_N), _bent = { x: 0, z: 0 };
+/** A car's file in the dents' terms: its far level has the windows and nothing else for glass. */
+function carShape(a: VehicleAsset): CarShape {
+  const l = a.lods[a.lods.length - 1], sp = SPECS[a.kind];
+  l.paint.computeBoundingBox(); l.glass?.computeBoundingBox();
+  const p = l.paint.boundingBox!, g = l.glass?.boundingBox ?? null;
+  return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, axle: sp.wheelbase / 2 };
+}
 const _fit = new Float32Array(16);
 /** A car's matrix with its body stretched along its own three axes (KindBatch.fit). */
 function fitted(m: Float32Array, f: THREE.Vector3): Float32Array {
@@ -203,7 +214,7 @@ interface DrawSet {
   sections: boolean;
   mats: Float32Array;
   cols: Float32Array;
-  /** Per instance: dust, 0 to 1 (the paint shader's aDirt). */
+  /** Per instance: dust, 0 to 1, with the finish and the row of the dent table on top (the shaders' aDirt). */
   dirt: Float32Array;
   dirtAttr: THREE.InstancedBufferAttribute | null;
   /** Per instance: head, tail, brake, reverse; then left indicator, right indicator, daytime strip. */
@@ -219,9 +230,6 @@ interface DrawSet {
   dirty: number;
   /** The buffers registered with core/flip.ts, to take back out when the set is rebuilt. */
   flips: THREE.BufferAttribute[];
-  /** Per instance: the damage (carDamage.ts), zones and the rest. Zero for clean cars and at the far level. */
-  dmg: Float32Array | null; dmh: Float32Array | null;
-  dmgAttr: THREE.InstancedBufferAttribute | null; dmhAttr: THREE.InstancedBufferAttribute | null;
 }
 
 interface KindBatch {
@@ -253,6 +261,8 @@ class Car implements Vehicle {
   health = 100;
   /** Dents, glass, lamps, bumpers, tyres (carDamage.ts). Null until the first hit. */
   dmg: CarDamage | null = null;
+  /** Its row in the dent table, from 1 (dentTex.ts). Only good while the table says so too. */
+  dentRow = 0;
   onGround = true;
   airTime = 0;
   slip = 0;
@@ -863,7 +873,7 @@ function screenMirror(m: THREE.Material): void {
 function burnable(m: THREE.Material, part: 'glass' | 'detail'): void {
   chain(m, '|burn', (sh) => {
     sh.vertexShader = 'attribute float aDirt;\nvarying float vBurnt;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-      vBurnt = step( 2.5, floor( aDirt * 0.5 ) );${part === 'detail' ? '\n      vPbr = mix( vPbr, vec3( 0.92, 0.0, 0.0 ), vBurnt );' : ''}`);
+      vBurnt = step( 2.5, floor( ( aDirt - 8.0 * floor( aDirt * 0.125 ) ) * 0.5 ) );${part === 'detail' ? '\n      vPbr = mix( vPbr, vec3( 0.92, 0.0, 0.0 ), vBurnt );' : ''}`);
     sh.fragmentShader = '#define SNOW_SCALE ( 1.0 - vBurnt )\nvarying float vBurnt;\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       diffuseColor.rgb = mix( diffuseColor.rgb, ${part === 'glass' ? 'vec3( 0.012, 0.011, 0.01 )' : 'vec3( 0.028, 0.025, 0.022 ) * ( 0.7 + 0.6 * fract( sin( dot( floor( vViewPosition.xy * 9.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) )'}, vBurnt );`)
@@ -916,8 +926,9 @@ function sheen(mat: THREE.MeshStandardMaterial, sky: { value: THREE.Color }, key
     if (grad > 0) vs = 'attribute float aSky;\nvarying float vSky;\n' + vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSky = aSky;');
     // Dust: a per-car amount (aDirt), thin over the whole body and thick along the sills where the road throws it.
     // It dulls the colour toward road dust, roughens the base and takes the lacquer's shine away with it.
-    // (aDirt also carries a player's paint finish, two per step: 0 as the colour says, 1 solid, 2 metallic (game/looks.ts), 3 burnt out (CHAR_PAINT).)
-    if (dirt) vs = 'attribute float aDirt;\nvarying float vDirt;\nvarying float vFin;\nvarying vec3 vChP;\n' + vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFin = floor(aDirt * 0.5);\nvDirt = (aDirt - 2.0 * vFin) * (0.2 + 0.8 * (1.0 - smoothstep(0.25, 1.0, position.y)));\nvChP = position;');
+    // (aDirt also carries a player's paint finish, two per step: 0 as the colour says, 1 solid, 2 metallic (game/looks.ts), 3 burnt out (CHAR_PAINT);
+    // and over that, eight per step, the car's row in the dent table (dentTex.ts), 0 for a clean one.)
+    if (dirt) vs = 'attribute float aDirt;\nvarying float vDirt;\nvarying float vFin;\nvarying vec3 vChP;\n' + vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat dDust = aDirt - 8.0 * floor(aDirt * 0.125);\nvFin = floor(dDust * 0.5);\nvDirt = (dDust - 2.0 * vFin) * (0.2 + 0.8 * (1.0 - smoothstep(0.25, 1.0, position.y)));\nvChP = position;');
     if (flake) vs = 'varying vec3 vObj;\n' + vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
     // Baked occlusion (the textured levels): it darkens the colour the way the vertex bake did, softened on paint,
     // and three.js takes it out of the ambient light and the reflections besides.
@@ -1181,8 +1192,9 @@ export class Vehicles implements VehiclesApi {
    * the showroom level, then for the street level. Made when the first textured kind arrives.
    */
   private texMats: THREE.Material[] | null = null;
-  /** Dents and broken glass drawn on the near and street levels (not on phones; `?dmg=0` turns them off, for timing). */
+  /** Dents and broken glass drawn, on every level and preset (`?dmg=0` turns them off, for timing), and their table. */
   private dmgOn = false;
+  private dents: DentTable | null = null;
   /** Bumpers lying in the road. */
   private loose!: LooseParts;
   /** The fx generator as a field, so the parts' step does not make a closure each frame. */
@@ -1309,10 +1321,12 @@ export class Vehicles implements VehiclesApi {
     this.mirror(this.paneMat, 1.4, true);
     for (const m of [this.glassMat, this.glassTintMat, this.paneMat]) burnable(m, 'glass');
     burnable(this.detailMat, 'detail');
-    this.dmgOn = !low && new URLSearchParams(location.search).get('dmg') !== '0';
+    this.dmgOn = new URLSearchParams(location.search).get('dmg') !== '0';
     if (this.dmgOn) {
-      damageShader(this.bodyMat, 'paint'); damageShader(this.bodyNear, 'paint'); damageShader(this.detailMat, 'detail');
-      damageShader(this.paneMat, 'glass'); damageShader(this.glassTintMat, 'glass');
+      const u = (this.dents = new DentTable(low ? 24 : 64, game.renderer)).uniform;
+      damageShader(this.bodyMat, 'paint', low, u); damageShader(this.detailMat, 'detail', low, u); damageShader(this.glassTintMat, 'glass', true, u);
+      // (On a phone the near body is the same material, and no pane is seen through.)
+      if (!low) { damageShader(this.bodyNear, 'paint', false, u); damageShader(this.paneMat, 'glass', false, u); }
     }
     this.loose = new LooseParts(game.scene, game.quality.shadows, this.dmgOn);
     // ?glb=0 keeps every kind procedural, for comparing.
@@ -1355,7 +1369,7 @@ export class Vehicles implements VehiclesApi {
     this.seat(c);
     this.cars.push(c);
     // `?dmgtest=1`: every car starts battered somewhere, for timing the damage (tools/lead/rafprobe.mjs --query dmgtest=1).
-    if (DMG_TEST) { const a = this.rand() * 6.283; c.dmg = new CarDamage(); dent(c.dmg, Math.sin(a) * c.hw, Math.cos(a) * c.hl, c.hl, c.hw, 12 + this.rand() * 14, () => this.rand()); }
+    if (DMG_TEST) { const a = this.rand() * 6.283; c.dmg = new CarDamage(); dent(c.dmg, Math.sin(a) * c.hw, Math.cos(a) * c.hl, c.hl, c.hw, 12 + this.rand() * 14, () => this.rand()); for (let k = 0; k < 6; k++) foldAt(c.dmg.dents, Math.sin(a + k * 1.05) * c.hw, Math.cos(a + k * 1.05) * c.hl, c.hl, c.hw, 9); }
     return c;
   }
 
@@ -1865,7 +1879,11 @@ export class Vehicles implements VehiclesApi {
       if (land > 1.2 && wasAir > 0.08) {
         c.suspV += Math.min(land, 14) * 0.2;
         // The zone that takes it is the one it always was; the end that came down first also gets a mark, drawn only.
-        if (land > 6.5 && this.impact(c, land * 0.45, null, c.x, c.z, land > 11 ? (land - 11) * 2 : 0) && c.dmg && !c.wreck && !c.puppet && !c.shared) landMark(c.dmg, landF >= landR, land);
+        if (land > 6.5) {
+          this.hitOn = 2;
+          if (this.impact(c, land * 0.45, null, c.x, c.z, land > 11 ? (land - 11) * 2 : 0) && c.dmg && !c.wreck && !c.puppet && !c.shared) landMark(c.dmg, landF >= landR, land);
+          this.hitOn = 0;
+        }
       }
     } else {
       if (c.airTime === 0) {
@@ -1965,14 +1983,14 @@ export class Vehicles implements VehiclesApi {
     if (c.hitT > 0) {
       if (speed < c.hitPeak + HARD_HIT) {
         // A second wall at another angle (an inside corner) costs nothing more, but the car must show it: one mark, drawn only.
-        if (!c.hitMark && (nx !== 0 || nz !== 0) && nx * c.hitNx + nz * c.hitNz < 0.7071 && (c.hitNx !== 0 || c.hitNz !== 0)) { c.hitMark = true; this.drawMark(c, x, z, speed); }
+        if (!c.hitMark && (nx !== 0 || nz !== 0) && nx * c.hitNx + nz * c.hitNz < 0.7071 && (c.hitNx !== 0 || c.hitNz !== 0)) { c.hitMark = true; this.foldDent(c, x, z, speed, nx, nz); }
         return false;
       }
       damage = Math.max(0, damage - c.hitDmg);
     } else { c.hitDmg = 0; c.hitMark = false; }
     c.hitT = 0.2; c.hitPeak = speed; c.hitDmg += damage; c.hitNx = nx; c.hitNz = nz;
     c.health = Math.max(0, c.health - damage);
-    this.dentAt(c, x, z, speed);
+    this.dentAt(c, x, z, speed, nx, nz);
     this.game.emit('impact', { vehicle: c, speed, other, x, z });
     return true;
   }
@@ -1981,20 +1999,31 @@ export class Vehicles implements VehiclesApi {
    * Where a hit lands on the car (world x, z): the zone there takes the dent, and whatever broke is thrown about.
    * A puppet (another player's car, drawn here) is dented by its own browser and arrives in its state frames.
    */
-  private dentAt(c: Car, x: number, z: number, speed: number): void {
+  private dentAt(c: Car, x: number, z: number, speed: number, nx: number, nz: number): void {
     if (c.wreck || c.puppet || c.shared) return;
     const dx = x - c.x, dz = z - c.z, s = Math.sin(c.h), co = Math.cos(c.h);
     const d = c.dmg ?? (c.dmg = new CarDamage());
     const r = dent(d, dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed, this.rnd, partCaps(c.spec.kind));
+    this.foldDent(c, x, z, speed, nx, nz);
     this.debris(c, r.glass, r.lamps, r.dropped);
     if (r.tyre) this.tyreBurst(c, x, z);
   }
 
-  /** A mark on the car's panel at world (x, z) that is only drawn: nothing that drives the car reads it (carDamage.ts `mark`). */
-  private drawMark(c: Car, x: number, z: number, speed: number): void {
+  /**
+   * What struck the car, for its drawn dent (dents.ts), set by whoever works out the contact just before impact(): how far
+   * along the struck face its middle lies (from the car's middle, along (nz, -nx) of the normal), half its width, and the
+   * car's own change of speed. `hitOn`: 0 not known, 1 set, 2 nothing struck it (it landed).
+   */
+  private hitOn = 0; private hitT = 0; private hitW = 0; private hitV = 0;
+  /** The drawn dent of a hit at world (x, z) that pushed the car along (nx, nz). Nothing that drives the car reads it. */
+  private foldDent(c: Car, x: number, z: number, speed: number, nx: number, nz: number): void {
     if (c.wreck || c.puppet || c.shared) return;
-    const dx = x - c.x, dz = z - c.z, s = Math.sin(c.h), co = Math.cos(c.h);
-    mark(c.dmg ?? (c.dmg = new CarDamage()), dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed);
+    const d = (c.dmg ?? (c.dmg = new CarDamage())).dents, s = Math.sin(c.h), co = Math.cos(c.h), dx = x - c.x, dz = z - c.z;
+    if (this.hitOn === 2) { d.own = true; return; }
+    if (nx !== 0 || nz !== 0) {
+      const on = this.hitOn === 1;
+      fold(d, nx * co - nz * s, nx * s + nz * co, on ? this.hitT : dx * nz - dz * nx, on ? this.hitW : 1, on ? this.hitV : speed, c.hl, c.hw);
+    } else foldAt(d, dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed);
   }
 
   /** A tyre burst in a crash: the bang (audio/vehicles.ts listens) and a few chunks of rubber. Uses none of the car's random numbers. */
@@ -2014,7 +2043,7 @@ export class Vehicles implements VehiclesApi {
           g ? 26 : 8, g ? 0xcfe3ea : 0xf2f0ea, g ? 3.5 : 2.5);
       }
     }
-    // (On a phone, and with ?dmg=0, the car keeps bumpers, doors and bonnet in the picture, and LooseParts does not draw them.)
+    // (With ?dmg=0 the car keeps bumpers, doors and bonnet in the picture, and LooseParts does not draw them.)
     if (dropped & 1) this.loose.drop(c.x, c.y, c.z, c.h, true, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
     if (dropped & 2) this.loose.drop(c.x, c.y, c.z, c.h, false, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
     // Item 44: doors and the bonnet swing on their hinges and fall; a wheel bounds off.
@@ -2279,7 +2308,7 @@ export class Vehicles implements VehiclesApi {
   private bounce(c: Car, px: number, pz: number, nx: number, nz: number): void {
     const rx = px - c.x, rz = pz - c.z;
     const vn = (c.vx + c.yawRate * rz) * nx + (c.vz - c.yawRate * rx) * nz;
-    if (vn >= 0) return;
+    if (vn >= 0) { this.hitOn = 0; return; }
     const rn = rz * nx - rx * nz;
     const j = -(1 + WALL_REST) * vn / (c.invM + rn * rn * c.invI);
     c.vx += j * nx * c.invM; c.vz += j * nz * c.invM;
@@ -2291,7 +2320,27 @@ export class Vehicles implements VehiclesApi {
     if (-vn > 2) c.loose = Math.max(c.loose, 0.35);
     // Dragged along it: the paint wears through on that flank and the metal sparks.
     if (Math.abs(vt) > 4 && !c.puppet && !c.shared && !c.wreck) this.rub(c, px, pz, Math.abs(vt));
-    if (-vn > HARD_HIT) this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE, nx, nz);
+    if (-vn > HARD_HIT) { this.hitV = j * c.invM / (1 + WALL_REST); this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE, nx, nz); }
+    this.hitOn = 0;
+  }
+
+  /**
+   * How much of the car a thing of half width `et`, its middle `bt` along the struck face from the car's, meets (`ct`: the
+   * car's own half width that way), into hitT and hitW. `at`: where the corner of one is in the other; `slant`: the sine of the
+   * angle between the two faces, 0 when they meet flat.
+   */
+  private struck(bt: number, et: number, ct: number, at: number, slant: number, wedge: boolean): void {
+    const lo = Math.max(-ct, bt - et), hi = Math.min(ct, bt + et), mid = (lo + hi) / 2, half = Math.max(0.1, (hi - lo) / 2);
+    at = clamp(at, Math.min(lo, hi), Math.max(lo, hi));
+    this.hitOn = 1;
+    if (wedge) {
+      // The corner of it comes in first: only as wide as it is by the time it is half a foot deep.
+      const w = this.hitW = Math.min(half, 0.1 + 0.15 * Math.sqrt(Math.max(0, 1 - slant * slant)) / Math.max(slant, 0.01));
+      this.hitT = at + clamp(mid - at, -w, w);
+    } else {
+      this.hitW = half;
+      this.hitT = mid + (at - mid) * smooth((slant - 0.04) / 0.3);
+    }
   }
 
   private onBox = (b: Box): void => {
@@ -2325,6 +2374,10 @@ export class Vehicles implements VehiclesApi {
       pz = b.z0 + ez + (Math.abs(nz) < 0.04 ? 0 : nz > 0 ? ez : -ez);
     }
     c.x += nx * o; c.z += nz * o;
+    // What of the wall the car meets, for the drawn dent.
+    const wedge = Math.min(oX, oZ) > Math.min(oF, oR) + 0.01, tx = nz, tz = -nx;
+    this.struck(-dx * tx - dz * tz, ex * Math.abs(tx) + ez * Math.abs(tz), c.hl * Math.abs(sh * tx + ch * tz) + c.hw * Math.abs(ch * tx - sh * tz),
+      (px + nx * o - c.x) * tx + (pz + nz * o - c.z) * tz, wedge ? Math.min(Math.abs(nx), Math.abs(nz)) : Math.min(Math.abs(sh * nx + ch * nz), Math.abs(ch * nx - sh * nz)), wedge);
     this.bounce(c, px + nx * o, pz + nz * o, nx, nz);
   };
 
@@ -2350,7 +2403,11 @@ export class Vehicles implements VehiclesApi {
       if (v > clamp(13500 * c.invM, 3.5, 9.5)) {
         this.game.col.breakProp(p, c.vx, c.vz);
         c.vx *= 0.7; c.vz *= 0.7;
-        this.impact(c, v, null, p.x, p.z, (v - HARD_HIT) * DAMAGE * 0.5);
+        // The dent is a post's, by the speed it took, on the face it met.
+        const end = c.hl - Math.abs(lf) < c.hw - Math.abs(lr) || Math.abs(ef) > Math.abs(er), k = (end ? lf : lr) > 0 ? -1 : 1;
+        this.hitOn = 1; this.hitW = p.r; this.hitV = 0.3 * v; this.hitT = end ? -k * lr : k * lf;
+        this.impact(c, v, null, p.x, p.z, (v - HARD_HIT) * DAMAGE * 0.5, end ? k * sh : -k * ch, end ? k * ch : k * sh);
+        this.hitOn = 0;
         return;
       }
     }
@@ -2367,6 +2424,7 @@ export class Vehicles implements VehiclesApi {
       const slip = lr > 0 ? -0.05 : 0.05;
       c.vx -= ch * slip; c.vz += sh * slip;
     }
+    this.hitOn = 1; this.hitW = p.r; this.hitT = (p.x - c.x) * nz - (p.z - c.z) * nx;
     this.bounce(c, p.x, p.z, nx, nz);
   };
 
@@ -2462,7 +2520,7 @@ export class Vehicles implements VehiclesApi {
     // A side swipe: both flanks wear and spark.
     if (Math.abs(vt) > 4 && !pup) { this.rub(a, px, pz, Math.abs(vt)); if (!fixed) this.rub(b, px, pz, Math.abs(vt)); }
     if (!pup) { b.vx += jt * tx * bInvM; b.vz += jt * tz * bInvM; }
-    const closing = -vn;
+    const closing = -vn, own = Math.min(closing, 1.25 * j / (1 + RESTITUTION) * a.invM), hers = Math.min(closing, 1.25 * j / (1 + RESTITUTION) * bInvM);
     if (pup) { a.pupV = (this.time - a.pupT < NET_HIT_S ? a.pupV : 0) + closing; a.pupT = this.time; }
     // A guest's own car against one of the host's: the host is told, and does the shoving and the denting there.
     else if (b.shared && a.driver === 'player' && this.onSharedHit) this.onSharedHit(b, nx * closing, nz * closing, px - b.x, pz - b.z);
@@ -2471,8 +2529,14 @@ export class Vehicles implements VehiclesApi {
       // The lighter car takes the larger share of the damage.
       const dmg = (closing - HARD_HIT) * DAMAGE;
       // (What a knock does to a shared car or to another player's is their browser's business.)
-      if (!fixed) { b.health = Math.max(0, b.health - dmg * b.invM / im); this.dentAt(b, px, pz, closing); }
+      // Which part of each face met, for the drawn dents: from a's middle along (-nz, nx), its own normal being -n.
+      const ux = -nz, uz = nx, off = (b.x - a.x) * ux + (b.z - a.z) * uz, bt = b.hl * Math.abs(sb * ux + cb * uz) + b.hw * Math.abs(cb * ux - sb * uz);
+      this.struck(off, bt, a.hl * Math.abs(sa * ux + ca * uz) + a.hw * Math.abs(ca * ux - sa * uz), (px - a.x) * ux + (pz - a.z) * uz, Math.min(c, s), true);
+      const at = this.hitT;
+      if (!fixed) { b.health = Math.max(0, b.health - dmg * b.invM / im); this.hitT = off - at; this.hitV = hers; this.dentAt(b, px, pz, closing, nx, nz); }
+      this.hitT = at; this.hitV = own;
       this.impact(a, closing, b, px, pz, dmg * a.invM / (a.invM + b.invM), -nx, -nz);
+      this.hitOn = 0;
     }
   }
 
@@ -2497,7 +2561,11 @@ export class Vehicles implements VehiclesApi {
     c.vx += j * nx * c.invM; c.vz += j * nz * c.invM; c.yawRate += rn * j * c.invI;
     c.asleep = false; c.stale = true;
     if (closing > 2) c.loose = Math.max(c.loose, 0.4);
-    if (closing > HARD_HIT) this.impact(c, closing, o, c.x + rx, c.z + rz, (closing - HARD_HIT) * DAMAGE * c.invM / (c.invM + oInvM), nx, nz);
+    if (closing > HARD_HIT) {
+      this.hitOn = 1; this.hitW = 0.7; this.hitT = rx * nz - rz * nx; this.hitV = Math.min(closing, 1.25 * j / (1 + RESTITUTION) * c.invM);
+      this.impact(c, closing, o, c.x + rx, c.z + rz, (closing - HARD_HIT) * DAMAGE * c.invM / (c.invM + oInvM), nx, nz);
+      this.hitOn = 0;
+    }
   }
 
   // ── Drawing ────────────────────────────────────────────────────────────────
@@ -2837,7 +2905,7 @@ export class Vehicles implements VehiclesApi {
     const a = this.lowBase && isRealKind(b.kind) ? undefined : this.assets.get(b.kind), from = this.lender(b, a);
     const list: SetParts[] = [];
     if (a) {
-      const l0 = a.lods[0];
+      const l0 = a.lods[0], shape = this.dents ? carShape(a) : null;
       // The file says where its lamps are; the wheel centers, seat and beacon it does not carry come from the spec.
       b.model = {
         paint: l0.paint, trim: l0.detail ?? p.trim, glass: l0.glass ?? p.glass, wheels: p.wheels,
@@ -2850,7 +2918,7 @@ export class Vehicles implements VehiclesApi {
       if (maps && !this.texMats) {
         this.texMats = [this.coat(maps, true), this.mirror(detailMaterial(maps), 1.25), this.coat(maps, false), this.mirror(detailMaterial(maps, false), 1.25)];
         burnable(this.texMats[1], 'detail'); burnable(this.texMats[3], 'detail');
-        if (this.dmgOn) this.texMats.forEach((m, i) => damageShader(m, i & 1 ? 'detail' : 'paint'));
+        if (this.dents) { const u = this.dents.uniform; this.texMats.forEach((m, i) => damageShader(m, i & 1 ? 'detail' : 'paint', false, u)); }
       }
       const tex = maps ? this.texMats : null;
       if (!low && a.wheelMaps && !this.wheelTexMat) this.wheelTexMat = this.mirror(detailMaterial(a.wheelMaps), 1.25);
@@ -2869,7 +2937,7 @@ export class Vehicles implements VehiclesApi {
         list.push({
           paint: [l.paint, bodyMat, true], others,
           wheel: l.wheel ? [l.wheel, wheelMat, true] : [farWheelGeometry(), this.detailMat, true], lampGeo: l.detail,
-          rim: l.wheel ? 1 : FAR_RIM[b.kind] ?? 1, sections: a.sections,
+          rim: l.wheel ? 1 : FAR_RIM[b.kind] ?? 1, sections: a.sections, shape,
         });
       });
     } else if (!from) {
@@ -2877,7 +2945,7 @@ export class Vehicles implements VehiclesApi {
       list.push({
         paint: [p.paint, this.paintMat, true],
         others: [[p.trim, this.trimMat, true], [p.glass, p.glass.hasAttribute('color') ? this.glassTintMat : this.glassMat, true]],
-        wheel: [this.wheelGeo, this.wheelMat, true], lampGeo: null, rim: 1, sections: false,
+        wheel: [this.wheelGeo, this.wheelMat, true], lampGeo: null, rim: 1, sections: false, shape: null,
       });
     }
     b.sets = list.map((parts) => {
@@ -2885,7 +2953,6 @@ export class Vehicles implements VehiclesApi {
         parts, body: [], w: this.wheelSet(parts.wheel, b.cap * p.wheels.length), rim: parts.rim, sections: parts.sections,
         mats: null!, cols: null!, dirt: null!, dirtAttr: null, lamps: null, lamps2: null, lampAttr: null, lampAttr2: null,
         cap: b.cap, n: 0, near: 0, dirty: 0, flips: [],
-        dmg: null, dmh: null, dmgAttr: null, dmhAttr: null,
       };
       this.fillSet(s);
       return s;
@@ -2969,7 +3036,7 @@ export class Vehicles implements VehiclesApi {
     const paint = s.body[0], cols = dyn(s.cols, 3);
     paint.instanceColor = cols;
     s.dirt = new Float32Array(s.cap); s.dirtAttr = dyn(s.dirt, 1);
-    // The same per-car number goes to the glass and fittings: a burnt-out car's are drawn burnt (burnable()).
+    // The same per-car number goes to the glass and fittings: a burnt-out car's are drawn burnt (burnable()), a dented one's dented.
     const dirtGeos = [q.paint[0], ...q.others.map((o) => o[0])];
     for (const g of dirtGeos) g.setAttribute('aDirt', s.dirtAttr);
     // Every one of these is rewritten while cars move: each gets a second copy on the GPU (core/flip.ts).
@@ -2985,17 +3052,6 @@ export class Vehicles implements VehiclesApi {
       flip.geo(q.lampGeo, 'aLamp'); flip.geo(q.lampGeo, 'aLamp2');
       s.flips.push(s.lampAttr, s.lampAttr2);
     }
-    // Damage (carDamage.ts): the Blender models above the phone preset only; the far level writes zeros.
-    if (this.dmgOn && q.lampGeo) {
-      s.dmg = new Float32Array(s.cap * 4); s.dmh = new Float32Array(s.cap * 4);
-      const da = dyn(s.dmg, 4), dh = dyn(s.dmh, 4);
-      s.dmgAttr = da; s.dmhAttr = dh;
-      const geos = [q.paint[0], ...q.others.map((o) => o[0])];
-      for (const g of geos) { g.setAttribute('aDmg', da); g.setAttribute('aDmh', dh); }
-      flip.add(da, (x) => { for (const g of geos) g.setAttribute('aDmg', x); });
-      flip.add(dh, (x) => { for (const g of geos) g.setAttribute('aDmh', x); });
-      s.flips.push(da, dh);
-    }
     // The first draw of each of these (a program with this vertex layout, instanced) is 100-300 ms where it happens: let
     // a stand-in make it now, out of sight, instead of the frame a car of this kind first comes close (Pardon's lot, Dec 5).
     for (const m of s.body) stage(m);
@@ -3010,12 +3066,10 @@ export class Vehicles implements VehiclesApi {
 
   /** Growing replaces the meshes and their buffers, so carry over what this frame has already written. */
   private growSet(s: DrawSet): void {
-    const { mats, cols, lamps, lamps2, dirt, dmg, dmh } = s;
+    const { mats, cols, lamps, lamps2, dirt } = s;
     this.dropSet(s);
     s.cap *= 2;
     this.fillSet(s);
-    if (dmg && s.dmg) s.dmg.set(dmg);
-    if (dmh && s.dmh) s.dmh.set(dmh);
     s.mats.set(mats); s.cols.set(cols); s.dirt.set(dirt);
     if (lamps && s.lamps) s.lamps.set(lamps);
     if (lamps2 && s.lamps2) s.lamps2.set(lamps2);
@@ -3040,7 +3094,10 @@ export class Vehicles implements VehiclesApi {
     _s.set(sp.wheelW, sp.wheelR, sp.wheelR);
     for (let i = 0; i < ws.length; i++) {
       const w = ws[i], left = w.x > 0, front = i < 2;
-      _p.copy(w).applyQuaternion(_qg);
+      _p.copy(w);
+      // Shoved back with its arch by the drawn dents (a picture: the car rolls on where it always did).
+      if (c.dmg !== null && c.dmg.dents.n > 0 && this.dmgOn) { pushAt(c.dmg.dents, w.x, w.z, _bent); _p.x += _bent.x; _p.z += _bent.z; }
+      _p.applyQuaternion(_qg);
       _p.add(_o);
       // Right-hand wheels are turned about so the same hub faces outward, which reverses their spin.
       _qw.setFromAxisAngle(Y_AXIS, (front && sp.track !== 0 ? -c.steerAng : 0) + (left ? 0 : Math.PI));
@@ -3069,7 +3126,7 @@ export class Vehicles implements VehiclesApi {
     } else this.drawn.length = 0;
     const cam = game.view ? game.view.pos : game.camera.position;
     const far = game.quality.drawDist * 0.7, far2 = far * far;
-    const glow = this.glow, pool = this.pool, shadow = this.shadow;
+    const glow = this.glow, pool = this.pool, shadow = this.shadow, low = game.quality.name === 'low';
     // (Low has no bloom and no limit on brightness: it keeps the levels and the glow sizes it had.)
     const brakeLit = 3.6 - (this.game.post ? 1.8 * night : 0);
     for (const b of this.batchList) for (const s of b.sets) { s.n = 0; s.dirty = 0; }
@@ -3120,14 +3177,19 @@ export class Vehicles implements VehiclesApi {
       if (put(s.mats, i * 16, f === null ? c.mat : fitted(c.mat, f), 16)) dirty |= D_MAT;
       if (c.color !== c.shown) { _col.setHex(c.color); c.cr = _col.r; c.cg = _col.g; c.cb = _col.b; c.shown = c.color; }
       if (put3(s.cols, i * 3, c.cr, c.cg, c.cb)) dirty |= D_COL;
-      // (The paint finish rides on the dust number, two per step: the paint shader takes it apart again.)
-      // A battered car is a grubby one too: on the far level and phones that darkening is all the damage there is.
-      if (put1(s.dirt, i, (c.wreck ? 0.7 : c.dmg ? Math.min(0.97, c.dirt + 0.6 * c.dmg.wear()) : c.dirt) + 2 * (c.wreck ? 3 : c.finish))) dirty |= D_DIRT;
-      if (s.dmg && s.dmh) {
-        shaderValues(c.lod < 2 ? c.dmg : null, c.hl, c.hw, _dmgV, 0, c.wreck && c.lod < 2);
-        const a = put4(s.dmg, i * 4, _dmgV[0], _dmgV[1], _dmgV[2], _dmgV[3]);
-        if (put4(s.dmh, i * 4, _dmgV[4], _dmgV[5], _dmgV[6], _dmgV[7]) || a) dirty |= D_DMG;
+      // Its dents (carDamage.ts): a row of the table for a car that has any, is burnt out or has lost something. The far model
+      // of a wreck is blackened by its finish alone, as on phones: with its glass gone there is no cabin to see.
+      let row = 0;
+      if (s.parts.shape !== null && this.dents !== null && (c.dmg !== null || c.wreck)) {
+        const burnt = c.wreck && c.lod < 2 && !low;
+        if (burnt || c.dmg !== null && !c.dmg.clean()) {
+          row = this.dents.row(c, stamp, d3);
+          if (row) { rowValues(c.dmg, c.hl, c.hw, s.parts.shape, f === null ? 1 : f.x, f === null ? 1 : f.z, _dmgV, burnt); this.dents.write(row, _dmgV); }
+        }
       }
+      // (The paint finish rides on the dust number, two per step, and the row on that, eight per step: the shaders take them apart again.)
+      // A battered car is a grubby one too.
+      if (put1(s.dirt, i, (c.wreck ? 0.7 : c.dmg ? Math.min(0.97, c.dirt + 0.6 * c.dmg.wear()) : c.dirt) + 2 * (c.wreck ? 3 : c.finish) + 8 * row)) dirty |= D_DIRT;
       // The lenses themselves light up; the glow sprites in lamps() are the halo round them.
       if (s.lamps && s.lamps2) {
         // One lens does both jobs on most cars: the brake section glows dimly with the tail lamps and flares when braking.
@@ -3192,13 +3254,13 @@ export class Vehicles implements VehiclesApi {
       if (d & D_DIRT && s.dirtAttr) sendRange(s.dirtAttr, s.n);
       if (d & D_LAMP && s.lampAttr) sendRange(s.lampAttr, s.n * 4);
       if (d & D_LAMP2 && s.lampAttr2) sendRange(s.lampAttr2, s.n * 3);
-      if (d & D_DMG && s.dmgAttr && s.dmhAttr) { sendRange(s.dmgAttr, s.n * 4); sendRange(s.dmhAttr, s.n * 4); }
     }
     for (const w of this.wheelSets) {
       w.mesh.count = w.n; w.mesh.visible = w.n > 0;
       if (w.n && w.dirty & D_WHEEL) sendRange(w.mesh.instanceMatrix, w.n * 16);
       if (w.n && w.dirty & D_RIM) sendRange(w.mesh.instanceColor!, w.n * 3);
     }
+    this.dents?.flush();
     glow.flush(); pool.flush(); shadow.flush();
   }
 
@@ -3227,10 +3289,6 @@ export class Vehicles implements VehiclesApi {
     if (color !== _fcHex) { _col.setHex(color); _fcHex = color; _fc[0] = _col.r; _fc[1] = _col.g; _fc[2] = _col.b; }
     if (put3(s.cols, i * 3, _fc[0], _fc[1], _fc[2])) dirty |= D_COL;
     if (put1(s.dirt, i, 0.22)) dirty |= D_DIRT;
-    if (s.dmg && s.dmh) {
-      const a = put4(s.dmg, i * 4, 0, 0, 0, 0);
-      if (put4(s.dmh, i * 4, 0, 0, 0, 0) || a) dirty |= D_DMG;
-    }
     if (s.lamps && s.lamps2) {
       const lit = (lamp & 1) !== 0, brk = (lamp & 2) !== 0, bl = this.fBrake;
       if (put4(s.lamps, i * 4, lit ? 2.8 : 0, s.sections ? (lit ? 1.1 : 0) : brk ? bl : lit ? 0.9 : 0, brk ? bl : lit ? 0.8 : 0, 0)) dirty |= D_LAMP;

@@ -24,6 +24,7 @@ import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import type { Blip } from '../ui/hud';
 import type { VehicleKind } from '../ent/vehicleSpecs';
+import { foldAt } from '../ent/dents';
 import { CarDamage, damageOf, dent, partCaps, pack, unpack, DAMAGE_BYTES } from '../ent/carDamage';
 import { DERBY } from '../world/places';
 import { groundAt } from '../world/plan';
@@ -320,7 +321,7 @@ export class Derby {
     const c = v as unknown as { dmg: CarDamage | null };
     if (!('dmg' in c)) return;
     const d = c.dmg ?? (c.dmg = new CarDamage());
-    for (let i = 0; i < 3; i++) { const a = rng.next() * TAU; dent(d, Math.sin(a) * v.hw, Math.cos(a) * v.hl, v.hl, v.hw, 6 + rng.next() * 30 * k, () => rng.next()); }
+    for (let i = 0; i < 3; i++) { const a = rng.next() * TAU, x = Math.sin(a) * v.hw, z = Math.cos(a) * v.hl, sp = 6 + rng.next() * 30 * k; dent(d, x, z, v.hl, v.hw, sp, () => rng.next()); foldAt(d.dents, x, z, v.hl, v.hw, sp * 0.6); }
     d.scrL = rng.next() * 0.6; d.scrR = rng.next() * 0.6;
     v.health = 100;
   }
@@ -467,6 +468,8 @@ export class Derby {
       const d = c.dmg ?? (c.dmg = new CarDamage()), flat = d.tyres;
       const dx = x - v.x, dz = z - v.z, s = Math.sin(v.h), co = Math.cos(v.h);
       const r = dent(d, dx * co - dz * s, dx * s + dz * co, v.hl, v.hw, speed * 1.35, Math.random, partCaps(v.spec.kind));
+      // (The crash itself has drawn its dent; this only deepens it.)
+      foldAt(d.dents, dx * co - dz * s, dx * s + dz * co, v.hl, v.hw, speed * 0.5);
       // (Doors, the bonnet and wheels fly off too: the pieces go into the dirt on every screen, from the damage bytes.)
       if (r.dropped || r.tyre) this.vx.showDamage(v, r.dropped, r.tyre ? d.tyres & ~flat : 0);
       if (r.dropped) {
