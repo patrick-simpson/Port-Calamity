@@ -723,8 +723,9 @@ export const PARKED_TOWN_SHARE = 0.55;
 //   2 x u16  4 z u16 (5 cm steps from TRAFFIC_X0, TRAFFIC_Z0)  6 y i16 (cm)  8 yaw u16
 //   10 speed i8 (1/4 m/s along the nose)  11 steer i8  12 pitch i8  13 roll i8 (1/200 rad)
 //   14 flags (low 4 bits, TrafficFlag) | damage (high 4 bits: 0 = showroom .. 15 = finished; stage 2, step 2)
-// (Dec 22) Four bits hold 16 kinds and all 16 are taken. The fire engine, the F-150, the Outback and the RAV4 go as an older
-// kind with a paint number that kind never uses: ent/vehicleSpecs.ts wireKind, fromWire, paintFromWire.
+// (Dec 22) Four bits hold 16 kinds and all 16 are taken. The fire engine, the F-150, the Outback, the RAV4 and (Dec 24) the
+// bicycle and the scooter go as an older kind with a paint number that kind never uses: ent/vehicleSpecs.ts wireKind,
+// fromWire, paintFromWire. A car in a colour that is not one of its kind's goes as paint 0, and its colour in a Paints frame.
 // kind is an index into the game's vehicle roster and paint an index into that kind's colours: both are the
 // client's own tables, which every page of one protocol version shares.
 export const TRAFFIC_HEADER_BYTES = 6;
