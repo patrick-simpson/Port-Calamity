@@ -86,9 +86,54 @@ plan. Half the garbage or more is left: many small amounts, single numbers the b
 bluish for a while in Gull Heights: which moment its reflection was taken at, seen at c979499 too. A jump
 straight into the night still sends four large window pictures in one frame.
 
+### The picture climbs while you play, and a test at every start: Dec 24, ET
+
+Files: `src/core/governor.ts` (when), `extras.ts` (what, new), `meter.ts` (what a frame costs, new), `post.ts`, `sky.ts`, `game.ts`, `warmup.ts`,
+`mirrorTwins()` and `mirrorsOn()` in `src/ent/vehicle.ts`, `src/ui/latePanels.ts` (new). No network message changed.
+- Opening test: 36 frames of the real town are timed behind the title card on every visit (a dozen when they agree with the kept note).
+  The card can be lifted meanwhile, so nobody waits for it. A town too heavy for the device is eased before it is seen.
+- Room to spare is judged by cost, not by the frame rate: the processor by the clock, the graphics card by its own stopwatch
+  (`EXT_disjoint_timer_query_webgl2`), or, where a browser has none (Safari), by waiting now and then for the frame to finish.
+- On plain Auto, at the full preset, one rung at a time after about twenty seconds with room (ten on a computer):
+  Low gets sharper pixels, sun shadows, sharper ones, a longer view. Medium gets pixels, the street in the car paint, finer edges
+  and glow, a longer view. High has nothing above it. A preset or an option picked in the menu gets nothing added.
+- A rung's shaders are compiled and drawn once out of sight, one a frame, before it is allowed on. Then it fades in.
+- Long frames take a rung back, or all at once when far too long; then it rests, twice as long each time. A rung lost twice
+  soon after it came is left off for the visit. When the processor is what is late, pixels stay: softening would buy nothing.
+- Everything held to the end of a visit: the next one starts a preset higher, and that is taken back if it proves too much.
+- An old fault went with it: with the processor as the limit, pixels used to go down and back every ten seconds.
+- The map's Places list, the race builder and the shop card load once the town is ready: that pays for the new script.
+- Switches: `?extras=0`, `?gputimer=0`, `?q=auto&from=low|medium|high`. Check: `tools/perf/climb.mjs` (made-up frames);
+  `--real --dist --case 0|1|2` times real ones with `DIST_ROOT` (hold the graphics turn).
+
+Measured on the laptop with the graphics turn held, the real town at the pier, the screen at 60 a second:
+
+| | goes up at | longest frame in the 1.5 s after a step up | graphics card slowed | let go |
+| --- | --- | --- | --- | --- |
+| Low, phone-sized window | 65 to 197 s, 7 of 7 | 17 ms at every step | 4 rungs back in 26 s | stayed at full Low and 2 rungs |
+| Medium, computer | 18, 35, 52, 64 s, 4 of 4 | 17, 17, 17, 25 ms | all back, then pixels to 80 % in 20 s | full in 56 s, 4 of 4 by 108 s |
+
+- Other runs of the phone size lost one or more rungs to bursts from other programs. After two slow spells it rests six minutes, so one run
+  was still at plain Low when the four minutes of watching ended. With the processor five times slower frames are 65 to 90 ms whatever is done.
+- Start, taking turns with c979499, middle of the runs: High 25.8 to 18.9 s, Medium 19.2 to 16.7, Low phone-sized 18.0 to 16.9 s (the
+  faster start above is in there). 2.21 MB before the start on Low in both.
+- The same preset without additions, main thread per frame against c979499: Low +0.2 ms (level), Medium -1.9, High -2.8.
+
+- Traps: three counts the lights that cast shadows after its shadow pass, so shadows need two frames with `autoUpdate` off when they first go on.
+  Wait on the program you asked for, not on the material's `currentProgram`: another mesh may have changed it.
+  Do not run anything else on the laptop during `--real`: a burst takes everything back, and the rest after it is three minutes or more.
+
+- `touch/overlap` does not get to its end on this laptop: the browser's page dies after 460 to 530 of its passes, no FAIL before that.
+  c979499 does the same (463). The page's own memory stays level at about 470 MB, so the cause is still to be found.
+
+Owed (honest): no real phone was tried. Low does not get Medium's nearer car models, materials or finish in the same visit; the
+numbers of cars and people do not change live. A screen steady at 120 a second gets something only if the frame fits in 8.3 ms.
+A phone that says it has 4 GB or less and starts on Medium gets nothing (memory). With the shadows on, Low's streets in the shade of
+buildings are darker than Low without, as on Medium.
+
 ### Checks in one command, two walled-in ducks: Dec 21, ET
 
-`npm test` (quick, no browser), `npm run test:game` (47 checks in a real browser, an hour or more), `npm run test:net` (11, shared town):
+`npm test` (quick, no browser), `npm run test:game` (48 checks in a real browser, an hour or more), `npm run test:net` (11, shared town):
 all `tools/test.mjs`; `--only a,b` picks some. A browser check that fails is tried once more and then listed as FLAKY, not as
 a pass. Checks get `season=summer&xmas=0` (PW_QUERY, `tools/pw.mjs`) unless they ask for a season: the game follows the real
 calendar, and December's ice was failing them. `deploy.yml` runs `npm test` before the build; the service's checks are
