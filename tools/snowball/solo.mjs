@@ -173,7 +173,8 @@ async function open(query) {
   check(r.best >= 6 && r.n >= 1 && r.win >= 1, 'sf.best, sf.n and sf.win are kept', JSON.stringify([r.best, r.n, r.win]));
   check(r.stamps.some((s) => /YOUR TEAM WINS/.test(s)), 'a stamp says so', r.stamps.join(' / '));
   const board2 = await run((X) => X.F.info().boards[0].key);
-  check(/RED WINS/.test(board2) && /\|6\|3\|/.test(board2), 'the billboard keeps the result', board2);
+  // (The very score the round ended on: the townsfolk may have added to the 6-3 in its last second and a half.)
+  check(/RED WINS/.test(board2) && board2.includes(`|${r.last.red}|${r.last.blue}|`), 'the billboard keeps the result', board2);
   // A loss and a short stay pay nothing.
   await adv(0.5);
   await t.page.keyboard.press('KeyG', { delay: 60 });

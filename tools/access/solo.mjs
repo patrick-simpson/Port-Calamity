@@ -123,7 +123,10 @@ for (const name of ['deut', 'trit', 'high', 'default']) {
   a = await acc();
   const want = PAL[name];
   check(r === 'ok' && a.pal === name && Object.keys(want).every((k) => a.c[k] === want[k]), `palette ${name}: the Settings button picks it`, r);
-  const [g, j, p] = await Promise.all([rgb(want.goal), rgb(want.job), rgb(want.peer)].map((c) => t.page.evaluate(findColour, c)));
+  const [g, j] = await Promise.all([rgb(want.goal), rgb(want.job)].map((c) => t.page.evaluate(findColour, c)));
+  // (The ping beats on the wall clock, about once a second: 18 px of plain colour at its smallest, 84 at its largest. Look all the way round.)
+  let p = 0;
+  for (let k = 0; k < 8; k++) { p = Math.max(p, await t.page.evaluate(findColour, rgb(want.peer))); await sleep(140); await t.step(1); }
   check(g > 20, `palette ${name}: the goal blip is drawn in ${want.goal}`, g + ' px');
   check(j > 20, `palette ${name}: the job blip is drawn in ${want.job}`, j + ' px');
   check(p > 20, `palette ${name}: the chat ping is drawn in ${want.peer}`, p + ' px');
@@ -177,12 +180,20 @@ await t.page.evaluate(`(() => { const X = window.__X, R = X.R.voice, c = X.core,
 r = await sampleUntilQuiet(16000);
 check(r.seq.length >= 1 && r.seq.every((s) => s.who === 'Advert') && r.maxLines <= 2.3, 'with names: an advert is Advert, never more than two lines', `${r.seq.length} pieces, max ${r.maxLines} lines`);
 await sleep(700);
-// two at once: police first, then the DJ, one at a time
-await t.page.evaluate(`(() => { const X = window.__X, R = X.R.voice, c = X.core; R.busyUntil = 0; R.say(X.p, R.pack(X.p), 'link', c.now + 0.05); })()`);
-await t.page.evaluate(copAt().replace('%K', 'mega'));
+// two at once: police first, then the DJ, one at a time. (Asked for in one go, and looked at once both have begun: the shout
+// starts some 30 ms after the DJ, as sound travels, and a look between the two rightly finds the DJ alone.)
+await t.page.evaluate(`(() => { const X = window.__X, R = X.R.voice, c = X.core; R.busyUntil = 0; R.say(X.p, R.pack(X.p), 'link', c.now + 0.05); return ${copAt().replace('%K', 'mega')}; })()`);
+await sleep(150);
 r = await sampleUntilQuiet(16000);
 const whos = r.seq.map((s) => s.who);
 check(whos[0] === 'Officer' && whos.includes('WDOOF 99.9'), 'two clips at once: the police shout first, then the DJ, one piece at a time', JSON.stringify(whos));
+await sleep(500);
+// a shout while the DJ is already on the strip: it takes over within about a second and is not lost
+await t.page.evaluate(`(() => { const X = window.__X, R = X.R.voice, c = X.core; R.busyUntil = 0; R.say(X.p, R.pack(X.p), 'link', c.now + 0.05); })()`);
+await sleep(150); await t.step(2);
+const djUp = (await ccState()).who, shout = await t.page.evaluate(copAt().replace('%K', 'mega'));
+r = await sampleUntilQuiet(16000);
+check(djUp === 'WDOOF 99.9' && shout && r.seq.some((s) => s.who === 'Officer'), 'a police shout over a DJ line is shown, not lost', JSON.stringify([djUp, shout, r.seq.map((s) => s.who)]));
 await sleep(500);
 // Claude FM's reactive line (needs a vehicle, the station on 0, and the stream "sounding"): the 'moment' path
 await t.page.evaluate(`(() => { const X = window.__X; X.D.pending = null; X.D.forced = null; X.D.phase = 'wait'; X.D.lastReact = -1e9; X.R.station = 0; })()`);
