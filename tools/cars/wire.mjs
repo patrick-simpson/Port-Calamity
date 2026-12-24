@@ -73,7 +73,7 @@ const say = (r) => r ? `${r.kind} ${r.color?.toString(16)}` : 'unreadable';
 
 // ── This page to this page: every kind in every paint ──
 for (const [name, m] of Object.entries(M)) {
-  // (A traffic record has sixteen kinds: the bikes and boats past them never go in one, only the four that go as another do.)
+  // (A traffic record has sixteen kinds. The four newer cars and, since Dec 24, the bicycle and the scooter go as another; nothing else is past them.)
   const four = name === 'traffic' || name === 'a car left';
   const wrong = each(now, (k, p) => { if (four && C.wireKind(k, p).kind > 15) return ''; const r = m.get(now, m.put(now, k, p)); return r && r.kind === k && r.color === C.SPECS[k].colors[p] ? '' : `read as ${say(r)}`; });
   check(!wrong.length, `${name}: every kind and paint comes back as it was sent`, wrong.slice(0, 3).join('; '));
@@ -103,6 +103,35 @@ for (const [name, m] of Object.entries(M)) {
   check(REAL.every((k) => C.SPECS[k].colors.every((_, p) => { const w = C.wireKind(k, p); return w.kind <= 15 && w.paint <= 15; })), 'and it fits the four bits each');
   check(REAL.every((k) => C.fromWire(C.wireKind(k, 99).kind, C.wireKind(k, 99).paint) === k), 'a paint number out of range still says the right car');
 }
+{
+  // The two cycles (Dec 24): a number of their own in the traffic, which was a sedan's and a hatchback's until then.
+  const own = new Map(), clash = each(now, (k, p) => { const w = C.wireKind(k, p), key = w.kind << 4 | w.paint, had = own.get(key); own.set(key, `${k} ${p}`); return w.kind > 15 || w.paint > 15 ? 'does not fit' : had && had !== `${k} ${p}` ? `the same as ${had}` : ''; });
+  check(!clash.length, 'every kind the game has fits a traffic record, and no two cars share one', clash.slice(0, 3).join('; '));
+  check(C.kindFrom(C.kindCode('bike'), false) === 'bike' && C.kindFrom(C.kindCode('scooter'), false) === 'scooter' && C.kindCode('bike') === C.KINDS.indexOf('bike'), 'and where a message has a whole byte the cycles keep their own numbers');
+  // A colour no paint number says: beside the traffic, and behind a car that is left.
+  const list = new Map([[7, 0xe85d75], [255, 0x000001], [1, 0xffffff]]), f = N.encodePaints(list), got = new Map([[3, 3]]);
+  const u8 = new Uint8Array(f); u8[1] = 4;
+  check(N.decodePaints(u8.buffer, got) && got.size === 3 && [...list].every(([k, v]) => got.get(k) === v) && f.length === 16, 'cars in a colour of their own: the list comes back as it was sent', `${f.length} bytes for three`);
+  check(N.decodePaints(N.encodePaints(new Map()).buffer, got) && got.size === 0 && !N.decodePaints(u8.slice(0, 11).buffer, new Map()), 'an empty list empties it, a cut one is refused');
+  const car = { ...N.blankTrafficCar(), ...at, kind: 0, paint: 0 }, l = N.decodeLeave(N.encodeLeave(5, car, 61, 0x9b59b6)), q = N.decodeLeave(N.encodeLeave(5, car, 61));
+  check(l.color === 0x9b59b6 && l.health === 61 && l.token === 5 && q.color === -1 && N.encodeLeave(5, car, 61).byteLength === N.LEAVE_BYTES, 'a car left in a colour of its own says so; any other is as short as before');
+}
+{
+  // North of z -2400, where sixteen bits end (Dec 24): cars, held cars and people come back where they are, on both sides of the line.
+  const zs = [-2915.2, -2602.35, -2400.05, -2400, -2399.95, -1905, 61.5, 400, 870], off = [];
+  const kept = (what, z, y, g) => { if (!g || Math.abs(g.z - z) > 0.03 || Math.abs((g.y ?? y) - y) > 0.011) off.push(`${what} at ${z}: ${g ? `${g.z.toFixed(2)}, ${g.y?.toFixed(2)}` : 'unreadable'}`); };
+  for (const z of zs) for (const y of [-6, 0, 16.9]) {
+    kept('left', z, y, N.decodeLeave(N.encodeLeave(1, { ...N.blankTrafficCar(), x: -523, y, z }, 100)).car);
+    kept('held', z, y, N.decodeHeld(N.encodeHeld([{ ...N.blankHeldCar(), x: -523, y, z }], 1)).cars[0]);
+  }
+  const recs = zs.concat(zs).map((z, i) => { const p = { ...N.blankPed(), id: i + 1, x: 12, z, h: 1, speed: 1 }; N.quantPed(p); return p; }), out = new Uint8Array(4096);
+  const len = N.encodePeople(true, recs, recs.length, out), f = { whole: false, n: 0, recs: [] }, ok = N.decodePeople(out.slice(0, len).buffer, f);
+  recs.forEach((p, i) => kept('person', zs[i % zs.length], 0, ok ? { z: f.recs[i].z } : null));
+  const south = N.encodePeople(true, recs.slice(3, 9), 6, out);
+  check(!off.length, 'a car, a held car and a person are where they are, north of z -2400 too', off.slice(0, 4).join('; ') || `${len} bytes for ${recs.length} people`);
+  check(south === N.PEOPLE_HEADER_BYTES + 6 * N.PED_BYTES, 'and people south of it cost what they did');
+  if (haveOld) check(old.net.decodePeople(out.slice(0, len).buffer, { whole: false, n: 0, recs: [] }) !== false, 'an older page still reads the frame');
+}
 check(N.PROTOCOL_VERSION === 6, 'the protocol version is still 6');
 {
   const code = (k) => C.kindCode(k), k = (b) => C.kindFrom(b & ~C.REAL_BIT, b >= C.REAL_BIT);
@@ -118,7 +147,13 @@ else {
   const dice = []; for (let i = 0; i < 20000; i++) if (O.commonKind(i / 20000) !== C.commonKind(i / 20000)) dice.push(i);
   check(!dice.length, 'the dice for a parked or passing car mean what they did');
   for (const [name, m] of Object.entries(M)) {
-    const diff = each(old, (k, p) => bytes(m.put(old, k, p)) === bytes(m.put(now, k, p)) ? '' : 'other bytes');
+    // (The cycles never fitted a traffic record: they arrived as whatever their number's low half meant. The page of Dec 24 is told a cycle, an older one a hatchback.)
+    const cycle = (k) => (k === 'bike' || k === 'scooter') && !name.includes('player');
+    if (!name.includes('player')) {
+      const odd = ['bike', 'scooter'].flatMap((k) => C.SPECS[k].colors.map((_, p) => m.get(old, m.put(now, k, p)))).filter((x) => !x || x.kind !== 'hatch' || x.color !== O.SPECS.hatch.colors[0]);
+      check(!odd.length, `${name}, new to old: a cycle is a hatchback in its first paint to it`, odd.map(say).slice(0, 3).join('; '));
+    }
+    const diff = each(old, (k, p) => cycle(k) ? '' : bytes(m.put(old, k, p)) === bytes(m.put(now, k, p)) ? '' : 'other bytes');
     check(!diff.length, `${name}: every car the old page knows is sent byte for byte as before`, diff.slice(0, 3).join('; '));
     const back = each(old, (k, p) => { const a = m.get(old, m.put(old, k, p)), b = m.get(now, m.put(old, k, p)); return say(a) === say(b) && b ? '' : `old reads ${say(a)}, this page ${say(b)}`; });
     check(!back.length, `${name}, old to new: read as the old page reads it`, back.slice(0, 3).join('; '));
@@ -130,6 +165,11 @@ else {
       if (!r || r.kind !== AS[k] || r.color !== (whole ? c : O.SPECS[AS[k]].colors[0])) { ok = false; lines.push(`${k} paint ${p} is ${say(r)} to it`); }
     });
     check(ok, `${name}, new to old: a pickup, a sedan and a C-Max, ${name.includes('player') ? 'in the right paint' : "in that kind's first paint"}, in ${size} bytes`, lines.slice(0, 3).join('; '));
+  }
+  {
+    const car = { ...N.blankTrafficCar(), ...at, kind: 1, paint: 2 }, l = old.net.decodeLeave(N.encodeLeave(5, car, 61, 0x9b59b6));
+    check(!!l && l.health === 61 && l.token === 5 && paint(old, l.car).color === O.SPECS.hatch.colors[2], 'an old host reads a car left in a colour of its own by its paint number');
+    check(!old.net.decodeTraffic(N.encodePaints(new Map([[7, 1]])).buffer, old.net.blankTrafficFrame()) && !Object.values(old.net.WorldKind).includes(N.WorldKind.Paints), 'and the list of colours is nothing it knows');
   }
   // An old host reads the car a player leaves, and tells everybody about the one it made of it: a plain older car, on all screens alike.
   const passed = REAL.map((k) => { const l = old.net.decodeLeave(M['a car left'].put(now, k, 2)), r = paint(old, l.car); const w = O.wireKind(r.kind, O.SPECS[r.kind].colors.indexOf(r.color)); return paint(now, w).kind === AS[k]; });
