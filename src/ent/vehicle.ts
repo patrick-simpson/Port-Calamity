@@ -3184,7 +3184,7 @@ export class Vehicles implements VehiclesApi {
         const burnt = c.wreck && c.lod < 2 && !low;
         if (burnt || c.dmg !== null && !c.dmg.clean()) {
           row = this.dents.row(c, stamp, d3);
-          if (row) { rowValues(c.dmg, c.hl, c.hw, s.parts.shape, f === null ? 1 : f.x, f === null ? 1 : f.z, _dmgV, burnt); this.dents.write(row, _dmgV); }
+          if (row && !this.dents.same(row, c.dmg, s.parts.shape, f === null ? 1 : f.z, burnt)) { rowValues(c.dmg, c.hl, c.hw, s.parts.shape, f === null ? 1 : f.x, f === null ? 1 : f.z, _dmgV, burnt); this.dents.write(row, _dmgV); }
         }
       }
       // (The paint finish rides on the dust number, two per step, and the row on that, eight per step: the shaders take them apart again.)

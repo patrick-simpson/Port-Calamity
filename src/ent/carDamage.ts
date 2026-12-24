@@ -333,10 +333,11 @@ if (dRow > 0.5) {
     vec2 r = p.xz - a.xy;
     float D = b.y, L = b.z, F = 0.35 + 0.5 * D;
     float s = max(-0.4, dot(r, a.zw)), t = r.x * a.w - r.y * a.z;
+    // Most of a car is out of reach of most of its dents.
+    if (s >= L || abs(t) >= b.x + F) continue;
     float q = clamp((abs(t) - b.x) / F, 0.0, 1.0), f = 1.0 - q * q * (3.0 - 2.0 * q), df = -6.0 * q * (1.0 - q) / F * sign(t);
     float y = clamp((p.y - belt + 0.05) / 0.4, 0.0, 1.0), fy = 1.0 - 0.92 * b.w * y * y * (3.0 - 2.0 * y), dfy = -13.8 * b.w * y * (1.0 - y);
     float e = max(0.0, 1.0 - s / L), k = s < 0.0 ? 1.0 - 2.0 * s / L : e * e, dk = s < 0.0 ? -2.0 / L : -2.0 * e / L;
-    if (f * k <= 0.0) continue;
     float amt = D * k * f * fy;
     vec3 g = D * (dir * (dk * f * fy) + tan * (k * df * fy) + vec3(0.0, k * f * dfy, 0.0));
     N = N * (1.0 + dot(dir, g)) - g * dot(dir, N);
@@ -362,6 +363,10 @@ if (dRow > 0.5) {
     if (bst < 1.5) { d.y -= bz * (0.04 + 0.14 * (0.5 + 0.5 * sd)); d.z += sign(u) * bz * 0.07; }
     else { d.z += (sign(u) * 0.84 * hl - position.z) * bz; d.x -= position.x * 0.06 * bz; vDmgB.y = bz; }
   }
+#endif
+#ifdef DMG_DETAIL
+  // A plate right behind shutters (vehicleAssets.ts slice()): farther in than they go, or it would show through them.
+  if (aPbr.z < -0.5 && nd > 0) d.x -= sign(position.x) * 0.09;
 #endif
   transformed += d;
 #ifndef FLAT_SHADED
@@ -406,10 +411,7 @@ if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x
 #ifdef DMG_GLASS
 #ifndef DMG_LITE
   // Burnt out: the glass has slumped and fallen in.
-  if (vDmgB.x > 0.5) {
-    discard;
-    diffuseColor.rgb = vec3(0.02, 0.019, 0.018); diffuseColor.a = 1.0;
-  }
+  if (vDmgB.x > 0.5) discard;
 #endif
   float gb = floor(vDmgS.z + 0.5), pq = floor(vDmgQ.x + 0.5);
   float pane = abs(vDmgN.z) > abs(vDmgN.x) ? (vDmgN.z > 0.0 ? 0.0 : 1.0) : (vDmgN.x > 0.0 ? 2.0 : 3.0);

@@ -152,6 +152,17 @@ function put(row, n, belt, p) {
   check(clash === 0 && near === 0 && steady === 0, 'six hurt cars keep their rows, and no two drawn together ever share one', `clash ${clash}, without ${near}, moved ${steady}`);
   const sent = t.sent, v = new Float32Array(ROW_N).fill(1); t.write(1, v); t.flush(); t.write(1, v); t.flush(); t.flush();
   check(t.sent === sent + 1, 'the table goes to the video card only when something in it has changed');
+  // A row is worked out again only when it must be: every way a car's damage changes has to be noticed.
+  const u = new T.DentTable(1, null), mk = () => ({ z: new Float32Array(4), ex: new Float32Array(2), dents: new Dents(), scrL: 0, scrR: 0, b: 0, bits() { return this.b; } });
+  const d = mk(), A = {}, B = {}, c1 = { dentRow: 0 }, c2 = { dentRow: 0 }; u.row(c1, 1, 1);
+  const seen = (m = A, st = 1, burnt = false, dm = d) => u.same(1, dm, m, st, burnt), missed = [];
+  const changes = { 'a dent': () => fold(d.dents, 0, -1, 0, 1, 12, HL, HW), 'the same dent deeper': () => fold(d.dents, 0, -1, 0, 1, 12, HL, HW), 'a zone': () => { d.z[2] = 0.3; }, 'a landing': () => { d.ex[1] = 0.2; }, 'a broken part': () => { d.b = 5; },
+    'a scrape': () => { d.scrR = 0.2; }, 'dents cleared': () => d.dents.clear() };
+  seen();
+  for (const [k, f2] of Object.entries(changes)) { if (!seen()) missed.push('worked out again before ' + k); f2(); if (seen()) missed.push(k); }
+  seen(); if (seen(B)) missed.push('another model'); if (seen(B, 1.1)) missed.push('another stretch'); if (seen(B, 1.1, true)) missed.push('burnt'); if (seen(B, 1.1, true, mk())) missed.push('repaired and hurt again');
+  seen(); u.row(c2, 5, 1); if (seen()) missed.push('another car');
+  check(!missed.length, 'a row is worked out again after every kind of change, and not otherwise', missed.join(', '));
 }
 
 console.log(bad ? `${bad} FAILED` : 'ALL PASS');

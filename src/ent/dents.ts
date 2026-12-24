@@ -17,7 +17,9 @@ export class Dents {
   n = 0;
   /** Hits on this car have been seen here. Until then (another player's car, of which only the zones are sent) dents are made up from the zones. */
   own = false;
-  clear(): void { this.n = 0; this.own = false; }
+  /** Goes up with every change, so a row already worked out is known to be still good (dentTex.ts same()). */
+  rev = 0;
+  clear(): void { this.n = 0; this.own = false; this.rev++; }
 }
 
 /** Depth (m) for the car's own change of speed `v` (m/s), by how much the hit was on an end (1) or a side (0). */
@@ -35,7 +37,7 @@ export function fold(d: Dents, nx: number, nz: number, t: number, w: number, v: 
   if (!(l > 1e-3) || !Number.isFinite(l + t + w + v)) return;
   t = Math.max(-hl - hw, Math.min(hl + hw, t));
   nx /= l; nz /= l;
-  d.own = true;
+  d.own = true; d.rev++;
   w = Math.max(0.1, Math.min(WIDE, w));
   let depth = dentDepth(Math.min(v, 60), nz * nz, w < NARROW);
   if (depth < 0.008) return;
