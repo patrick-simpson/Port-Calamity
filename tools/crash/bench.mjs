@@ -6,6 +6,12 @@
 //                                         as it was, so the saved file is from commit c979499 and is not to be re-saved
 //                                         after a change to the damage itself)
 //   node tools/crash/bench.mjs --out f.json   also write what this run found
+//   node tools/crash/bench.mjs --only phone   one page only: desktop or phone
+//   node tools/crash/bench.mjs --real     as if REAL_CARS were on (src/ent/vehicleSpecs.ts; the page is served that line changed, the file is not)
+//
+// The scenes are run twice, on the desktop page and on the phones' preset (q=low), against the same saved numbers: a crash
+// must cost the same on both. (They once came apart: phones skipped the lost bumpers, and with them the random numbers those
+// use up, so another tyre burst in the next hit.)
 //
 // Every scene is fresh (its own walls, its own cars, the effects' random numbers set to the same start), because a
 // leftover wall or a different random start once gave a wrong answer. Only the vehicle step (Vehicles.update(dt)) is run,
@@ -28,13 +34,15 @@ import { boot, ROOT } from '../pw.mjs';
 const HERE = path.join(ROOT, 'tools', 'crash');
 const BASE = path.join(HERE, 'bench-baseline.json');
 const SAVE = process.argv.includes('--save');
+const REAL = process.argv.includes('--real');
 const outAt = process.argv.indexOf('--out');
 const OUT = outAt > 0 ? process.argv[outAt + 1] : '';
+const onlyAt = process.argv.indexOf('--only');
+const PAGES = [['desktop', 'high'], ['phone', 'low']].filter(([n]) => onlyAt > 0 ? n === process.argv[onlyAt + 1] : !SAVE || n === 'desktop');
+if (!PAGES.length) { console.log('--only desktop or --only phone'); process.exit(1); }
 
-const t = await boot({ query: 'net=0&stage=4&road=dry&season=summer&xmas=0', width: 640, height: 360 });
-await t.game((g) => { g.setTime(13); g.setWeather('clear'); g.teleport(-30, 285, 1.57); g.step(30); });
-
-const R = await t.page.evaluate(async () => {
+/** Runs in the page: every scene, and what each cost. */
+const SCENES = async () => {
   const H = window.__game, G = H.game, V = G.vehicles;
   const plan = await import('/src/world/plan.ts');
   const MPH = 0.44704, out = {};
@@ -177,12 +185,27 @@ const R = await t.page.evaluate(async () => {
     return rows;
   });
   return out;
-});
-await t.close();
-
-if (!R.spot) { console.log('FAIL  no flat open ground found'); process.exit(1); }
-if (OUT) fs.writeFileSync(OUT, JSON.stringify(R, null, 1));
-if (SAVE) { fs.writeFileSync(BASE, JSON.stringify(R, null, 1)); console.log(`saved ${Object.keys(R).length - 1} scenes to ${path.relative(ROOT, BASE)}`); process.exit(0); }
+};
+const runs = {};
+for (const [page, quality] of PAGES) {
+  const t = await boot({ start: false, wait: !REAL, query: 'net=0&stage=4&road=dry&season=summer&xmas=0&q=' + quality, width: 640, height: 360 });
+  if (REAL) {
+    let on = false;
+    await t.page.route('**/src/ent/vehicleSpecs.ts*', async (q) => { const res = await q.fetch(), was = await res.text(), now = was.replace(/REAL_CARS(: boolean)? = false/, 'REAL_CARS = true'); on = now !== was; await q.fulfill({ response: res, body: now }); });
+    await t.page.goto(t.url, { waitUntil: 'load' });
+    await t.page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.error), null, { timeout: 180000 });
+    if (!on) { console.log('FAIL  the REAL_CARS switch was not found'); process.exit(1); }
+  }
+  await t.page.evaluate(() => { window.__game.start(); window.__game.freeze(true); window.__game.step(2); });
+  await t.game((g) => { g.setTime(13); g.setWeather('clear'); g.teleport(-30, 285, 1.57); g.step(30); });
+  const low = await t.page.evaluate(() => window.__game.game.quality.name === 'low');
+  runs[page] = await t.page.evaluate(SCENES);
+  await t.close();
+  if (low !== (page === 'phone')) { console.log(`FAIL  the ${page} page came up on the wrong preset`); process.exit(1); }
+  if (!runs[page].spot) { console.log('FAIL  no flat open ground found'); process.exit(1); }
+}
+if (OUT) fs.writeFileSync(OUT, JSON.stringify(runs, null, 1));
+if (SAVE) { const R = runs.desktop; fs.writeFileSync(BASE, JSON.stringify(R, null, 1)); console.log(`saved ${Object.keys(R).length - 1} scenes to ${path.relative(ROOT, BASE)}`); process.exit(0); }
 
 const base = JSON.parse(fs.readFileSync(BASE, 'utf8'));
 let failed = 0, passed = 0;
@@ -197,15 +220,19 @@ const diffs = (a, b, at = '') => {
   for (const k of keys) o.push(...diffs(a[k], b[k], at ? `${at}.${k}` : k));
   return o;
 };
+for (const [page, R] of Object.entries(runs)) {
+let here = 0;
 for (const name of Object.keys(base)) {
   if (name === 'spot') continue;
   const d = diffs(base[name], R[name], '');
-  if (R[name]?.error) { failed++; console.log(`FAIL  ${name}  [error ${R[name].error}]`); continue; }
-  if (d.length) { failed++; console.log(`FAIL  ${name}  [${d.slice(0, 4).join('; ')}${d.length > 4 ? `; and ${d.length - 4} more` : ''}]`); } else passed++;
+  if (R[name]?.error) { failed++; here++; console.log(`FAIL  ${page}: ${name}  [error ${R[name].error}]`); continue; }
+  if (d.length) { failed++; here++; console.log(`FAIL  ${page}: ${name}  [${d.slice(0, 4).join('; ')}${d.length > 4 ? `; and ${d.length - 4} more` : ''}]`); } else passed++;
 }
-for (const name of Object.keys(R)) if (!(name in base)) { failed++; console.log(`FAIL  ${name}  [not in the baseline]`); }
+for (const name of Object.keys(R)) if (!(name in base)) { failed++; here++; console.log(`FAIL  ${page}: ${name}  [not in the baseline]`); }
 const same = JSON.stringify(base.spot) === JSON.stringify(R.spot);
-if (!same) { failed++; console.log(`FAIL  the open ground moved: ${JSON.stringify(base.spot)} -> ${JSON.stringify(R.spot)}`); }
-console.log(`${failed ? 'FAIL' : 'PASS'}  ${passed} of ${Object.keys(base).length - 1} scenes match the saved numbers`);
+if (!same) { failed++; here++; console.log(`FAIL  ${page}: the open ground moved: ${JSON.stringify(base.spot)} -> ${JSON.stringify(R.spot)}`); }
+console.log(`${here ? 'FAIL' : 'PASS'}  ${page}: ${passed} of ${Object.keys(base).length - 1} scenes match the saved numbers`);
+passed = 0;
+}
 console.log(failed ? `${failed} FAILED` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

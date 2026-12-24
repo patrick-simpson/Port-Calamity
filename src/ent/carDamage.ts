@@ -205,6 +205,18 @@ export function mark(d: CarDamage, lx: number, lz: number, hl: number, hw: numbe
   if (!endOn && Math.abs(u) > 0.6) put(u > 0 ? FRONT : REAR, amt * 0.35);
 }
 
+/** The most a fall can fold an end in the picture: the bonnet buckles, but a car that still drives never looks written off by its jumps. */
+export const LAND_MAX = 0.5;
+/**
+ * The end that came down first after a fall, drawn only like mark(): `land` is how hard the car came down (m/s of its springs
+ * and tyres; a landing begins to count at 6.5). Every height has its own limit, which the first such fall nearly reaches:
+ * any number of hops off a ramp leave the nose as good as straight, and one drop off a roof folds it.
+ */
+export function landMark(d: CarDamage, front: boolean, land: number): void {
+  const k = Math.min(1, Math.max(0, (land - 6.5) / 6.5)), zone = front ? FRONT : REAR, e = d.ex, most = LAND_MAX * k * Math.sqrt(k);
+  if (e[zone] < most) e[zone] += (most - e[zone]) * 0.9;
+}
+
 /** Rubbing along a wall: paint wears off that flank. */
 export function scrape(d: CarDamage, left: boolean, amount: number): void {
   if (left) d.scrL = Math.min(1, d.scrL + amount); else d.scrR = Math.min(1, d.scrR + amount);
@@ -484,6 +496,9 @@ class Pool {
   readonly pieces: Piece[] = [];
   private next = 0;
   alive = 0;
+  /** False: the pieces of this pool are worked out as ever but nothing of them is drawn or sent to the video card (LooseParts). */
+  private shown = true;
+  show(on: boolean): void { this.shown = on; this.mesh.visible = on; }
   /** (gx, gy, gz): the dimensions of the unit geometry, which the instance scale is taken from. */
   constructor(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Material, readonly cap: number, readonly gx: number, readonly gy: number, readonly gz: number, colored: boolean, shadows: boolean) {
     this.mesh = new THREE.InstancedMesh(geo, mat, cap);
@@ -517,16 +532,19 @@ class Pool {
     return p;
   }
   paint(p: Piece, color: number): void {
+    if (!this.shown) return;
     this.mesh.setColorAt(p.i, _c.setHex(color));
     this.mesh.instanceColor!.needsUpdate = true;
   }
   write(p: Piece, f: number): void {
+    if (!this.shown) return;
     if (p.kind === WHEEL) _q.setFromEuler(_ew.set(p.spinA, p.h, p.roll)); else _q.setFromEuler(_e.set(-p.tilt, p.h, p.roll));
     _m.compose(_v.set(p.x, p.y, p.z), _q, _s.set(p.sx / this.gx * f, p.sy / this.gy * f, p.sz / this.gz * f));
     this.mesh.setMatrixAt(p.i, _m);
     this.mesh.instanceMatrix.needsUpdate = true;
   }
   hide(p: Piece): void {
+    if (!this.shown) return;
     _m.compose(_v.set(0, -200, 0), _q.identity(), _s.set(0.0001, 0.0001, 0.0001));
     this.mesh.setMatrixAt(p.i, _m);
     this.mesh.instanceMatrix.needsUpdate = true;
@@ -545,7 +563,12 @@ export class LooseParts {
   private readonly wheels: Pool;
   private readonly pools: Pool[];
 
-  constructor(scene: THREE.Scene, shadows: boolean) {
+  /**
+   * `worn`: whether a car is drawn without the bumper, door or bonnet it has lost. Where it is not (phones, `?dmg=0`), a
+   * second one in the road would be a double, so those are not drawn. They are still worked out exactly as before: they take
+   * their turns at the random numbers that also pick which tyre bursts, and a crash must come out the same everywhere.
+   */
+  constructor(scene: THREE.Scene, shadows: boolean, private readonly worn = true) {
     // A bar the width of a car, curved round its ends, with a darker lower lip.
     // (Unit 7: wrapped harder round the corners and rounded top and bottom, so a hanging one reads as a moulding, not a plank.)
     const g = new THREE.BoxGeometry(1, 0.26, 0.16, 12, 4, 1);
@@ -571,14 +594,15 @@ export class LooseParts {
     w.setAttribute('color', new THREE.BufferAttribute(col, 3));
     this.wheels = new Pool(scene, w, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.2, roughness: 0.7 }), 4, 1, 1, 1, false, shadows);
     this.pools = [this.bumpers, this.panels, this.wheels];
+    this.bumpers.show(worn); this.panels.show(worn);
   }
 
   /** How many parts are out (hanging or lying). */
   get alive(): number { return this.bumpers.alive + this.panels.alive + this.wheels.alive; }
-  /** Every part out: kind (0 bumper, 1 door, 2 bonnet, 3 wheel), where, whether it still hangs on its car and whether it has settled. For tests. */
-  list(): { kind: number; x: number; y: number; z: number; hang: boolean; rest: boolean; t: number }[] {
-    const out: { kind: number; x: number; y: number; z: number; hang: boolean; rest: boolean; t: number }[] = [];
-    for (const pl of this.pools) for (const p of pl.pieces) if (p.live) out.push({ kind: p.kind, x: p.x, y: p.y, z: p.z, hang: p.hang > 0, rest: p.rest, t: p.t });
+  /** Every part out: kind (0 bumper, 1 door, 2 bonnet, 3 wheel), where, whether it still hangs on its car, whether it has settled and whether it is drawn. For tests. */
+  list(): { kind: number; x: number; y: number; z: number; hang: boolean; rest: boolean; t: number; shown: boolean }[] {
+    const out: { kind: number; x: number; y: number; z: number; hang: boolean; rest: boolean; t: number; shown: boolean }[] = [];
+    for (const pl of this.pools) for (const p of pl.pieces) if (p.live) out.push({ kind: p.kind, x: p.x, y: p.y, z: p.z, hang: p.hang > 0, rest: p.rest, t: p.t, shown: this.worn || p.kind === WHEEL });
     return out;
   }
 

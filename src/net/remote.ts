@@ -222,11 +222,12 @@ export class Remote {
     const host = car as unknown as { dmg: CarDamage | null };
     if (!('dmg' in host)) return;
     if (this.dmgTail.every((b) => b === 0)) { host.dmg = null; return; }
-    const d = host.dmg ?? (host.dmg = new CarDamage());
+    const d = host.dmg ?? (host.dmg = new CarDamage()), flat = d.tyres;
     const dropped = unpack(d, new DataView(this.dmgTail.buffer), 0);
-    // (A car first shown already without its bumper does not drop one in the road here.)
-    const v = g.vehicles as unknown as { showDamage?: (v: Vehicle, dropped: number) => void };
-    if (dropped && !fresh) v.showDamage?.(car, dropped);
+    // (A car first shown already without its bumper does not drop one in the road here, nor bang for an old flat.)
+    const v = g.vehicles as unknown as { showDamage?: (v: Vehicle, dropped: number, burst: number) => void };
+    const burst = d.tyres & ~flat & ~d.wheelOff;
+    if ((dropped || burst) && !fresh) v.showDamage?.(car, dropped, burst);
   }
   /** Stage 3, step 3 (fight.ts): the health they last told of, whether they are dead until they say otherwise, and the counts. */
   health = 100;

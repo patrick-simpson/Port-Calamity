@@ -35,7 +35,7 @@ import { waterLevelAt } from '../world/mainland';
 import { AQUA_S, roads } from '../world/roadCond';
 import { heaveAt } from '../world/seasonData';
 import type { Box, Prop } from '../world/collide';
-import { CarDamage, LooseParts, damageShader, dent, mark, partCaps, scrape, shaderValues, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
+import { CarDamage, LooseParts, damageShader, dent, landMark, mark, partCaps, scrape, shaderValues, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
 
 const STEP = 1 / 120;
 /** Heavier than real gravity: jumps land sooner and cars feel planted. */
@@ -1314,7 +1314,7 @@ export class Vehicles implements VehiclesApi {
       damageShader(this.bodyMat, 'paint'); damageShader(this.bodyNear, 'paint'); damageShader(this.detailMat, 'detail');
       damageShader(this.paneMat, 'glass'); damageShader(this.glassTintMat, 'glass');
     }
-    this.loose = new LooseParts(game.scene, game.quality.shadows);
+    this.loose = new LooseParts(game.scene, game.quality.shadows, this.dmgOn);
     // ?glb=0 keeps every kind procedural, for comparing.
     // ?cartex=0 leaves the baked maps unfetched (the near levels then have no occlusion at all: for timing only).
     // So does a phone at medium (quality.lean): two 4096-texel sheets are too much of its memory for what a small screen shows.
@@ -1865,7 +1865,7 @@ export class Vehicles implements VehiclesApi {
       if (land > 1.2 && wasAir > 0.08) {
         c.suspV += Math.min(land, 14) * 0.2;
         // The zone that takes it is the one it always was; the end that came down first also gets a mark, drawn only.
-        if (land > 6.5) { const end = landF >= landR ? c.hl : -c.hl; this.impact(c, land * 0.45, null, c.x, c.z, land > 11 ? (land - 11) * 2 : 0, 0, 0, c.x + sh * end, c.z + ch * end); }
+        if (land > 6.5 && this.impact(c, land * 0.45, null, c.x, c.z, land > 11 ? (land - 11) * 2 : 0) && c.dmg && !c.wreck && !c.puppet && !c.shared) landMark(c.dmg, landF >= landR, land);
       }
     } else {
       if (c.airTime === 0) {
@@ -1956,25 +1956,25 @@ export class Vehicles implements VehiclesApi {
   }
 
   /**
-   * (nx, nz): which way the hit pushed the car, from what it hit toward it (0, 0 when that is not known). (mx, mz): where
-   * to leave an extra mark, drawn only, when that is not where the zone is struck (a fall: the end that came down first).
+   * (nx, nz): which way the hit pushed the car, from what it hit toward it (0, 0 when that is not known). Returns whether
+   * it counted as a hit of its own (false: part of the one just before).
    */
-  private impact(c: Car, speed: number, other: Car | null, x: number, z: number, damage: number, nx = 0, nz = 0, mx = x, mz = z): void {
+  private impact(c: Car, speed: number, other: Car | null, x: number, z: number, damage: number, nx = 0, nz = 0): boolean {
     // The window keeps one crash from counting once per substep. A clearly harder hit inside it is a new crash (the
     // scrape on the curb and then the wall): that one counts, for whatever damage it does beyond what the first did.
     if (c.hitT > 0) {
       if (speed < c.hitPeak + HARD_HIT) {
         // A second wall at another angle (an inside corner) costs nothing more, but the car must show it: one mark, drawn only.
         if (!c.hitMark && (nx !== 0 || nz !== 0) && nx * c.hitNx + nz * c.hitNz < 0.7071 && (c.hitNx !== 0 || c.hitNz !== 0)) { c.hitMark = true; this.drawMark(c, x, z, speed); }
-        return;
+        return false;
       }
       damage = Math.max(0, damage - c.hitDmg);
     } else { c.hitDmg = 0; c.hitMark = false; }
     c.hitT = 0.2; c.hitPeak = speed; c.hitDmg += damage; c.hitNx = nx; c.hitNz = nz;
     c.health = Math.max(0, c.health - damage);
     this.dentAt(c, x, z, speed);
-    if (mx !== x || mz !== z) this.drawMark(c, mx, mz, speed);
     this.game.emit('impact', { vehicle: c, speed, other, x, z });
+    return true;
   }
 
   /**
@@ -2014,16 +2014,13 @@ export class Vehicles implements VehiclesApi {
           g ? 26 : 8, g ? 0xcfe3ea : 0xf2f0ea, g ? 3.5 : 2.5);
       }
     }
-    // Bumpers, doors and the bonnet only fall off where the car is also drawn without them (the dents are drawn). On a
-    // phone, and with ?dmg=0, the car keeps all of them in the picture, so a second one lying in the road was a double.
-    if (this.dmgOn) {
-      if (dropped & 1) this.loose.drop(c.x, c.y, c.z, c.h, true, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
-      if (dropped & 2) this.loose.drop(c.x, c.y, c.z, c.h, false, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
-      // Item 44: doors and the bonnet swing on their hinges and fall; a wheel bounds off.
-      if (dropped & DROP_DOOR_L) this.loose.door(c, true, c.hl, c.hw, c.spec.height, c.color, this.rnd);
-      if (dropped & DROP_DOOR_R) this.loose.door(c, false, c.hl, c.hw, c.spec.height, c.color, this.rnd);
-      if (dropped & DROP_HOOD) this.loose.hood(c, c.hl, c.hw, c.spec.height, c.color, this.rnd);
-    }
+    // (On a phone, and with ?dmg=0, the car keeps bumpers, doors and bonnet in the picture, and LooseParts does not draw them.)
+    if (dropped & 1) this.loose.drop(c.x, c.y, c.z, c.h, true, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
+    if (dropped & 2) this.loose.drop(c.x, c.y, c.z, c.h, false, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
+    // Item 44: doors and the bonnet swing on their hinges and fall; a wheel bounds off.
+    if (dropped & DROP_DOOR_L) this.loose.door(c, true, c.hl, c.hw, c.spec.height, c.color, this.rnd);
+    if (dropped & DROP_DOOR_R) this.loose.door(c, false, c.hl, c.hw, c.spec.height, c.color, this.rnd);
+    if (dropped & DROP_HOOD) this.loose.hood(c, c.hl, c.hw, c.spec.height, c.color, this.rnd);
     if (dropped >= DROP_WHEEL) {
       const ws = c.batch.model.wheels;
       for (let i = 0; i < ws.length; i++) {
@@ -2044,10 +2041,18 @@ export class Vehicles implements VehiclesApi {
     fx.sparks(c.x + lx * co + lz * s, c.y + 0.12, c.z - lx * s + lz * co, c.vx * 0.04, 0.3, c.vz * 0.04, n, 3 + Math.hypot(c.vx, c.vz) * 0.12);
   }
 
-  /** What another browser says this car's damage is (src/net): any bumper that has newly come off falls here too. */
-  showDamage(v: Vehicle, dropped: number): void {
+  /**
+   * What another browser (src/net) or the derby says has newly come off or burst on this car: the parts fall here too, and
+   * a tyre goes with its bang. `burst`: the wheels, in the bits of CarDamage.tyres.
+   */
+  showDamage(v: Vehicle, dropped: number, burst = 0): void {
     const c = v as Car;
     if (dropped) this.debris(c, [], [], dropped);
+    if (burst) {
+      const s = Math.sin(c.h), co = Math.cos(c.h), i = Math.log2(burst & -burst);
+      const lx = (i & 1 ? -1 : 1) * c.hw, lz = (i < 2 ? 1 : -1) * c.spec.wheelbase / 2;
+      this.tyreBurst(c, c.x + lx * co + lz * s, c.z - lx * s + lz * co);
+    }
   }
 
   /** Metal dragged on something at (x, z), `vt` m/s along it: bare metal on that flank, and sparks. Called each step in contact. */

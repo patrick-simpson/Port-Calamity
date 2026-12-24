@@ -3,14 +3,16 @@
 //   node tools/crash/marks.mjs [--noshots]
 //
 //  1. A car that lands nose first gets a drawn mark on the nose, tail first on the tail (CarDamage.ex); the zone that takes the
-//     hit, health, power and grip are what they were (tools/crash/bench.mjs proves that part for every scene).
+//     hit, health, power and grip are what they were (tools/crash/bench.mjs proves that part for every scene). A hop off a
+//     ramp hardly shows, and thirty of them (still at full health) hardly more; thirty long falls stop at half folded.
 //  2. A second wall at another angle inside the 0.2 s window (an inside corner) leaves one drawn mark (that it costs nothing
 //     more is bench.mjs's: its corner scenes keep the saved numbers); one long wall hit again and again leaves none.
 //  3. A drawn mark never reaches the wire: pack() writes the same eight bytes with or without it.
-//  4. A tyre that bursts in a crash is announced once ('tyreBurst'), and only then.
+//  4. A tyre that bursts in a crash is announced once ('tyreBurst'), and only then; one that burst on another player's car
+//     and in the derby too, but not for a flat the car already had, nor for a wheel that came off.
 //  5. A crash rumbles the pad when the player's car is either of the two cars, and not when it is neither.
-//  6. With the dents not drawn (?dmg=0, and phones), a hard front hit sends no bumper or bonnet into the road (the car still
-//     wears them in the picture, so that was a double); a wheel still comes off. With them drawn, both fall as before.
+//  6. With the dents not drawn (?dmg=0, and phones), a hard front hit shows no bumper or bonnet in the road (the car still
+//     wears them in the picture, so that was a double; they are worked out unseen, so the random numbers keep their order); a wheel still comes off. With them drawn, both fall as before.
 // Pictures (unless --noshots) in shots/crash-marks-*.png: the same wrecked car without and with the drawn mark.
 // Prints PASS or FAIL per check, ALL PASS at the end; exits 1 on a FAIL.
 
@@ -40,8 +42,9 @@ window.__m = {
   cleanup(g) { for (const b of window.__m.dead || []) b.y1 = -100; window.__m.dead = []; for (const c of g.game.vehicles.list.slice()) if (c !== g.game.player.vehicle) g.game.vehicles.remove(c); },
 };`;
 
+// (q=high: left to itself the page tests how fast the machine is, and a busy laptop comes up as a phone.)
 async function open(query) {
-  const t = await boot({ query: 'net=0&stage=4&road=dry&season=summer&xmas=0&save=0' + query, width: 1100, height: 620 });
+  const t = await boot({ query: 'net=0&stage=4&road=dry&season=summer&xmas=0&save=0&q=high' + query, width: 1100, height: 620 });
   t.page.on('console', (m) => { if (m.type() === 'error') console.log('NOTE  console error: ' + m.text().slice(0, 200)); });
   await t.game((g) => { g.setTime(13); g.setWeather('clear'); g.teleport(-30, 285, 1.57); g.step(30); });
   await t.page.evaluate(`(async () => { window.__plan = await import('/src/world/plan.ts'); })()`);
@@ -71,10 +74,19 @@ async function open(query) {
   check(nose && nose.ex[0] > 0.01 && nose.ex[1] === 0 && nose.ex[2] === 0 && nose.ex[3] === 0, 'landing nose first marks the nose', JSON.stringify(nose?.ex.map((v) => +v.toFixed(3))));
   check(tail && tail.ex[1] > 0.01 && tail.ex[0] === 0 && tail.ex[2] === 0 && tail.ex[3] === 0, 'landing tail first marks the tail', JSON.stringify(tail?.ex.map((v) => +v.toFixed(3))));
   check(nose && nose.z[3] > 0 && nose.z[0] === 0, 'the zone that takes the fall is still the right side, as it always was', JSON.stringify(nose?.z.map((v) => +v.toFixed(3))));
+  const hops = await (async () => {
+    await M('cleanup'); await M('car', {});
+    return G((g) => { const c = window.__m.c, s = window.__m.spot, V = g.game.vehicles, o = []; c.driver = 'ai'; c.ctl.accel = 0;
+      for (let k = 0; k < 30; k++) { c.y = c.yF = c.yR = s.y + 2.6; c.vy = c.vyF = c.vyR = 0; c.asleep = false; c.onGround = c.onF = c.onR = false; for (let i = 0; i < 260; i++) V.update(1 / 120); o.push(c.dmg ? Math.max(c.dmg.ex[0], c.dmg.ex[1]) : 0); }
+      const h = { hp: c.health, first: o[0], last: o[29] };
+      for (let k = 0; k < 30; k++) { c.health = 100; c.y = c.yF = c.yR = s.y + 14; c.vy = c.vyF = c.vyR = 0; c.asleep = false; c.onGround = c.onF = c.onR = false; for (let i = 0; i < 400; i++) V.update(1 / 120); }
+      return { ...h, falls: Math.max(c.dmg.ex[0], c.dmg.ex[1]) }; }, null);
+  })();
+  check(nose.ex[0] > 0.35 && hops.hp === 100 && hops.first > 0 && hops.last < 0.08 && hops.falls > 0.4 && hops.falls <= 0.5001, 'one long fall buckles the nose, thirty hops at full health hardly mark it, and thirty long falls stop at half folded', JSON.stringify({ fall: +nose.ex[0].toFixed(3), ...hops }));
   if (SHOTS) {
     await toSpot();
     await land(-0.9);
-    await G((g) => { const c = window.__m.c, s = window.__m.spot; g.view(c.x + 3.4, s.y + 1.7, c.z - 4.6, c.x, s.y + 0.6, c.z); g.step(2); });
+    await G((g) => { const c = window.__m.c, s = window.__m.spot; c.vx = c.vz = 0; const q = Math.sin(c.h), k = Math.cos(c.h); g.view(c.x + q * 5 + k * 2.8, s.y + 1.7, c.z + k * 5 - q * 2.8, c.x + q, s.y + 0.6, c.z + k); g.step(2); });
     await G(() => { const d = window.__m.c.dmg; window.__m.keep = Array.from(d.ex); d.ex.fill(0); window.__game.step(25); });
     await shot('landing-before');
     await G(() => { const d = window.__m.c.dmg; d.ex.set(window.__m.keep); window.__game.step(25); });
@@ -132,6 +144,32 @@ async function open(query) {
   });
   check(burst.tyres > 5 && burst.n === burst.tyres && burst.unique === burst.n, 'a burst tyre is announced once, and only then', JSON.stringify(burst));
 
+  // 4b. a burst on another player's car, as its state frames tell it
+  const far = await G(async (g) => {
+    const cd = await import('/src/ent/carDamage.ts'), rm = await import('/src/net/remote.ts');
+    const G2 = g.game, V = G2.vehicles, s = window.__m.spot, out = []; let n = 0; G2.on('tyreBurst', () => { n++; });
+    const c = V.spawn('sedan', s.x, s.z + 80, 0); c.puppet = true;
+    // (Only the part of a Remote that shows the damage: no player and no label is needed.)
+    const r = Object.create(rm.Remote.prototype); r.dmgTail = new Uint8Array(8); r.dmgShown = new Uint8Array(8); r.dmgCar = null;
+    const tell = (tyres, wheelOff) => { const d = new cd.CarDamage(); d.z[0] = 0.3 + out.length * 0.01; d.tyres = tyres; d.wheelOff = wheelOff; cd.pack(d, new DataView(r.dmgTail.buffer), 0); n = 0; r.showCarDamage(c, G2); out.push(n); };
+    tell(1, 0); tell(1, 0); tell(3, 0); tell(8, 8);
+    V.remove(c); return out;
+  });
+  check(far.join() === '0,0,1,0', 'a new flat on another player\'s car bangs once; an old flat and a lost wheel do not', far.join());
+
+  // 4c. the derby folds panels itself (game/derby.ts hurt): a tyre that goes there bangs too
+  const bowl = await G((g) => {
+    const G2 = g.game, V = G2.vehicles, D = G2.todo.derby, s = window.__m.spot; let n = 0, tyres = 0; G2.on('tyreBurst', () => { n++; });
+    for (let i = 0; i < 60; i++) {
+      const c = V.spawn('sedan', s.x, s.z + 80, 0); c.health = 1000;
+      D.hurt({ car: c, out: false, num: 1, id: -1 }, 10, c.x + 0.8, c.z + 1.6, 1);
+      if (c.dmg.tyres && !c.dmg.wheelOff) tyres++;
+      V.remove(c);
+    }
+    return { n, tyres };
+  });
+  check(bowl.tyres > 3 && bowl.n === bowl.tyres, 'a tyre that bursts in the derby bangs once', JSON.stringify(bowl));
+
   // 5. rumble
   const rumble = await G((g) => {
     const G2 = g.game, V = G2.vehicles; let n = 0; const old = G2.input.rumble; G2.input.rumble = () => { n++; };
@@ -166,21 +204,21 @@ async function open(query) {
   const parts = await G((g) => {
     const V = g.game.vehicles, s = window.__m.spot; const out = {};
     const c = V.spawn('sedan', s.x, s.z + 60, 0); V.update(1 / 60); c.hitT = 0; V.impact(c, 18, null, c.x, c.z + 2.3, 0);
-    out.front = V.loose.list().map((p) => p.kind).sort().join(','); out.bumpF = c.dmg.bumpF; out.hood = c.dmg.hood;
+    out.hidden = V.loose.list().filter((p) => !p.shown).length; out.meshes = V.loose.bumpers.mesh.visible || V.loose.panels.mesh.visible; out.front = V.loose.list().filter((p) => p.shown).map((p) => p.kind).sort().join(','); out.bumpF = c.dmg.bumpF; out.hood = c.dmg.hood;
     const w = V.spawn('sedan', s.x + 20, s.z + 60, 0); V.update(1 / 60);
     // A corner hard enough to take a wheel (try a few starts: the wheel is a 60 % chance).
     out.wheel = false;
-    for (let i = 0; i < 12 && !out.wheel; i++) { V.fxSeed = 5 + i * 101; w.dmg = null; w.hitT = 0; const before = V.loose.list().length; V.impact(w, 22, null, w.x + 0.8, w.z + 2.1, 0); out.wheel = V.loose.list().length > before && w.dmg.wheelOff !== 0; }
+    for (let i = 0; i < 12 && !out.wheel; i++) { V.fxSeed = 5 + i * 101; w.dmg = null; w.hitT = 0; const wheels = () => V.loose.list().filter((p) => p.shown && p.kind === 3).length, before = wheels(); V.impact(w, 22, null, w.x + 0.8, w.z + 2.1, 0); out.wheel = wheels() > before && w.dmg.wheelOff !== 0; }
     return out;
   });
-  check(parts.front === '' && parts.bumpF === 2 && parts.hood === 1, 'with the dents not drawn no bumper or bonnet lies in the road, and the damage record is as before', JSON.stringify(parts));
+  check(parts.front === '' && parts.hidden === 2 && !parts.meshes && parts.bumpF === 2 && parts.hood === 1, 'with the dents not drawn no bumper or bonnet lies in the road, and the damage record is as before', JSON.stringify(parts));
   check(parts.wheel, 'with the dents not drawn a wheel still comes off');
   if (SHOTS) {
     await G((g) => { const s = window.__m.spot; g.view(); g.teleport(s.x - 8, s.z - 8, 0.8); g.step(90); });
     await G((g) => { const V = g.game.vehicles, s = window.__m.spot; V.list.slice().forEach((c) => V.remove(c)); const c = V.spawn('sedan', s.x, s.z, 1.5708); V.update(1 / 60); window.__m.c = c; c.hitT = 0; V.impact(c, 18, null, c.x + 2.3, c.z, 0); g.view(s.x + 6, s.y + 2.0, s.z - 6, s.x + 1, s.y + 0.6, s.z); for (let i = 0; i < 90; i++) V.update(1 / 60); g.step(2); });
     await t.shot('shots/crash-marks-phone-after.png');
     // What it looked like: the same crash with the second bumper (and the bonnet) in the road as well.
-    await G((g) => { const V = g.game.vehicles, c = window.__m.c; V.loose.drop(c.x + 2.4, c.y, c.z, c.h, true, c.hl, c.spec.width, 3, 0, c.color, () => 0.5); V.loose.hood(c, c.hl, c.hw, c.spec.height, c.color, () => 0.5); for (let i = 0; i < 90; i++) V.update(1 / 60); g.step(2); });
+    await G((g) => { const V = g.game.vehicles, c = window.__m.c; V.loose.bumpers.show(true); V.loose.panels.show(true); V.loose.drop(c.x + 2.4, c.y, c.z, c.h, true, c.hl, c.spec.width, 3, 0, c.color, () => 0.5); V.loose.hood(c, c.hl, c.hw, c.spec.height, c.color, () => 0.5); for (let i = 0; i < 90; i++) V.update(1 / 60); g.step(2); });
     await t.shot('shots/crash-marks-phone-before.png');
   }
   await t.close();
