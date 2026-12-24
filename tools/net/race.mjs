@@ -152,7 +152,8 @@ try {
     const ac = await A.rwait((r) => r.phase === 'calling', 4000);
     check(!!ac, 'A is calling', ac ? ac.phase : 'no');
     const binv = await B.rwait((r) => r.invites.length === 1, 6000), cinv = await C.rwait((r) => r.invites.length === 1, 6000);
-    const toast = await B.page.evaluate(() => (document.body.innerText.match(/called a race[^\n]*/) || [''])[0]);
+    // (Three notices are shown at a time: with the ramp's and the new place's still up, this one waits a second or two for its turn.)
+    const toast = await wait(() => B.page.evaluate(() => (document.body.innerText.match(/called a race[^\n]*/) || [''])[0]), 5000) ?? '';
     check(!!binv && !!cinv && /Downtown Circuit/.test(toast), 'B and C are invited: a toast and a marker', toast);
     const blip = await B.page.evaluate(() => { const out = []; window.__game.game.todo.racing.blips(out); return out.filter((b) => b.label === 'R' && b.kind === 'goal').length; });
     check(blip === 1, 'B has the race on the radar', `goal R blips ${blip}`);
@@ -168,11 +169,12 @@ try {
     const grids = await Promise.all([A, B, C].map((t) => t.rwait((r) => r.phase === 'grid', 5000)));
     check(grids.every(Boolean), 'A pressed G: the grid on all three screens', grids.map((g) => g ? g.phase : 'no').join(', '));
     await sleep(4300);
+    // (Before the picture, which on a busy laptop takes longer than the second that is left.)
+    const lights = await A.page.evaluate(() => { const e = document.getElementById('rc-lights'); return e && e.style.display !== 'none' ? e.innerText.trim() : ''; });
     await A.shot('grid');
     const cars = await Promise.all([A, B, C].map((t) => t.page.evaluate(() => { const v = window.__game.game.player.vehicle; return v ? { x: +v.x.toFixed(1), z: +v.z.toFixed(1) } : null; })));
     const apart = cars.every((c, i) => c && cars.every((d, j) => i === j || Math.hypot(c.x - d.x, c.z - d.z) > 4));
     check(apart, 'three cars stand on three grid slots', JSON.stringify(cars));
-    const lights = await A.page.evaluate(() => { const e = document.getElementById('rc-lights'); return e && e.style.display !== 'none' ? e.innerText.trim() : ''; });
     check(/[123]/.test(lights), 'the countdown lights are up', lights);
   }
 
