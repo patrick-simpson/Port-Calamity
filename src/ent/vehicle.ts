@@ -1168,6 +1168,8 @@ export class Vehicles implements VehiclesApi {
   private trimMat: THREE.MeshStandardMaterial;
   private glassMat: THREE.MeshStandardMaterial;
   private glassTintMat: THREE.MeshStandardMaterial;
+  /** Phones: the kinds whose window glass is set a hair back behind the paint. */
+  private glassBack = new Map<VehicleKind, THREE.MeshStandardMaterial>();
   /** The Blender models' materials, shared by every kind. */
   private bodyMat: THREE.Material;
   /** The same with flake in it, for the showroom level. */
@@ -1306,9 +1308,14 @@ export class Vehicles implements VehiclesApi {
     sheen(this.paneMat, this.sky, 'pane', 0.04 * k, 0.75 * k, 0.2 * k, 0.44 * k, 0, true);
     this.mirror(this.paneMat, 1.4, true);
     for (const m of [this.glassMat, this.glassTintMat, this.paneMat]) burnable(m, 'glass');
-    // Phones: the glass lies in the paint's own planes along the pillars and the roof's front edge, and showed through in dashes. Pushed back, the paint wins.
-    if (low) for (const m of [this.glassMat, this.glassTintMat, this.paneMat]) { m.polygonOffset = true; m.polygonOffsetFactor = 6; m.polygonOffsetUnits = 100; }
-    if (low) { this.detailMat.polygonOffset = true; this.detailMat.polygonOffsetFactor = -2; this.detailMat.polygonOffsetUnits = -30; }
+    // Phones draw the far level close up, and on two kinds its glass pokes through the paint in dashes. (Not for every kind: on the RAV4 and the Bolt
+    // what lies behind the glass would come through instead.)
+    if (low) for (const [kind, by, units] of [['f150', 6, 40], ['cmax', 1, 4]] as const) {
+      const m = this.glassTintMat.clone();
+      sheen(m, this.sky, 'glass', 0.04 * k, 0.75 * k, 0.2 * k, 0.44 * k); this.mirror(m, 1.3, true); burnable(m, 'glass');
+      m.polygonOffset = true; m.polygonOffsetFactor = by; m.polygonOffsetUnits = units;
+      this.glassBack.set(kind, m);
+    }
     burnable(this.detailMat, 'detail');
     this.dmgOn = !low && new URLSearchParams(location.search).get('dmg') !== '0';
     if (this.dmgOn) {
@@ -2833,7 +2840,7 @@ export class Vehicles implements VehiclesApi {
         // mirror, the wing and the rack are what you are looking at.
         if (l.detail) others.push([l.detail, detailMat, n === 3 && i === 0]);
         // All but the far level have a cabin to show through the glass.
-        if (l.glass) others.push([l.glass, n > 1 && i < n - 1 ? this.paneMat : this.glassTintMat, true]);
+        if (l.glass) others.push([l.glass, n > 1 && i < n - 1 ? this.paneMat : this.glassBack.get(b.kind) ?? this.glassTintMat, true]);
         list.push({
           paint: [l.paint, bodyMat, true], others,
           wheel: l.wheel ? [l.wheel, wheelMat, true] : [farWheelGeometry(), this.detailMat, true], lampGeo: l.detail,
@@ -3285,7 +3292,8 @@ export class Vehicles implements VehiclesApi {
       // and above, where sixteen meters of it at full strength, starting under the bumper, was a cream cloud round
       // the roof, bright enough for the bloom to take as a lamp. Longer, dimmer and begun a meter further on, it
       // is a lit road ahead of the car.
-      const own = c.driver === 'player' && this.game.post !== null, reach = own ? 1.6 : 1, from = c.hl - (own ? -0.4 : 0.6);
+      // (Phones have no bloom, but there the cloud still hung round a pickup's cab: theirs begins further on again.)
+      const own = c.driver === 'player', reach = own ? 1.6 : 1, from = c.hl + (own ? (this.game.post ? 0.4 : 1.5) : -0.6);
       if (c.lights) this.pool.add(c.x + s * from, c.y + 0.2, c.z + co * from, s * reach, co * reach, (own ? 0.44 : 0.7) * dark * dark * far, 0);
       if (c.braking && night > 0.4) this.pool.add(c.x - s * (c.hl - 0.5), c.y + 0.2, c.z - co * (c.hl - 0.5), -s, -co, 0.24 * night * night * far, 1);
       // A wet road carries the lamps toward whoever is looking at them: the same beam shapes, laid from the car to the eye.
