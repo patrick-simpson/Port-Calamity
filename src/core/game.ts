@@ -415,6 +415,7 @@ export class Game {
       this.camera.lookAt(this.view.target);
     }
     this.renderer.info.reset();
+    this.warmup?.frame(true);
     // The wheels' smoke, sorted for this camera (fx/smoke.ts), then drawn small on its own before the scene.
     const cloud = this.fx?.cloud ?? null;
     cloud?.pack(this.camera);
@@ -427,12 +428,14 @@ export class Game {
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
     }
+    this.warmup?.frame(false);
   }
 
   /** Start the real-time loop. */
   run(): void {
     this.lastT = performance.now();
     this.gov.begin();
+    this.warmup.began = this.warmup.opening = true;
     startPowerTip(this);
     const loop = (t: number): void => {
       requestAnimationFrame(loop);

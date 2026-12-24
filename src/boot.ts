@@ -182,6 +182,8 @@ fpsReadout(game);
 
 /** The longest the card waits, once the world is built, for what is round the player to arrive: a slow line gets a better first picture, not a locked door. */
 const HOLD_MS = 10000;
+/** And after that, for the shaders of what has arrived to be made (core/warmup.ts), which goes on under the wait above too. */
+const SHADER_MS = 6000;
 /** The honest part of the label: megabytes of the opening view's files that have really arrived. Empty once they all have. */
 const arrived = (): string => {
   const s = assets.state();
@@ -203,6 +205,9 @@ game.init((f, label) => title.progress(rule(f), label)).then(async () => {
   game.run();
   await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 4000))]);
   hooks.boot.openingIn = await assets.opening(HOLD_MS, () => title.progress(rule(1), arrived() ? 'Unloading' + arrived() : 'Unpacking the crates'));
+  for (const t0 = performance.now(); !game.warmup.settled && !document.hidden && performance.now() - t0 < SHADER_MS;) await new Promise((r) => setTimeout(r, 30));
+  game.warmup.opening = false;
+  game.vehicles.mirrorAgain(); // the street in the cars' paint was taken while it was still filling up
   hooks.boot.playableAt = Math.round(performance.now());
   title.ready();
   // The split-off scripts (core/lazy.ts: the casino's games, ...) follow in idle time.

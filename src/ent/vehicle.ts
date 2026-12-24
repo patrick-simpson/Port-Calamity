@@ -2602,6 +2602,9 @@ export class Vehicles implements VehiclesApi {
     this.boxMax.set(p.x + at[1], gy + (n ? top / n : 12), p.z + at[3]);
   }
 
+  /** Take the reflection cube again from the next frame on, a face a frame. */
+  mirrorAgain(): void { this.envWait = 0; }
+
   /**
    * Keep the reflection cube current. The first capture is all six faces at once (nothing is on screen worth a
    * smooth frame yet); after that one face a frame, and the blurred copy the materials read is rebuilt when the
