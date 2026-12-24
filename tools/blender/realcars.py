@@ -72,6 +72,7 @@ def mesh(kind, keep=False, same=False):
     for ps in L: sheet.place(ps, spots)
     wheels = [dict(kit.moved(p, (np.eye(3) if s > 0 else np.diag([-1., -1., 1.]), np.array([x, s * m.TRACK / 2, m.RADIUS]))), side=0) for x in (0., -2 * m.BACK) for s in (1, -1) for p in W[2]]
     for p in far: p['V'] = np.round(p['V'] * 1024) / 1024       # a grid of 1 mm: the numbers that say where each part lies get short, and the phone downloads them all
+    for p in far: f = p['V'][p['F']]; p['F'] = p['F'][np.linalg.norm(np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0]), axis=1) > 1e-9]; kit.tidy(p)        # a few triangles are flat on that grid
     kit.shade_points(far, wheels)
     for p in far:                   # fewer different numbers pack smaller
         p['occ'] = np.round(p['occ'] * 8) / 8
@@ -86,7 +87,7 @@ def mesh(kind, keep=False, same=False):
         for p in ps:
             a = np.ones(len(p['V'])) if p['mat'] != 'glass' or solid else np.full(len(p['V']), min(.5 * p.get('alpha', 1.), 1.)); p['C'] = np.c_[(p['tint'] if p['mat'] not in ('paint', 'glass') else 1.) * p['occ'][:, None] * np.ones(3), a]
     # the bake runs in Blender, whose Python cannot read the recipe: hand over what it needs to know
-    facts = dict(blend=m.BLEND, clear=m.CLEAR, skip=m.SKIP, twins={p['name']: tuple(m.source(p)) for ps in L for p in ps}, back=m.BACK, track=m.TRACK, radius=m.RADIUS, reach=getattr(m, 'REACH', []), plain=set(plain), turn=getattr(m, 'TURN', False), lean=getattr(m, 'LEAN', False))
+    facts = dict(blend=m.BLEND, clear=m.CLEAR, skip=m.SKIP, twins={p['name']: tuple(m.source(p)) for ps in L for p in ps}, back=m.BACK, track=m.TRACK, radius=m.RADIUS, reach=getattr(m, 'REACH', []), plain=set(plain), turn=getattr(m, 'TURN', False), lean=getattr(m, 'LEAN', False), bare=getattr(m, 'BARE', False))
     pickle.dump(dict(levels=L, wheels=W, far=far, spots=spots, marks=m.marks(L), facts=facts), open(out, 'wb'))
     for n, ps in zip(('LOD0', 'LOD1', 'LOD2', 'WHEEL0', 'WHEEL1', 'WHEEL2'), L + [far] + W): print(n, *kit.count(ps))
 
@@ -94,7 +95,7 @@ def mesh(kind, keep=False, same=False):
 # ── Step 2: the pictures, in Blender ─────────────────────────────────────────
 
 def bake(kind):
-    import bpy, math, re, time
+    import bpy, math, mathutils, re, time
     import cars
     from mathutils import Matrix
     D = pickle.load(open(work(kind, kind + '.pkl'), 'rb')); m = D['facts']; twins = m['twins']; t0 = time.time(); sc = bpy.context.scene
@@ -119,6 +120,9 @@ def bake(kind):
     sc = cars._bake_setup(.6)
     imgs = {}
     for k, c in (('n', (.5, .5, 1., 1.)), ('o', (1., 1., 1., 1.))): im = bpy.data.images.new(f'{kind}_{k}', 1024, 1024, alpha=False); im.generated_color = c; im.colorspace_settings.name = 'Non-Color'; imgs[k] = im
+    # BAKE_STAGE splits the slow occlusion over turns of the machine: ao1 (first group), ao2 (the rest and the lone parts), n (normals); the occlusion picture is saved between them. Default: all in one go.
+    ST = os.environ.get('BAKE_STAGE', 'all')
+    if ST in ('ao2', 'n'): im = bpy.data.images.load(work(kind, f'{kind}_o.png')); im.colorspace_settings.name = 'Non-Color'; imgs['o'] = im
     b = sc.render.bake; b.use_selected_to_active = True; b.use_cage = False; b.margin = 3
     nt = plain.node_tree; tex = nt.nodes.new('ShaderNodeTexImage'); nt.nodes.active = tex; tex.select = True
 
@@ -134,6 +138,25 @@ def bake(kind):
             (left if any(s in high for s in twins[p['name']]) else lone).append(p)
         done |= {p['chart'] for p in D['levels'][lod]}
     print('no detailed twin:', sorted({p['name'] for p in lone}), flush=True)
+    # A part of the big car may be wound the other way, its faces looking into the car: Blender draws both sides, but the bake
+    # of its occlusion comes out black. Each is held against the small part that stands for it, and turned round.
+    turned = set(); mark = {}; bpy.context.view_layer.update()
+    for p in left:
+        f = p['V'][p['F']]; c = f.mean(1); n = np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; k = np.unique(np.linspace(0, len(c) - 1, 60).astype(int))
+        for s in twins[p['name']]:
+            for o in high.get(s, []):
+                w = o.matrix_world.copy(); back = w.inverted(); flip = -1 if w.determinant() < 0 else 1
+                for i in k:
+                    ok, at, face, _i = o.closest_point_on_mesh(back @ mathutils.Vector(c[i]), distance=.03)
+                    if ok: mark.setdefault(o.data.name, []).append(flip * float(np.dot((w.to_3x3() @ face).normalized(), n[i])))
+    for q in high.values():
+        for o in q:
+            v = np.array(mark.get(o.data.name, [])); v = v[abs(v) > .4]
+            if len(v) and (v < 0).mean() > .7 and o.data.name not in turned: turned.add(o.data.name); o.data.flip_normals()
+    print('turned round:', len(turned), sorted(turned), flush=True)
+    if os.environ.get('BAKE_ONLY') == 'turned':         # a second bake of those parts alone, into the pictures there are
+        left = [p for p in left if any(o.data.name in turned for s in twins[p['name']] for o in high.get(s, []))]; lone = []; print('only', sorted({p['name'] for p in left}), flush=True)
+        for k in imgs: im = bpy.data.images.load(work(kind, f'{kind}_{k}.png')); im.colorspace_settings.name = 'Non-Color'; imgs[k] = im
     # Occlusion first, everything in its place. Then normals with every panel moved off on its own, so that no ray can
     # land on a neighbour.
     from mathutils import Vector
@@ -144,9 +167,11 @@ def bake(kind):
     for s, _ in slots: s.material = solid
     groups = {}
     for p in left: groups.setdefault(next(((e, f) for names, e, f in m['reach'] if p['name'].startswith(tuple(names))), None), []).append(p)
-    for q, ps in groups.items(): a = low('occlusion', ps); run(a, [o for n in {n for p in ps for n in twins[p['name']]} for o in high.get(n, [])] if m.get('lean') else obs, imgs['o'], 'AO', 192, *(q or (.014, .045))); bpy.data.objects.remove(a)
-    if lone: a = low('occlusion_lone', lone); b.use_selected_to_active = False; [o.select_set(False) for o in bpy.context.selected_objects]; a.select_set(True); bpy.context.view_layer.objects.active = a; tex.image = imgs['o']; bpy.ops.object.bake(type='AO', use_clear=False, margin=3, use_selected_to_active=False); bpy.data.objects.remove(a); b.use_selected_to_active = True
-    for s, q in slots: s.material = q
+    for gi, (q, ps) in enumerate(groups.items()):
+        if ST == 'all' or (ST == 'ao1' and gi == 0) or (ST == 'ao2' and gi > 0): a = low('occlusion', ps); run(a, [o for n in {n for p in ps for n in twins[p['name']]} for o in high.get(n, [])] if m.get('lean') else obs, imgs['o'], 'AO', int(os.environ.get('BAKE_AO', 192)), *(q or (.014, .045))); bpy.data.objects.remove(a)
+    if lone and ST in ('all', 'ao2'): a = low('occlusion_lone', lone); b.use_selected_to_active = False; [o.select_set(False) for o in bpy.context.selected_objects]; a.select_set(True); bpy.context.view_layer.objects.active = a; tex.image = imgs['o']; bpy.ops.object.bake(type='AO', use_clear=False, margin=3, use_selected_to_active=False); bpy.data.objects.remove(a); b.use_selected_to_active = True
+    if not m.get('bare'):           # BARE in the recipe: the normals come from the shapes alone. The paint's own flakes and orange peel are far too fine for this sheet and come out as roughness
+        for s, q in slots: s.material = q
     for o in wh + [ground]: bpy.data.objects.remove(o)
     cell = {}; used = []
     for p in left: cell.setdefault(p['name'], np.array([0., 0., 0.]) + [12. * (len(cell) % 12), 12. * (len(cell) // 12), 0.])
@@ -154,8 +179,9 @@ def bake(kind):
         for s in twins[p['name']]:
             for o in high.get(s, []): q = o.copy(); sc.collection.objects.link(q); q.matrix_world.translation = o.matrix_world.translation + Vector(cell[p['name']]); used.append(q)
     for o in obs: o.hide_render = True
-    for q, ps in groups.items(): a = low('normals', ps, cell); run(a, used, imgs['n'], 'NORMAL', 16, *(q or (.014, .05))); bpy.data.objects.remove(a)
-    for k, im in imgs.items(): im.filepath_raw = work(kind, f'{kind}_{k}.png'); im.file_format = 'PNG'; im.save()
+    for q, ps in (groups.items() if ST in ('all', 'n') else ()): a = low('normals', ps, cell); run(a, used, imgs['n'], 'NORMAL', 16, *(q or (.014, .05))); bpy.data.objects.remove(a)
+    for k, im in imgs.items():
+        if (k == 'o' and ST != 'n') or (k == 'n' and ST in ('all', 'n')): im.filepath_raw = work(kind, f'{kind}_{k}.png'); im.file_format = 'PNG'; im.save()
     print(f'BAKED {time.time() - t0:.0f} s', flush=True)
 
 
@@ -189,7 +215,7 @@ def write(kind):
     size = g.write(os.path.join(MODELS, kind + '.glb')); print(kind + '.glb', size)
     if os.path.exists(work(kind, kind + '_n.png')):
         n = Image.open(work(kind, kind + '_n.png')).convert('RGB'); o = Image.open(work(kind, kind + '_o.png')).convert('L')
-        n, o = sheet.clean(np.array(n), np.array(o, float) / 255, D['levels'], blot_=getattr(m, 'BLOT', .6)); o = m.touch(o, D) if hasattr(m, 'touch') else o; n = m.bumps(n, D) if hasattr(m, 'bumps') else n; n = sheet.smooth(n, [p for L in D['levels'] for p in L if p['name'].startswith(tuple(getattr(m, 'SMOOTH', ()))) and not p.get('side')]); n, o = Image.fromarray(n), Image.fromarray(np.uint8(np.clip(o, 0, 1) * 255 + .5))
+        n, o = sheet.clean(np.array(n), np.array(o, float) / 255, D['levels'], blot_=getattr(m, 'BLOT', .6)); o = m.touch(o, D) if hasattr(m, 'touch') else o; n = m.bumps(n, D) if hasattr(m, 'bumps') else n; n, o = m.repaint(n, o, D) if hasattr(m, 'repaint') else (n, o); n = sheet.smooth(n, [p for L in D['levels'] for p in L if p['name'].startswith(tuple(getattr(m, 'SMOOTH', ()))) and not p.get('side')]); n, o = Image.fromarray(n), Image.fromarray(np.uint8(np.clip(o, 0, 1) * 255 + .5))
         n.save(os.path.join(MODELS, kind + '_n.webp'), quality=90, method=6); o.convert('RGB').save(os.path.join(MODELS, kind + '_o.webp'), quality=80, method=6)
         print('pictures', os.path.getsize(os.path.join(MODELS, kind + '_n.webp')), os.path.getsize(os.path.join(MODELS, kind + '_o.webp')))
 

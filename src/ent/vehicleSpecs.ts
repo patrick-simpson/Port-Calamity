@@ -326,7 +326,7 @@ export const CUSHION: Record<VehicleKind, number> = {
   bike: 0.9, scooter: 0.19,
   engine: 1.4,
   // A cap's top is about 1.0 m above these, and the linings of the three are at 1.88, 1.53 and 1.58.
-  f150: 0.87, outback: 0.52, rav4: 0.57,
+  f150: 0.8, outback: 0.52, rav4: 0.57,
 };
 /** Seats this far behind the driver's door (the model's seat), meters: the tow truck's door line is ahead of its cab's seats. */
 export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75 };
