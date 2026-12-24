@@ -44,14 +44,14 @@ import { angleDiff } from '../core/util';
 import { KINDS, SPECS, baseKind, fromWire, paintFromWire, wireKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { charCar } from '../ent/weapons';
 import {
-  CAR_HIT_HZ, CarClass, GRANT_BYTES, LEAVE_BYTES, LEFT_BYTES, PARKED_CHANGE_BYTES, PARKED_HEADER_BYTES, PARKED_MAX_CHANGES, PARKED_REFRESH_MS,
+  CAR_HIT_HZ, CarClass, GRANT_BYTES, LEAVE_BYTES, LEAVE_COLOR_BYTES, LEFT_BYTES, PARKED_CHANGE_BYTES, PARKED_HEADER_BYTES, PARKED_MAX_CHANGES, PARKED_REFRESH_MS,
   PARKED_TOWN_SHARE, PARK_HIT_BYTES, TAKE_BYTES, TRAFFIC_DAMAGE_SHIFT, ToHostKind, ToPlayerKind, TrafficFlag, WorldKind, Frame,
   DAMAGE_WRECK, blankTrafficCar, damageNibble, decodeGrant, decodeLeave, decodeLeft, decodeParkHit, decodeTake, encodeGrant, encodeLeave, encodeLeft, encodeParkHit,
   encodeTake, frameSender, type TrafficCar,
 } from './protocol';
 import type { Connection } from './conn';
 import type { Remote } from './remote';
-import { paintIndex, type SharedTraffic } from './shared';
+import { oddPaint, paintIndex, type SharedTraffic } from './shared';
 
 /** A parked car further than this from its place (meters, |dx| + |dz|), or turned more than that (radians), has been moved. */
 const MOVED = 0.15, TURNED = 0.03;
@@ -83,7 +83,7 @@ const BOLT_SPARES = 3;
 
 type Mode = 'local' | 'host' | 'guest';
 interface Pending { v: Vehicle; cls: number; n: number; at: number; refused: boolean }
-interface Handed { id: number; token: number; car: TrafficCar; health: number; wreck: boolean; at: number }
+interface Handed { id: number; token: number; car: TrafficCar; health: number; color: number; wreck: boolean; at: number }
 interface Stray { id: number; kind: VehicleKind; color: number; x: number; z: number; h: number; at: number }
 
 export class TownCars {
@@ -354,7 +354,7 @@ export class TownCars {
       if (!l || !KINDS[l.car.kind] || this.handed.length > 32) return;
       const r = this.remotes.get(l.id);
       if (!r || !r.seen || Math.hypot(l.car.x - r.x, l.car.z - r.z) > 60) return;
-      this.handed.push({ id: l.id, token: l.token, car: l.car, health: l.health, wreck: (l.car.flags >> TRAFFIC_DAMAGE_SHIFT) >= DAMAGE_WRECK, at: now });
+      this.handed.push({ id: l.id, token: l.token, car: l.car, health: l.health, color: l.color, wreck: (l.car.flags >> TRAFFIC_DAMAGE_SHIFT) >= DAMAGE_WRECK, at: now });
     }
   }
 
@@ -518,8 +518,10 @@ export class TownCars {
     r.x = v.x; r.y = v.y; r.z = v.z; r.yaw = v.h; r.speed = 0; r.steer = 0; r.pitch = v.pitch; r.roll = v.roll;
     r.flags = TrafficFlag.Driverless | (damageNibble(v.health, !!v.wreck) << TRAFFIC_DAMAGE_SHIFT);
     const token = this.tok = (this.tok + 1) & 0xff;
-    if (!this.conn.send(encodeLeave(token, r, v.health))) return;
-    this.stats.leaves++; this.stats.leaveBytes += LEAVE_BYTES;
+    // (A visitor's car taken for a drive, a paint job: the host stands it in the colour it has.)
+    const own = oddPaint(v);
+    if (!this.conn.send(encodeLeave(token, r, v.health, own))) return;
+    this.stats.leaves++; this.stats.leaveBytes += LEAVE_BYTES + (own >= 0 ? LEAVE_COLOR_BYTES : 0);
     // It is not this browser's to push about any more.
     this.game.vehicles.setShared(v, true);
     this.lefts.set(token, { v, at: now });
@@ -570,7 +572,7 @@ export class TownCars {
       if (r && r.vehicle && now - l.at < GHOST_MS) continue;
       ha.splice(k--, 1);
       const kind = fromWire(l.car.kind, l.car.paint) ?? 'sedan', colors = SPECS[kind].colors;
-      const w = this.stand(kind, colors[paintFromWire(l.car.kind, l.car.paint)] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck);
+      const w = this.stand(kind, l.color >= 0 ? l.color : colors[paintFromWire(l.car.kind, l.car.paint)] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck);
       if (w) this.stats.stood++;
       if (r) { this.conn.send(encodeLeft(l.id, l.token, w)); this.stats.answerBytes += LEFT_BYTES; }
     }

@@ -646,9 +646,12 @@ export function decodeTake(buf: ArrayBuffer): CarAsk | null {
 // Leave, 20 bytes: "I have got out of my car; it is yours to show the town now".
 //   0 kind (Frame.ToHost)  1 id  2 ToHostKind.Leave  3 token u8 (the asker's own count, echoed in the answer)
 //   4.. one traffic record (TRAFFIC_CAR_BYTES, its id byte unused)  19 health u8 (0..200 = 0..100)
+//   and only when its colour is not one of its kind's (Dec 24):  20 red  21 green  22 blue
 // The host puts a standing car there, gives it a number and answers with Left.
 export const LEAVE_BYTES = 20;
-export interface CarLeft { id: number; token: number; car: TrafficCar; health: number }
+export const LEAVE_COLOR_BYTES = 3;
+/** color: -1 when the car's paint number says it. */
+export interface CarLeft { id: number; token: number; car: TrafficCar; health: number; color: number }
 
 // ---- ToPlayer frames (the host to one player; the service lets nobody else send them) ----
 export const ToPlayerKind = { Grant: 1, Left: 2, Hurt: 3, Bust: 4, Crime: 5 } as const;
@@ -695,7 +698,7 @@ function healthByte(h: number): number {
 // ---- World frames (host only; the service relays them unread) ----
 //
 // Byte 2 says what the frame carries, so later steps can add streams (people, police) beside these.
-export const WorldKind = { Traffic: 1, Parked: 2, People: 3, Police: 4, Props: 5 } as const;
+export const WorldKind = { Traffic: 1, Parked: 2, People: 3, Police: 4, Props: 5, Paints: 6 } as const;
 
 // Parked (stage 2, step 3): which of the town's parked cars are no longer in their places. Sent only when one
 // changes, whole when somebody arrives, and whole again every PARKED_REFRESH_MS in case anything was missed.
@@ -827,13 +830,46 @@ function getCar(d: DataView, o: number, c: TrafficCar): void {
   c.flags = d.getUint8(o + 14);
 }
 
-export function encodeLeave(token: number, car: TrafficCar, health: number): ArrayBuffer {
-  const buf = makeFrame(Frame.ToHost, LEAVE_BYTES - FRAME_HEADER_BYTES);
+// ---- Cars in a colour that is not one of their kind's (Dec 24) ----
+//
+// The visitors' cars of summer and fall (world/seasonData.ts VISITOR_PAINT), and any car somebody has left in a paint of its
+// own. A traffic record has four bits for the paint, so those arrived in their kind's first colour. The host names them in
+// this frame: the WHOLE list, sent only when it changes or somebody arrives, just before the traffic frame it belongs to.
+//   0 kind (Frame.World)  1 id  2 WorldKind.Paints  3 n u8   then n of: the car's number u8, red u8, green u8, blue u8
+// An older page does not know the kind and leaves it alone: it shows the first colour, as before.
+export const PAINTS_HEADER_BYTES = 4;
+export const PAINTS_CAR_BYTES = 4;
+export function encodePaints(paints: ReadonlyMap<number, number>): Uint8Array {
+  const n = Math.min(paints.size, TRAFFIC_MAX_CARS), u8 = new Uint8Array(PAINTS_HEADER_BYTES + n * PAINTS_CAR_BYTES);
+  u8[0] = Frame.World; u8[2] = WorldKind.Paints; u8[3] = n;
+  let o = PAINTS_HEADER_BYTES;
+  for (const [id, c] of paints) {
+    if (o >= u8.length) break;
+    u8[o] = id & 0xff; u8[o + 1] = (c >> 16) & 0xff; u8[o + 2] = (c >> 8) & 0xff; u8[o + 3] = c & 0xff;
+    o += PAINTS_CAR_BYTES;
+  }
+  return u8;
+}
+/** Fills `out` (car number to colour). False, and `out` untouched, when the frame is not a well formed one. */
+export function decodePaints(buf: ArrayBuffer, out: Map<number, number>): boolean {
+  const u8 = new Uint8Array(buf);
+  if (u8.length < PAINTS_HEADER_BYTES || u8[0] !== Frame.World || u8[2] !== WorldKind.Paints) return false;
+  const n = u8[3];
+  if (PAINTS_HEADER_BYTES + n * PAINTS_CAR_BYTES > u8.length) return false;
+  out.clear();
+  for (let i = 0, o = PAINTS_HEADER_BYTES; i < n; i++, o += PAINTS_CAR_BYTES) out.set(u8[o], (u8[o + 1] << 16) | (u8[o + 2] << 8) | u8[o + 3]);
+  return true;
+}
+
+/** `color`: only for a car in a colour that is not one of its kind's; three bytes more, which an older host does not look at. */
+export function encodeLeave(token: number, car: TrafficCar, health: number, color = -1): ArrayBuffer {
+  const buf = makeFrame(Frame.ToHost, LEAVE_BYTES + (color >= 0 ? LEAVE_COLOR_BYTES : 0) - FRAME_HEADER_BYTES);
   const d = new DataView(buf);
   d.setUint8(2, ToHostKind.Leave);
   d.setUint8(3, token & 0xff);
   putCar(d, 4, car);
   d.setUint8(19, healthByte(health));
+  if (color >= 0) { d.setUint8(20, (color >> 16) & 0xff); d.setUint8(21, (color >> 8) & 0xff); d.setUint8(22, color & 0xff); }
   return buf;
 }
 export function decodeLeave(buf: ArrayBuffer): CarLeft | null {
@@ -842,7 +878,8 @@ export function decodeLeave(buf: ArrayBuffer): CarLeft | null {
   if (d.getUint8(0) !== Frame.ToHost || d.getUint8(2) !== ToHostKind.Leave) return null;
   const car = blankTrafficCar();
   getCar(d, 4, car);
-  return { id: d.getUint8(1), token: d.getUint8(3), car, health: d.getUint8(19) / 2 };
+  const color = buf.byteLength >= LEAVE_BYTES + LEAVE_COLOR_BYTES ? (d.getUint8(20) << 16) | (d.getUint8(21) << 8) | d.getUint8(22) : -1;
+  return { id: d.getUint8(1), token: d.getUint8(3), car, health: d.getUint8(19) / 2, color };
 }
 
 export interface TrafficFrame {
