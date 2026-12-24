@@ -16,7 +16,8 @@
 
 import * as THREE from 'three';
 import type { Game } from './game';
-import { forDraw } from './variants';
+import { lightUniforms } from './uniforms';
+import { forDraw, shapeFor, watchShapes } from './variants';
 
 const EVERY_MS = 1000;
 /** How many frames a drawOnce() stand-in stays in the scene. */
@@ -167,6 +168,9 @@ export class ShaderWarmup {
   batches = 0;
   kept = 0;
   late = 0;
+  /** What core/variants.ts keeps for materials and for shapes (to measure them: ?forms=0 has neither). */
+  forms = true;
+  shapes = true;
   /** Main-thread time spent here, ms. */
   ms = 0;
 
@@ -175,6 +179,7 @@ export class ShaderWarmup {
     const qs = new URLSearchParams(location.search);
     try { on = !!game.renderer.getContext().getExtension('KHR_parallel_shader_compile') && qs.get('warm') !== '0'; } catch { /* no context */ }
     this.ok = on;
+    if (qs.get('uniforms') !== '0') lightUniforms(game.renderer);
     this.gate(on && qs.get('gate') !== '0', qs.get('forms') !== '0');
   }
 
@@ -193,12 +198,14 @@ export class ShaderWarmup {
    */
   private gate(on: boolean, forms: boolean): void {
     const r = this.game.renderer, draw = r.renderBufferDirect;
+    this.forms = this.shapes = forms;
+    if (forms) watchShapes(r.getContext() as WebGL2RenderingContext);
     r.renderBufferDirect = (cam, scene, geo, mat, o, group): void => {
       const own = (mat as THREE.MeshDepthMaterial).isMeshDepthMaterial || (mat as THREE.ShaderMaterial).isShaderMaterial;
       if (on && !own && (passed[o.id] !== mat.id + 1 || (this.opening && this.changed(o, mat))) && !this.pass(o, mat)) return;
-      const m = forms ? forDraw(mat, o) : mat;
-      if (on && own && this.drawing && this.open && !this.ready(m, o, cam, scene as THREE.Scene | null)) return;
-      draw.call(r, cam, scene, geo, m, o, group);
+      const m = this.forms ? forDraw(r, mat, o) : mat;
+      if (on && own && this.drawing && this.live() && (this.open || (mat as THREE.MeshDepthMaterial).isMeshDepthMaterial) && !this.ready(m, o, cam, scene as THREE.Scene | null)) return;
+      draw.call(r, cam, scene, this.shapes ? shapeFor(geo, o) : geo, m, o, group);
     };
   }
 
@@ -218,7 +225,7 @@ export class ShaderWarmup {
   }
 
   /**
-   * The same behind the title card for what is not an object's own material: shadows (a handful of shaders) and the full-screen passes.
+   * The same for what is not an object's own material: shadows (a handful of shaders), and behind the title card the full-screen passes.
    * Only while the game draws its frame: a picture made once, for keeping (the sky's reflection), cannot be left out.
    */
   private ready(m: THREE.Material, o: THREE.Object3D, cam: THREE.Camera, scene: THREE.Scene | null): boolean {
@@ -355,9 +362,9 @@ export class ShaderWarmup {
     const t0 = performance.now();
     if (this.held.length) this.letIn(t0);
     this.scan(t0);
+    if (this.own.length) this.sendOwn();
     if (open) {
       this.frames++;
-      if (this.own.length) this.sendOwn();
       while (this.list.length && performance.now() - t0 < OPEN_MS) this.compile(this.list.splice(0, OPEN_SEND));
     } else if (this.list.length && this.busy === 0 && (this.began || this.game.state !== 'title' || this.game.frozen)) this.compile(this.list.splice(0, this.live() ? SEND : this.list.length));
     this.ms += performance.now() - t0;
