@@ -91,7 +91,7 @@ export class Racing {
   private lastWall = 0;
   private awayT = 0;
   private leaderMs = 0;
-  private firstDoneWall = 0;
+  private firstDoneWall = 0; private meDoneWall = 0;
   private recBefore: TownRecord | null = null;
   private podiumUntil = 0;
   private lastResults: { id: number; name: string; place: number; total: number; best: number; how: number; cash: number }[] = [];
@@ -402,7 +402,7 @@ export class Racing {
       if (this.rivals.count) this.rt += wall;
       this.tickRivals(dt);
       const all = [...this.racers.values()].every((x) => x.how) && this.rivals.allDone();
-      if (all || (this.leaderMs && now - this.firstDoneWall > (LATE_S + 20) * 1000)) this.podium();
+      if (all || (this.leaderMs && now - (this.rivals.count ? Math.max(this.firstDoneWall, this.meDoneWall) : this.firstDoneWall) > (LATE_S + 20) * 1000)) this.podium();
     } else if (this.phase === 'podium') {
       if (now > this.podiumUntil || g.input.eat('interact')) { this.ui.podium(null); this.phase = 'idle'; this.route = null; this.racers.clear(); this.rivals.clear(); }
     }
@@ -435,9 +435,9 @@ export class Racing {
   private tickRace(dt: number): void {
     const g = this.game, p = g.player, v = p.vehicle, me = this.racers.get(this.me) as Racer, r = this.route as RaceDef;
     if (!me) { this.end(); return; }
-    // Out of the car, dead, or a long way behind the winner: out.
+    // Out of the car, dead, or a long way behind the winner: out. (Rivals can wait: a careful player always has twice par.)
     if (!v) this.awayT += dt; else this.awayT = 0;
-    if (this.awayT > AWAY_S || !(p.health > 0) || (this.leaderMs && this.rt > this.leaderMs + LATE_S * 1000)) { this.finish(me, 2); return; }
+    if (this.awayT > AWAY_S || !(p.health > 0) || (this.leaderMs && this.rt > Math.max(this.leaderMs + LATE_S * 1000, this.rivals.count ? r.par * 2000 : 0))) { this.finish(me, 2); return; }
     const k = me.count, c = this.cpAt(k), x = v ? v.x : p.x, z = v ? v.z : p.z;
     this.showCp(k);
     const n = r.cps.length, lap = Math.floor(k / n) + 1;
@@ -467,7 +467,7 @@ export class Racing {
     const total = how === 1 ? Math.round(this.rt) : 0;
     this.send({ kind: RK.Done, how, ms: total, lap: best });
     this.done(me, how, total, best);
-    this.phase = 'done';
+    this.phase = 'done'; this.meDoneWall = performance.now();
     this.game.hud.timer(null);
     this.game.hud.objective(how === 1 ? 'Finished. Waiting for the others.' : 'Out of the race.');
     if (how === 1) { beep(this.game, 1320, 0.4); this.stats.finished++; }

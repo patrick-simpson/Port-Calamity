@@ -3,14 +3,14 @@
 // Three to five made-up locals line up on the grid beside the player, each with a car and a way of driving:
 //   cautious    brakes early, leaves room, never rams; a little slower on the straights
 //   steady      the middle of the road
-//   aggressive  brakes late, carries speed into corners, goes through rather than round
+//   aggressive  brakes late, carries speed into corners, leaves no gap
 // They follow the route's checkpoints along the streets (the street graph's shortest way between each pair, polylines
 // and all), at racing speed: a pure-pursuit line a little right of the middle, a speed plan from the next corners'
 // angles and the car's own brakes. They are the town's ordinary cars under the bonnet (Vehicles, physics, walls,
 // traffic, damage), so they crash like anybody: a car that is stuck backs out, and one that has made no headway for
 // RECOVER_S seconds (wedged, flipped, in the harbour) is put back on the route where it last was, as a marshal would.
 // Rubber band, within fair limits: a rival a long way ahead of the player eases off and one a long way behind tries a
-// little harder, at most BAND of its own speeds; it never goes faster than its car can.
+// little harder, at most EASE and BAND of its own speeds; it never goes faster than its car can.
 // Checkpoints count for a rival the way they do for a player (within the ring's reach, or clearly past it on the route),
 // and its times run on the race's own clock, so the live order and the podium simply take them in. They are never
 // written as records: a route's records stay the players' own times (net/race.ts hears only players' Done frames).
@@ -24,6 +24,7 @@ import { groundAt, type RoadEdge } from '../world/plan';
 import { RNG, TAU, clamp } from '../core/util';
 import type { Pt } from './script';
 import { roads } from '../world/roadCond';
+import { damageOf } from '../ent/carDamage';
 
 export type Style = 'cautious' | 'steady' | 'aggressive';
 
@@ -44,19 +45,32 @@ const DRIVERS: { name: string; style: Style; kind: VehicleKind; color: number }[
   { name: 'Lou "Late Apex" Park', style: 'aggressive', kind: 'coupe', color: 0x111418 },
 ];
 
-/** Per style: share of top speed, corner speed factor, share of the brakes used, how close behind a car it brakes, lane offset. */
-const STYLE: Record<Style, { top: number; corner: number; brake: number; follow: number; lane: number }> = {
-  cautious: { top: 0.84, corner: 0.92, brake: 0.5, follow: 16, lane: 2.2 },
-  steady: { top: 0.9, corner: 1.0, brake: 0.58, follow: 10, lane: 1.6 },
-  aggressive: { top: 0.96, corner: 1.1, brake: 0.66, follow: 0, lane: 0.9 },
+/**
+ * Per style: share of top speed, how far down the throttle goes, corner speed factor, share of the brakes used, how close behind
+ * a car it brakes, lane offset. (Dec 24: they no longer lose half a minute a race in walls and lamp posts, so they are asked
+ * for a little less: a race is about as hard to win as it was.)
+ */
+const STYLE: Record<Style, { top: number; go: number; corner: number; brake: number; follow: number; lane: number }> = {
+  cautious: { top: 0.76, go: 0.66, corner: 0.86, brake: 0.5, follow: 16, lane: 2.2 },
+  steady: { top: 0.8, go: 0.7, corner: 0.92, brake: 0.55, follow: 10, lane: 1.6 },
+  aggressive: { top: 0.86, go: 0.76, corner: 1.0, brake: 0.62, follow: 0, lane: 0.9 },
 };
 
-/** Rubber band: at most this share of a rival's own speeds, either way. */
-const BAND = 0.07;
+/** The lines a rival may take round something, meters right of the middle: the shoulder, its own half, the middle, the other half. */
+const SIDES = [4, 2, 0, -2.2, -4.2];
+
+/** Rubber band: at most this share of a rival's own speeds, trying harder when behind and easing off when ahead. */
+const BAND = 0.07, EASE = 0.25;
 /** Gap (meters along the route) at which the band is at full stretch. */
 const BAND_M = 260;
-/** No headway for this long: put back on the route. */
-const RECOVER_S = 4.5;
+/** No headway for this long: put back on the route. (Long enough to back out and drive on first, twice.) */
+const RECOVER_S = 7.5;
+/** ent/vehicle.ts: how hard a flat or a lost wheel drags the nose round, and its steering limit (a share of the grip). */
+const FLAT_PULL = 0.03, CORNER = 1.45;
+/** A pulling car goes no faster than this share of its lock can hold straight. */
+const PULL_LOCK = 0.6;
+/** Room a rival wants beside it past anything on the road, on top of the two cars' own widths. */
+const BESIDE = 0.35;
 /** Below this health a car would burn (weapons.ts): a rival's is held here. */
 const FLOOR = 24;
 /** After the player is done (finished or out), the rivals still running get this long to finish. */
@@ -68,8 +82,8 @@ interface Rival {
   v: Vehicle | null;
   /** Path cursor (segment index) and distance along the path. */
   seg: number; s: number;
-  /** Lane offset now (it swings out to pass). */
-  lane: number; passT: number;
+  /** Its own lane (meters right of the middle), and the one it is taking round something, for passT more seconds. */
+  lane: number; side: number; passT: number;
   /** Reversing for this long, with this steer. */
   rev: number; revSteer: number;
   /** Slow for this long (pinned): back out. */
@@ -91,6 +105,8 @@ export class Rivals {
   private list: Rival[] = [];
   /** The route as one polyline: points, cumulative length; cpS[k]: s of checkpoint k (laps unrolled). */
   private px: number[] = []; private pz: number[] = []; private cum: number[] = [];
+  /** Half the road's width on each piece of it. */
+  private half: number[] = [];
   private cpS: number[] = [];
   private cps: Pt[] = [];
   private clock = 0;
@@ -143,7 +159,7 @@ export class Rivals {
       this.list.push({
         r: { id: -1 - i, name: d.name, slot: k, count: 0, times: [], total: 0, best: 0, how: 0 },
         style: d.style, kind: d.kind, color: d.color, v,
-        seg: 0, s: 0, lane: st.lane + (rng.next() - 0.5) * 0.8, passT: 0, rev: 0, revSteer: 0, slow: 0,
+        seg: 0, s: 0, lane: st.lane + (rng.next() - 0.5) * 0.8, side: 0, passT: 0, rev: 0, revSteer: 0, slow: 0,
         bestS: 0, bestAt: 0, lookT: rng.next() * 0.2, behind: Infinity, recovered: 0, maxStuck: 0, want: 0, backAt: -1,
       });
     });
@@ -180,6 +196,8 @@ export class Rivals {
     const cum = [0];
     for (let i = 1; i < px.length; i++) cum.push(cum[i - 1] + Math.hypot(px[i] - px[i - 1], pz[i] - pz[i - 1]));
     this.px = px; this.pz = pz; this.cum = cum;
+    const net = this.game.plan.streets ?? this.game.plan;
+    this.half = px.map((x, i) => i + 1 < px.length ? net.nearestEdge((x + px[i + 1]) / 2, (pz[i] + pz[i + 1]) / 2).edge.hw : 6);
     this.cpS = cpIdx.map((i) => cum[i]);
   }
 
@@ -292,7 +310,7 @@ export class Rivals {
       x.maxStuck = Math.max(x.maxStuck, stuck);
       if (stuck > RECOVER_S) { v = this.recover(x, false); if (!v) continue; }
       const gap = pS < 0 ? 0 : x.s - pS;
-      this.drive(x, v, dt, 1 - clamp(gap / BAND_M, -1, 1) * BAND);
+      this.drive(x, v, dt, 1 - clamp(gap / BAND_M, -1, 1) * (gap > 0 ? EASE : BAND));
     }
   }
 
@@ -329,27 +347,32 @@ export class Rivals {
     }
     // Pinned (pushing, going nowhere): back out, steering away from where it wants to go.
     if (Math.abs(sp) < 1.2) x.slow += dt; else x.slow = Math.max(0, x.slow - dt * 2);
-    // Cars ahead: brake behind (cautious, steady) or swing out and pass.
-    if ((x.lookT -= dt) <= 0) { x.lookT = 0.15; this.look(x, v, st.follow); }
+    // Something in the way ahead: take the clearest side of the road round it, and brake for what cannot be got round.
+    if ((x.lookT -= dt) <= 0) { x.lookT = 0.1; this.look(x, v, st.follow, spec.brake * st.brake * this.grip * 0.75); }
     if (x.passT > 0) x.passT -= dt;
-    const lane = x.passT > 0 ? x.lane - 3.6 : x.lane;
+    const lane = x.passT > 0 ? x.side : x.lane;
     const look = 7 + Math.max(0, sp) * 0.55;
     const p = this.at(x.s + look);
     const tx = p.x + -p.dz * lane, tz = p.z + p.dx * lane;
     const want = Math.atan2(tx - v.x, tz - v.z), diff = wrap(want - v.h);
     if (x.slow > 1.3) {
       x.slow = 0;
-      x.rev = 1.1;
+      x.rev = 1.9;
       x.revSteer = diff > 0 ? 1 : -1;
       return;
     }
     // A long way off its heading (spun, knocked round): slow, full lock.
-    const gain = 2.6 / (1 + Math.max(0, sp) / 22);
-    c.steer = clamp(-diff * gain, -1, 1);
+    // A flat or a lost wheel drags the car to one side all the time: hold the wheel against it, and go no faster than the
+    // lock can hold. (Left to itself it drifted across the pavement into the first building, on every straight.)
+    const pull = (damageOf(v)?.pull() ?? 0) * FLAT_PULL, bite = spec.grip * this.grip * CORNER * spec.wheelbase;
+    const lock = Math.min(Math.tan(spec.steer), bite / (sp * sp + 0.01));
+    // (The turn that meets the aimed-at point, as a share of the lock there is at this speed; at town speeds, quicker.)
+    const gain = Math.max(2.6 / (1 + Math.max(0, sp) / 22), 2 * spec.wheelbase / (look * lock));
+    c.steer = clamp(-Math.sin(clamp(diff, -1.57, 1.57)) * gain + pull / lock, -1, 1);
     // Speed: the top this car and style allow, and no faster than it can still brake for each corner ahead.
     const vmax = spec.topSpeed * st.top * band;
     const dec = spec.brake * st.brake * this.grip;
-    let target = vmax;
+    let target = pull ? Math.min(vmax, Math.sqrt(PULL_LOCK * bite / Math.abs(pull))) : vmax;
     const end = x.s + Math.max(40, sp * sp / (2 * dec) + 25);
     for (let i = x.seg + 1; i < this.px.length - 1 && this.cum[i] < end; i++) {
       const ax = this.px[i] - this.px[i - 1], az = this.pz[i] - this.pz[i - 1], bx = this.px[i + 1] - this.px[i], bz = this.pz[i + 1] - this.pz[i];
@@ -365,29 +388,69 @@ export class Rivals {
     x.want = target;
     const dv = target - sp;
     c.handbrake = false;
-    c.accel = dv > 0 ? Math.min(1, dv * 0.5 + 0.35) : dv < -0.6 && sp > 0.5 ? Math.max(-1, dv * 0.35) : 0;
+    c.accel = dv > 0 ? Math.min(sp < 6 ? 1 : st.go * band, dv * 0.5 + 0.35) : dv < -0.6 && sp > 0.5 ? Math.max(-1, dv * 0.35) : 0;
   }
 
-  /** The nearest car in the lane ahead: keep behind it, or swing out round it. */
-  private look(x: Rival, v: Vehicle, follow: number): void {
+  /**
+   * What is on the road ahead, in the route's own terms (how far on, how far right of the middle, how fast along it): stay
+   * in lane while that is clear for a few seconds, or take the side that is clear longest (oncoming cars count as what they
+   * are, so nobody swings out into one), and keep to a speed that can still stop behind whatever is left in the way.
+   * follow: the gap it leaves (an aggressive driver leaves none); dec: the brakes it is willing to use.
+   */
+  private look(x: Rival, v: Vehicle, follow: number, dec: number): void {
     x.behind = Infinity;
-    const sh = Math.sin(v.h), ch = Math.cos(v.h), reach = 8 + Math.max(0, v.speed) * 1.1;
-    let near: Vehicle | null = null, nd = Infinity;
+    const sp = Math.max(0, v.speed), reach = 14 + sp * 2.2, here = this.at(x.s);
+    const mine = (v.x - here.x) * -here.dz + (v.z - here.z) * here.dx;
+    const near = this.near; near.length = 0;
     for (const o of this.game.vehicles.list) {
       if (o === v || o.removed || o.sunk) continue;
       const dx = o.x - v.x, dz = o.z - v.z;
       if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
-      const fwd = dx * sh + dz * ch, lat = dx * ch - dz * sh;
-      if (fwd < 2 || fwd > reach || Math.abs(lat) > 2.4) continue;
-      if (fwd < nd) { nd = fwd; near = o; }
+      const fwd = dx * here.dx + dz * here.dz;
+      if (fwd < 1.5 || fwd > reach) continue;
+      const q = this.at(x.s + fwd), lat = (o.x - q.x) * -q.dz + (o.z - q.z) * q.dx;
+      if (Math.abs(lat) > 9) continue;
+      const along = o.vx * q.dx + o.vz * q.dz, across = o.vx * -q.dz + o.vz * q.dx;
+      // (A bus across the junction is a bus's length wide.)
+      const sn = Math.abs(Math.sin(o.h) * q.dx + Math.cos(o.h) * q.dz), cs = Math.sqrt(Math.max(0, 1 - sn * sn));
+      near.push(fwd - o.hl * sn - o.hw * cs - v.hl, lat, along, across, o.hw * sn + o.hl * cs + v.hw + BESIDE);
     }
-    if (!near) return;
-    const os = Math.max(0, near.vx * sh + near.vz * ch);
-    if (os > v.speed - 1) return;
-    // Swing out and pass; the careful ones also ease off while they do.
-    x.passT = 1.6;
-    if (follow > 0 && nd < follow) x.behind = Math.max(os + 2, 6);
+    if (!near.length) return;
+    // How long a line `at` meters right of the middle stays clear (up to 4 s), and the speed that keeps behind what is on it.
+    const free = (at: number): { t: number; v: number } => {
+      let t = 4, sv = Infinity;
+      for (let i = 0; i < near.length; i += 5) {
+        const gap = Math.max(0, near[i]), along = near[i + 2], eta = gap / Math.max(1, sp - along);
+        // (Where a crossing or merging car will be by then.)
+        const lat = near[i + 1] + near[i + 3] * Math.min(eta, 1.2);
+        if (Math.min(Math.abs(lat - at), Math.abs(near[i + 1] - at)) > near[i + 4]) continue;
+        if (eta < t) t = eta;
+        sv = Math.min(sv, Math.max(0, along) + Math.sqrt(2 * dec * Math.max(0, gap - 1.5 - follow * 0.15)));
+      }
+      return { t, v: sv };
+    };
+    // Its own lane as soon as that is clear; else the clearest line there is room for between the kerbs, not flitting about.
+    let best = x.lane, f = free(best);
+    if (f.t < 2.6) {
+      const room = Math.min(this.room(x.s), this.room(x.s + sp * 1.2)), was = x.passT > 0 ? x.side : x.lane;
+      let score = f.t - Math.abs(best - mine) * 0.08 + (was === best ? 0.3 : 0);
+      for (const at of SIDES) {
+        if (Math.abs(at) > room) continue;
+        const k = free(at), sc = k.t - Math.abs(at - mine) * 0.08 + (was === at ? 0.3 : 0);
+        if (sc > score) { score = sc; best = at; f = k; }
+      }
+      if (best !== x.lane) { x.side = best; x.passT = 1.2; } else x.passT = 0;
+    }
+    // (Never quite stopped: boxed in on every side, it noses its way through.)
+    if (f.t < 4) x.behind = Math.max(f.v, 3);
+    // Swinging out takes a moment: until it is past the corner of what is ahead of it now, it brakes for that too.
+    const now = free(mine);
+    if (now.t < Math.abs(best - mine) / 3.5 + 0.2) x.behind = Math.max(Math.min(x.behind, now.v), 3);
   }
+  private readonly near: number[] = [];
+
+  /** How far from the middle of the road a car can be at distance s and keep its wheels off the kerb. */
+  private room(s: number): number { return (this.half[this.at(s).i] ?? 6) - 1.6; }
 
   /** Done: roll on and stop. */
   private coast(x: Rival): void {
