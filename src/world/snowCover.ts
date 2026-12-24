@@ -92,7 +92,13 @@ if ( uSnow.x > 0.003 ) {
       roughnessFactor *= 1.0 - 0.45 * melt;
     #endif
   #else
-    float s = smoothstep( 1.02 - 0.72 * c, 1.12 - 0.55 * c, up ) * smoothstep( 0.0, 0.18, c ) * above;
+    float sLo = 1.02 - 0.72 * c, sHi = 1.12 - 0.55 * c;
+    #ifdef SNOW_SCALE
+      // Cars on phones: with no noise to break it up, a thin cover drew the few big triangles of a bonnet's nose as hard
+      // wedges. A wider edge while the snow is thin lets it fade out instead.
+      sLo -= 0.26 * ( 1.0 - c ) * ( 1.0 - uSnow.y ); sHi += 0.14 * ( 1.0 - c ) * ( 1.0 - uSnow.y );
+    #endif
+    float s = smoothstep( sLo, sHi, up ) * smoothstep( 0.0, 0.18, c ) * above;
     vec3 sCol = vec3( 0.84, 0.87, 0.93 ) * ( 0.86 + 0.14 * sn );
   #endif
   diffuseColor.rgb = mix( diffuseColor.rgb, sCol, s );
