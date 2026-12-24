@@ -517,6 +517,11 @@ export class Sky implements SkyApi {
 
   get night(): number { return this._night; }
   get weather(): SkyWeather { return this._weather; }
+  /** What a person looking up would call it: when rain gives way to snow or back, whichever still falls the harder (the blend takes WEATHER_BLEND seconds). */
+  get showing(): SkyWeather {
+    const w = this._weather;
+    return w !== 'rain' && w !== 'snow' ? w : this.w[W.snow] > this.w[W.rain] ? 'snow' : this.w[W.rain] > this.w[W.snow] ? 'rain' : w;
+  }
   get wet(): number { return this._wet; }
   /** 0..1 how much snow lies on everything (world/snowCover.ts draws it; fx/snow.ts raises the banks). */
   get snowCover(): number { return this._snow; }
