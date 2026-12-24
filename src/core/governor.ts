@@ -835,7 +835,9 @@ export class Governor {
     this.restUntil = now + this.restNext * 1000;
     this.restNext = Math.min(REST_MAX, this.restNext * 2);
     this.known = Math.min(this.known, i);
-    this.lay(mean > this.pace * 1.5 ? 0 : i, now, `${mean.toFixed(1)} ms a frame, ${Math.round(this.longShare * 100)}% long`, mean);
+    // (Far too long a frame takes everything at once; when it is the processor's, only what asks more of the processor, and what came after it.)
+    const heavy = this.busy ? x.rungs.findIndex((r) => r.cpu >= 1.03) : 0;
+    this.lay(mean > this.pace * 1.5 ? Math.min(i, heavy) : i, now, `${mean.toFixed(1)} ms a frame, ${Math.round(this.longShare * 100)}% long`, mean);
     this.keep(now);
   }
 
