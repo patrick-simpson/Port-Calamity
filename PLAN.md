@@ -69,17 +69,24 @@ Measured on the laptop, old and new taking turns, middle of 3 runs, the machine 
   on High in winter on a quiet laptop, not 17, so nothing was cut from the picture.
 - Traps: gl.finish does not wait for the card here, use timer queries. Many frames over 100 ms on this laptop are the whole
   machine being held up: `drive.mjs` marks them with a second clock in a worker.
+- The gains depend on how the run is made. A second person's runs with a shorter warm-up (900 frames, not 1500) gave High 813 to 520 KB and
+  Low 381 to 280 KB of garbage; their starts on High were mixed (11.9 and 16.1 s before, 12.9 and 15.1 s after), and their
+  build against build frame times on Low were level (0.0 and +0.5 ms). Take Low's frame as no slower, not as faster.
+- When the browser takes the graphics card away and gives it back, three starts new lists: `warmup.ts` forgets which shaders it had asked
+  for and `uniforms.ts` is put on the new list. Without that, building, car and people shadows stayed away until a reload.
+  A shadow asked for more than 3 s ago is drawn anyway. Check: `tools/smooth/restore.mjs`.
 - Checks that fail in the same way at c979499: interiors/civic (museum glow at 19.4 with the summer date) and
   fire/spread (the row does not catch). peds/react failed once here (two people flinched, not one), then passed 5 of 5; 4 of 4 there.
 
 Owed (honest): no real phone was tried. Of the first freeze about 0.9 s is the browser opening its graphics and 0.4 s the town
-plan. Half the garbage is left (traffic driving is the largest single part). About 2 KB more script before the start. Now and then a car's roof snow looks
+plan. Half the garbage or more is left: many small amounts, single numbers the browser boxes in the traffic's and crowd's arithmetic
+(traffic driving is the largest of these, about 35 KB). About 2 KB more script before the start. Now and then a car's roof snow looks
 bluish for a while in Gull Heights: which moment its reflection was taken at, seen at c979499 too. A jump
 straight into the night still sends four large window pictures in one frame.
 
 ### Checks in one command, two walled-in ducks: Dec 21, ET
 
-`npm test` (quick, no browser), `npm run test:game` (46 checks in a real browser, an hour or more), `npm run test:net` (11, shared town):
+`npm test` (quick, no browser), `npm run test:game` (47 checks in a real browser, an hour or more), `npm run test:net` (11, shared town):
 all `tools/test.mjs`; `--only a,b` picks some. A browser check that fails is tried once more and then listed as FLAKY, not as
 a pass. Checks get `season=summer&xmas=0` (PW_QUERY, `tools/pw.mjs`) unless they ask for a season: the game follows the real
 calendar, and December's ice was failing them. `deploy.yml` runs `npm test` before the build; the service's checks are
