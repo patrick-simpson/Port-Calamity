@@ -834,6 +834,13 @@ function screenMirror(m: THREE.Material): void {
         vec4 ss = carSsr( vEnvW, ssR, abs( dot( geometryViewDir, geometryClearcoatNormal ) ), length( fwidth( geometryClearcoatNormal ) ), 2.0 );
         ccE = mix( ccE, ss.rgb * ( envMapIntensity * uSsrNight * SSR_COAT ), ss.a );${REV_Q.get('revdbg') ? ' ccE = vec3( rv.a, ss.a, 0.0 ) * 6.0;' : ''}
       }`);
+    // The lacquer of the medium preset, which has no street cube.
+    else if ((m as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) fs = fs.replace('#include <lights_fragment_maps>', chunk('lights_fragment_maps', 'USE_CLEARCOAT', 'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );', `{
+      vec3 ccE = getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );
+      vec3 ssR = inverseTransformDirection( reflect( - geometryViewDir, geometryClearcoatNormal ), viewMatrix );
+      vec4 ss = carSsr( vEnvW, ssR, abs( dot( geometryViewDir, geometryClearcoatNormal ) ), length( fwidth( geometryClearcoatNormal ) ), 2.0 );
+      clearcoatRadiance += mix( ccE, ss.rgb * ( envMapIntensity * uSsrNight * SSR_COAT ), ss.a );
+    }`));
     else fs = fs.replace('#include <lights_fragment_maps>', chunk('lights_fragment_maps', 'RE_IndirectSpecular', 'radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', `{
       vec3 gE = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );
       vec3 ssR = inverseTransformDirection( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
@@ -2562,13 +2569,52 @@ export class Vehicles implements VehiclesApi {
   private mirror<T extends THREE.MeshStandardMaterial>(m: T, intensity: number, screen = false): T {
     // The town's pre-made reflection (world/townRefl.ts): low and medium's for good, high's until the live cube's first picture.
     const town = (this.game.sky as Game['sky'] | undefined)?.town?.texture ?? null;
-    if (!this.envRT) { if (town) m.envMap = town; return m; }
+    if (!this.envRT) {
+      if (town) m.envMap = town;
+      if (screen) { this.glossy.push(m); if (this.glossOn) { boxed(m); screenMirror(m); } }
+      return m;
+    }
     if (!this.envMats.includes(m)) { boxed(m); if (screen && ssrWanted(this.game.quality.name)) screenMirror(m); }
     this.envMats.push(m);
     this.envBase.push(intensity);
     m.envMapIntensity = intensity * (1 - ENV_NIGHT * this.envNight);
     m.envMap = town ?? this.envRT.texture;
     return m;
+  }
+
+  // The screen's reflections on a preset that starts without them (core/extras.ts): the materials that will have them.
+  private readonly glossy: THREE.MeshStandardMaterial[] = [];
+  private glossOn = false;
+  private glossed = 0;
+  /** Every shape drawn with those materials, with a copy of the material that reflects the screen already: to make the shaders with. */
+  mirrorTwins(): THREE.Mesh[] {
+    const twins = new Map<THREE.Material, THREE.Material>(), out: THREE.Mesh[] = [];
+    this.game.scene.traverse((o) => {
+      const x = o as THREE.InstancedMesh, m = x.material as THREE.MeshStandardMaterial;
+      if (!x.isMesh || !this.glossy.includes(m)) return;
+      let t = twins.get(m);
+      if (!t) {
+        const c = t = m.clone(), own = (m as unknown as { _obc?: THREE.Material['onBeforeCompile'] })._obc;
+        if (own) c.onBeforeCompile = own;
+        c.customProgramCacheKey = m.customProgramCacheKey;
+        boxed(c); screenMirror(c);
+        twins.set(m, c);
+      }
+      const s = Object.create(x) as THREE.InstancedMesh;
+      s.material = t;
+      out.push(s);
+    });
+    return out;
+  }
+  /** Give the materials themselves the reflections, one a call (their shaders are made). True when all have them. */
+  mirrorsOn(): boolean {
+    this.glossOn = true;
+    const m = this.glossy[this.glossed];
+    if (!m) return true;
+    this.glossed++;
+    boxed(m); screenMirror(m);
+    m.needsUpdate = true;
+    return false;
   }
 
   private boxMin = new THREE.Vector3();
