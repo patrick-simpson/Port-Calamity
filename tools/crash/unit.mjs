@@ -1,0 +1,158 @@
+// The drawn dents (src/ent/dents.ts) and their table (src/ent/dentTex.ts), as plain numbers: no browser, a second or two.
+//
+//   node tools/crash/unit.mjs
+//
+//  1. How deep a hit is: the plan's table of Dec 22 (inches by speed for a wall, a pole and a door), within 5 %.
+//  2. A wall, a pole, a pole off to one side and a slanted wall leave four different records; the same hit twice is one deeper
+//     dent; six at most, the shallowest giving way; none ever past its limit.
+//  3. On every car model as it is in public/models: the roof and the pillars move no more than 2 inches in a crash, and no
+//     part of the skin is pushed through another by six dents at once.
+//  4. Nonsense in never makes nonsense out, and a hit makes no garbage.
+//  5. The row number, paint finish and dust come back out of the one number they share; a car is never given another's row.
+// What drives a car is bench.mjs's: nothing here may touch it, and carDamage.ts is not loaded.
+
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { transformSync } from 'esbuild';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+let bad = 0;
+const check = (ok, what, detail = '') => { if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}${detail ? '  [' + detail + ']' : ''}`); };
+const tmp = mkdtempSync(path.join(tmpdir(), 'pc-dents-'));
+const load = async (name) => {
+  // (The table needs three only for the textures themselves.)
+  const text = readFileSync(path.join(ROOT, `src/ent/${name}.ts`), 'utf8').replace("import * as THREE from 'three';", 'const THREE = { DataTexture: class { constructor(d) { this.image = d; } } };').replace("'./dents'", "'./dents.mjs'");
+  const f = path.join(tmp, name + '.mjs');
+  writeFileSync(f, transformSync(text, { loader: 'ts', format: 'esm' }).code);
+  return import(pathToFileURL(f).href);
+};
+const D = await load('dents'), T = await load('dentTex');
+rmSync(tmp, { recursive: true, force: true });
+const { Dents, fold, foldAt, foldZone, dentRow, dentPush, pushAt, ROW_N, ROW_HEAD, DENT_N, MAX_DENTS } = D;
+const MPH = 0.44704, IN = 0.0254, HL = 2.3, HW = 0.92;
+let seed = 7;
+const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+
+// 1. depth
+{
+  const rows = [[10, 3.8, 5.5, 2.8], [20, 10.1, 14.1, 6.0], [35, 17.3, 22.5, 9.3], [45, 21.0, 26.2, 10.8], [60, 25.1, 29.8, 12.3]];
+  const got = rows.map(([mph]) => [D.dentDepth(mph * MPH, 1, false), D.dentDepth(mph * MPH, 1, true), D.dentDepth(mph * MPH, 0, false)].map((v) => v / IN));
+  check(rows.every((r, i) => got[i].every((v, j) => Math.abs(v / r[j + 1] - 1) < 0.05)), 'wall, pole and door dents are as deep as planned at 10, 20, 35, 45 and 60 mph', got.map((g) => g.map((v) => v.toFixed(1)).join('/')).join(' '));
+  check(D.dentDepth(2.2, 1, false) === 0 && D.dentDepth(1.5, 0, true) === 0, 'a tap leaves no dent');
+}
+
+// 2. records
+{
+  const one = (nx, nz, t, w, v) => { const d = new Dents(); fold(d, nx, nz, t, w, v, HL, HW); return d; };
+  const v = 35 * MPH, wall = one(0, -1, 0, 1.2, v), pole = one(0, -1, 0, 0.15, v), off = one(0, -1, 0.6, 0.15, v), slant = one(Math.sin(0.7), -Math.cos(0.7), -0.7, 1.2, v);
+  const all = [wall, pole, off, slant], key = (d) => Array.from(d.a.slice(0, DENT_N)).map((x) => x.toFixed(2)).join();
+  check(all.every((d) => d.n === 1) && new Set(all.map(key)).size === 4 && pole.a[4] < 0.2 && pole.a[5] > wall.a[5] && Math.abs(off.a[0]) > 0.5, 'a wall, a pole, a pole off to one side and a slanted wall leave four different dents', all.map(key).join(' | '));
+  const twice = one(0, -1, 0.1, 0.2, 9), first = twice.a[5]; fold(twice, 0, -1, 0.2, 0.2, 9, HL, HW);
+  check(twice.n === 1 && twice.a[5] > first && twice.a[5] < 2 * first, 'the same place hit twice is one dent, deeper', `${first.toFixed(2)} then ${twice.a[5].toFixed(2)} m`);
+  const both = one(0, -1, 0, 1.2, 9); fold(both, 0, -1, 0, 0.15, 9, HL, HW);
+  check(both.n === 2, 'a pole after a wall keeps its own mark');
+  const six = new Dents(); for (let i = 0; i < 6; i++) fold(six, i & 1 ? 1 : -1, 0, -1.8 + i * 0.7, 0.3, 6 + i, HL, HW);
+  const low = Math.min(...[0, 1, 2, 3, 4, 5].map((i) => six.a[i * DENT_N + 5])); fold(six, 0, 1, 0, 1.2, 20, HL, HW);
+  const after = [0, 1, 2, 3, 4, 5].map((i) => six.a[i * DENT_N + 5]);
+  check(six.n === MAX_DENTS && !after.includes(low) && Math.max(...after) > 0.5, 'a seventh dent takes the place of the shallowest');
+  let over = 0;
+  for (let k = 0; k < 400; k++) { const d = new Dents(); for (let i = 0; i < 20; i++) foldAt(d, (rnd() * 2 - 1) * HW, (rnd() * 2 - 1) * HL, HL, HW, 60, 0.1 + rnd()); for (let i = 0; i < d.n; i++) if (d.a[i * DENT_N + 5] > (Math.abs(d.a[i * DENT_N + 3]) > 0.5 ? 0.9001 : 0.3801)) over++; }
+  check(over === 0, 'twenty hits at 134 mph never go past the limits (0.9 m at an end, 0.38 m at a side)');
+}
+
+/** What vehicle.ts carShape() takes from a model: the boxes round the far level's paint and glass, out of the file's own header. */
+function shapeOf(kind) {
+  const f = path.join(ROOT, 'public/models', kind + '.glb');
+  if (!existsSync(f)) return null;
+  const b = readFileSync(f), j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')), names = ['LOD2', 'LOD1', 'LOD0'];
+  const node = names.map((n) => j.nodes.find((o) => o.name === n)).find(Boolean), box = {}, div = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535, 5126: 1 };
+  for (const p of j.meshes[node.mesh].primitives) {
+    const m = j.materials[p.material]?.name, a = j.accessors[p.attributes.POSITION], q = a.normalized ? div[a.componentType] : 1, s = node.scale ?? [1, 1, 1], t = node.translation ?? [0, 0, 0];
+    const o = (box[m] ??= { lo: [9, 9, 9], hi: [-9, -9, -9] });
+    for (let i = 0; i < 3; i++) { o.lo[i] = Math.min(o.lo[i], a.min[i] / q * s[i] + t[i]); o.hi[i] = Math.max(o.hi[i], a.max[i] / q * s[i] + t[i]); }
+  }
+  const p = box.paint, g = box.glass;
+  return { zf: p.hi[2], zr: -p.lo[2], cf: g.hi[2], cr: -g.lo[2], hw: Math.min(p.hi[0], 1.3), belt: g.lo[1], top: g.hi[1], axle: 1.35 };
+}
+/** Where six dents put a point, one after the other as the shader does (the hood's fold aside). */
+function put(row, n, belt, p) {
+  const q = p.slice();
+  for (let k = 0; k < n; k++) { const h = dentPush(row, k, belt, q[0], q[1], q[2]), o = ROW_HEAD + k * 8; q[0] += row[o + 2] * h; q[2] += row[o + 3] * h; }
+  return q;
+}
+
+// 3. the models
+{
+  const kinds = ['sedan', 'hatch', 'coupe', 'muscle', 'sports', 'pickup', 'van', 'taxi', 'cruiser', 'bus', 'tow', 'engine', 'bolt', 'cmax', 'f150', 'outback', 'rav4'];
+  const row = new Float32Array(ROW_N), roof = {}, thin = {}; let seen = 0;
+  for (const kind of kinds) {
+    const m = shapeOf(kind); if (!m) continue; seen++;
+    const hl = Math.max(m.zf, m.zr);
+    for (const [name, a] of Object.entries({ wall: [0, -1, 0, 1.2], pole: [0, -1, 0, 0.15], corner: [0, -1, 0.7, 0.15], slant: [0.64, -0.77, -0.7, 1.2], rear: [0, 1, 0, 1.2], door: [-1, 0, 0, 0.15], bus: [-1, 0, 0, 1.2] })) {
+      const d = new Dents(); fold(d, ...a, 45 * MPH, hl, m.hw);
+      const n = dentRow(d, m, 1, 1, row);
+      // The top rail: from a foot behind the foot of the windshield to the same before the rear window's, and the posts below it.
+      for (const y of [m.top, (m.top + m.belt) / 2 + 0.1]) for (let i = 0; i <= 20; i++) for (const x of [-m.hw * 0.8, 0, m.hw * 0.8]) {
+        const lean = 0.3 + (y - m.belt) * 0.5, z0 = -m.cr + lean, p = [x, y, z0 + (m.cf - lean - z0) * i / 20], q = put(row, n, m.belt, p), h = Math.hypot(q[0] - p[0], q[2] - p[2]) / IN;
+        if (h > (roof[kind]?.[0] ?? 0)) roof[kind] = [h, name];
+      }
+    }
+    let least = 9;
+    for (let k = 0; k < 60; k++) {
+      const d = new Dents(); for (let i = 0; i < 9; i++) foldAt(d, (rnd() * 2 - 1) * m.hw, (rnd() * 2 - 1) * hl, hl, m.hw, 8 + rnd() * 25, 0.1 + rnd());
+      const n = dentRow(d, m, 1, 1, row), e = 0.002;
+      for (let i = 0; i < 40; i++) {
+        const p = [(rnd() * 2 - 1) * m.hw, 0.2 + rnd() * (m.top - 0.2), (rnd() * 2 - 1) * hl], o = put(row, n, m.belt, p), a = put(row, n, m.belt, [p[0] + e, p[1], p[2]]), b = put(row, n, m.belt, [p[0], p[1], p[2] + e]);
+        least = Math.min(least, ((a[0] - o[0]) * (b[2] - o[2]) - (a[2] - o[2]) * (b[0] - o[0])) / (e * e));
+      }
+    }
+    thin[kind] = least;
+  }
+  const worst = Object.entries(roof).sort((a, b) => b[1][0] - a[1][0]);
+  check(seen > 12 && worst.every(([, r]) => r[0] <= 2), 'at 45 mph no roof or pillar moves more than 2 inches, on any model', worst.slice(0, 5).map(([k, r]) => `${k} ${r[0].toFixed(1)} (${r[1]})`).join(', '));
+  check(Object.values(thin).every((v) => v > 0), 'with six dents at once no part of the skin passes through another', 'least room left ' + Math.min(...Object.values(thin)).toFixed(3));
+}
+
+// 4. nonsense, and garbage
+{
+  const m = shapeOf('sedan'), row = new Float32Array(ROW_N), odd = [NaN, Infinity, -Infinity, 0, 1e9, -1e9, 1e-30], out = { x: 0, z: 0 };
+  let wrong = 0;
+  const any = () => rnd() < 0.3 ? odd[(rnd() * odd.length) | 0] : (rnd() - 0.5) * 20;
+  for (let k = 0; k < 4000; k++) {
+    const d = new Dents();
+    for (let i = 0; i < 8; i++) { if (i & 1) fold(d, any(), any(), any(), any(), any(), HL, HW); else foldAt(d, any(), any(), HL, HW, any(), any()); foldZone(d, i & 3, rnd(), HL, HW); }
+    dentRow(d, m, 1, 1, row); pushAt(d, 0.7, 1.4, out);
+    if (![...d.a, ...row, out.x, out.z].every((v) => Number.isFinite(v) && Math.abs(v) < 1e4)) wrong++;
+  }
+  check(wrong === 0, 'no numbers that are none come out of 32,000 made-up hits', `${wrong} bad`);
+  const d = new Dents(), go = (n) => { for (let i = 0; i < n; i++) { fold(d, 0, -1, (i % 7) * 0.2 - 0.6, 0.2, 8, HL, HW); dentRow(d, m, 1, 1, row); pushAt(d, 0.7, 1.4, out); } };
+  go(200000); const from = process.memoryUsage().heapUsed; go(50000); const grew = (process.memoryUsage().heapUsed - from) / 50000;
+  check(grew < 12, 'a hit makes no garbage (the smallest object is 16 bytes)', `${grew.toFixed(2)} bytes a hit`);
+}
+
+// 5. the row number, and whose row it is
+{
+  const f = new Float32Array(1); let off = 0;
+  for (let row = 0; row <= 64; row++) for (let fin = 0; fin < 4; fin++) for (let i = 0; i <= 20; i++) {
+    const dust = i / 20 * 0.97; f[0] = dust + 2 * fin + 8 * row;
+    const v = f[0], r = Math.floor(v * 0.125), rest = v - 8 * r, g = Math.floor(rest * 0.5);
+    if (r !== row || g !== fin || Math.abs(rest - 2 * g - dust) > 1e-4) off++;
+  }
+  check(off === 0, 'row, paint finish and dust come back out of the one number they share, for 64 rows');
+  const t = new T.DentTable(8, null), cars = Array.from({ length: 30 }, (_, i) => ({ dentRow: 0, d2: i * 10 }));
+  let clash = 0, near = 0, steady = 0, had = null;
+  for (let frame = 1; frame < 400; frame++) {
+    const drawn = frame < 100 ? cars.slice(0, 6) : cars.filter(() => rnd() < 0.6), used = new Map();
+    for (const c of drawn) { const r = t.row(c, frame, c.d2); if (!r) continue; if (r < 1 || r > 8) clash++; used.set(c, r); }
+    if (new Set(used.values()).size !== used.size) clash++;
+    if (frame < 100) { near += used.size === 6 ? 0 : 1; const k = [...used.values()].join(); if (had !== null && had !== k) steady++; had = k; }
+  }
+  check(clash === 0 && near === 0 && steady === 0, 'six hurt cars keep their rows, and no two drawn together ever share one', `clash ${clash}, without ${near}, moved ${steady}`);
+  const sent = t.sent, v = new Float32Array(ROW_N).fill(1); t.write(1, v); t.flush(); t.write(1, v); t.flush(); t.flush();
+  check(t.sent === sent + 1, 'the table goes to the video card only when something in it has changed');
+}
+
+console.log(bad ? `${bad} FAILED` : 'ALL PASS');
+process.exit(bad ? 1 : 0);

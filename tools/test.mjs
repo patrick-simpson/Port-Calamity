@@ -35,12 +35,12 @@ const solos = () => fs.readdirSync(path.join(ROOT, 'tools')).filter((d) => fs.ex
 
 const SETS = {
   quick: { retry: false, limit: 5, list: () => [
-    t('tools/casino/poker.mjs'), t('tools/casino/rtp.mjs'), t('tools/casino/vt.mjs'), t('tools/cars/wire.mjs'), t('tools/events/calendar.mjs'), t('tools/models/check.mjs'),
+    t('tools/casino/poker.mjs'), t('tools/casino/rtp.mjs'), t('tools/casino/vt.mjs'), t('tools/cars/wire.mjs'), t('tools/crash/unit.mjs'), t('tools/events/calendar.mjs'), t('tools/models/check.mjs'),
     ...(fs.existsSync(path.join(SERVER, 'node_modules')) ? [
       s('local.mjs'), s('local.mjs', '--home'), s('saves.mjs'), s('saves.mjs', '--worker'), s('telnet.mjs'), s('telnet.mjs', '--worker')] : []),
   ] },
   game: { retry: true, limit: 12, list: () => [
-    ...solos(), ...under('crash'), ...under('fire', (f) => !/net\.mjs$/.test(f)), 'tools/fuel/fuel.mjs', 'tools/weather/roads.mjs', 'tools/audio/surface.mjs',
+    ...solos(), ...under('crash', (f) => f !== 'unit.mjs'), ...under('fire', (f) => !/net\.mjs$/.test(f)), 'tools/fuel/fuel.mjs', 'tools/weather/roads.mjs', 'tools/audio/surface.mjs',
     'tools/camera/cab.mjs', 'tools/peds/react.mjs', 'tools/radio/react.mjs', 'tools/race/rivals.mjs', 'tools/traffic/bridge.mjs', 'tools/travel/grace.mjs',
     ...under('interiors'), 'tools/casino/sit.mjs', 'tools/casino/newgame.mjs', 'tools/casino/reload.mjs', 'tools/perf/presets.mjs', 'tools/touch/overlap.mjs',
     'tools/phone/powertip.mjs',
