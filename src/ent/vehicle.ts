@@ -35,7 +35,7 @@ import { waterLevelAt } from '../world/mainland';
 import { AQUA_S, roads } from '../world/roadCond';
 import { heaveAt } from '../world/seasonData';
 import type { Box, Prop } from '../world/collide';
-import { CarDamage, LooseParts, damageShader, dent, partCaps, scrape, shaderValues, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
+import { CarDamage, LooseParts, damageShader, dent, mark, partCaps, scrape, shaderValues, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
 
 const STEP = 1 / 120;
 /** Heavier than real gravity: jumps land sooner and cars feel planted. */
@@ -315,6 +315,8 @@ class Car implements Vehicle {
   hitT = 0;
   /** The hardest hit inside the hitT window (closing m/s), and the damage it has done so far. */
   hitPeak = 0; hitDmg = 0;
+  /** Which way the first hit of the window pushed (from what was hit toward the car; 0, 0 if not known), and whether a second wall has been drawn in it. */
+  hitNx = 0; hitNz = 0; hitMark = false;
   /** Seconds to the next spark off a dragging hub (item 44). */
   sparkT = 0;
   /** In the sea but not yet written off: the half second of plough and spray before `sunk`. */
@@ -1833,7 +1835,7 @@ export class Vehicles implements VehiclesApi {
     const wasAir = c.airTime;
     const onF0 = c.onF, onR0 = c.onR;
     const fx = nx + sh * half, fz = nz + ch * half, rx = nx - sh * half, rz = nz - ch * half;
-    let land = 0;
+    let land = 0, landF = 0, landR = 0;
     {
       const g = groundAt(fx, fz);
       // An axle in the air while the other is planted is held up by the chassis, mostly.
@@ -1841,7 +1843,7 @@ export class Vehicles implements VehiclesApi {
       let y = c.yF + vy * dt;
       if (y <= g + (onF0 ? 0.02 : 0)) {
         const f = this.follow(g, c.gF, c.vyF, moved, dt, fx, fz, ux, uz);
-        if (!onF0) land = Math.max(land, f - vy);
+        if (!onF0) { landF = f - vy; land = Math.max(land, landF); }
         y = g; vy = f; c.onF = true;
       } else c.onF = false;
       c.yF = y; c.vyF = vy; c.gF = g;
@@ -1852,7 +1854,7 @@ export class Vehicles implements VehiclesApi {
       let y = c.yR + vy * dt;
       if (y <= g + (onR0 ? 0.02 : 0)) {
         const f = this.follow(g, c.gR, c.vyR, moved, dt, rx, rz, ux, uz);
-        if (!onR0) land = Math.max(land, f - vy);
+        if (!onR0) { landR = f - vy; land = Math.max(land, landR); }
         y = g; vy = f; c.onR = true;
       } else c.onR = false;
       c.yR = y; c.vyR = vy; c.gR = g;
@@ -1862,7 +1864,8 @@ export class Vehicles implements VehiclesApi {
       c.airTime = 0;
       if (land > 1.2 && wasAir > 0.08) {
         c.suspV += Math.min(land, 14) * 0.2;
-        if (land > 6.5) this.impact(c, land * 0.45, null, c.x, c.z, land > 11 ? (land - 11) * 2 : 0);
+        // The zone that takes it is the one it always was; the end that came down first also gets a mark, drawn only.
+        if (land > 6.5) { const end = landF >= landR ? c.hl : -c.hl; this.impact(c, land * 0.45, null, c.x, c.z, land > 11 ? (land - 11) * 2 : 0, 0, 0, c.x + sh * end, c.z + ch * end); }
       }
     } else {
       if (c.airTime === 0) {
@@ -1948,20 +1951,29 @@ export class Vehicles implements VehiclesApi {
     c.vx -= (1 + WALL_REST) * vn * nx;
     c.vz -= (1 + WALL_REST) * vn * nz;
     c.yawRate *= 0.6;
-    if (-vn > HARD_HIT) this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE);
+    if (-vn > HARD_HIT) this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE, nx, nz);
     return true;
   }
 
-  private impact(c: Car, speed: number, other: Car | null, x: number, z: number, damage: number): void {
+  /**
+   * (nx, nz): which way the hit pushed the car, from what it hit toward it (0, 0 when that is not known). (mx, mz): where
+   * to leave an extra mark, drawn only, when that is not where the zone is struck (a fall: the end that came down first).
+   */
+  private impact(c: Car, speed: number, other: Car | null, x: number, z: number, damage: number, nx = 0, nz = 0, mx = x, mz = z): void {
     // The window keeps one crash from counting once per substep. A clearly harder hit inside it is a new crash (the
     // scrape on the curb and then the wall): that one counts, for whatever damage it does beyond what the first did.
     if (c.hitT > 0) {
-      if (speed < c.hitPeak + HARD_HIT) return;
+      if (speed < c.hitPeak + HARD_HIT) {
+        // A second wall at another angle (an inside corner) costs nothing more, but the car must show it: one mark, drawn only.
+        if (!c.hitMark && (nx !== 0 || nz !== 0) && nx * c.hitNx + nz * c.hitNz < 0.7071 && (c.hitNx !== 0 || c.hitNz !== 0)) { c.hitMark = true; this.drawMark(c, x, z, speed); }
+        return;
+      }
       damage = Math.max(0, damage - c.hitDmg);
-    } else c.hitDmg = 0;
-    c.hitT = 0.2; c.hitPeak = speed; c.hitDmg += damage;
+    } else { c.hitDmg = 0; c.hitMark = false; }
+    c.hitT = 0.2; c.hitPeak = speed; c.hitDmg += damage; c.hitNx = nx; c.hitNz = nz;
     c.health = Math.max(0, c.health - damage);
     this.dentAt(c, x, z, speed);
+    if (mx !== x || mz !== z) this.drawMark(c, mx, mz, speed);
     this.game.emit('impact', { vehicle: c, speed, other, x, z });
   }
 
@@ -1975,6 +1987,20 @@ export class Vehicles implements VehiclesApi {
     const d = c.dmg ?? (c.dmg = new CarDamage());
     const r = dent(d, dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed, this.rnd, partCaps(c.spec.kind));
     this.debris(c, r.glass, r.lamps, r.dropped);
+    if (r.tyre) this.tyreBurst(c, x, z);
+  }
+
+  /** A mark on the car's panel at world (x, z) that is only drawn: nothing that drives the car reads it (carDamage.ts `mark`). */
+  private drawMark(c: Car, x: number, z: number, speed: number): void {
+    if (c.wreck || c.puppet || c.shared) return;
+    const dx = x - c.x, dz = z - c.z, s = Math.sin(c.h), co = Math.cos(c.h);
+    mark(c.dmg ?? (c.dmg = new CarDamage()), dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed);
+  }
+
+  /** A tyre burst in a crash: the bang (audio/vehicles.ts listens) and a few chunks of rubber. Uses none of the car's random numbers. */
+  private tyreBurst(c: Car, x: number, z: number): void {
+    this.game.emit('tyreBurst', { vehicle: c, x, z });
+    this.game.fx?.emitters.debris(x, c.y + 0.3, z, c.vx * 0.3, c.vz * 0.3, 7, 0x1c1c1e, 3);
   }
 
   /** Glass bits for each broken pane and lamp (local points, pairs), and a bumper into the road for each that came off. */
@@ -1988,12 +2014,16 @@ export class Vehicles implements VehiclesApi {
           g ? 26 : 8, g ? 0xcfe3ea : 0xf2f0ea, g ? 3.5 : 2.5);
       }
     }
-    if (dropped & 1) this.loose.drop(c.x, c.y, c.z, c.h, true, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
-    if (dropped & 2) this.loose.drop(c.x, c.y, c.z, c.h, false, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
-    // Item 44: doors and the bonnet swing on their hinges and fall; a wheel bounds off.
-    if (dropped & DROP_DOOR_L) this.loose.door(c, true, c.hl, c.hw, c.spec.height, c.color, this.rnd);
-    if (dropped & DROP_DOOR_R) this.loose.door(c, false, c.hl, c.hw, c.spec.height, c.color, this.rnd);
-    if (dropped & DROP_HOOD) this.loose.hood(c, c.hl, c.hw, c.spec.height, c.color, this.rnd);
+    // Bumpers, doors and the bonnet only fall off where the car is also drawn without them (the dents are drawn). On a
+    // phone, and with ?dmg=0, the car keeps all of them in the picture, so a second one lying in the road was a double.
+    if (this.dmgOn) {
+      if (dropped & 1) this.loose.drop(c.x, c.y, c.z, c.h, true, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
+      if (dropped & 2) this.loose.drop(c.x, c.y, c.z, c.h, false, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
+      // Item 44: doors and the bonnet swing on their hinges and fall; a wheel bounds off.
+      if (dropped & DROP_DOOR_L) this.loose.door(c, true, c.hl, c.hw, c.spec.height, c.color, this.rnd);
+      if (dropped & DROP_DOOR_R) this.loose.door(c, false, c.hl, c.hw, c.spec.height, c.color, this.rnd);
+      if (dropped & DROP_HOOD) this.loose.hood(c, c.hl, c.hw, c.spec.height, c.color, this.rnd);
+    }
     if (dropped >= DROP_WHEEL) {
       const ws = c.batch.model.wheels;
       for (let i = 0; i < ws.length; i++) {
@@ -2256,7 +2286,7 @@ export class Vehicles implements VehiclesApi {
     if (-vn > 2) c.loose = Math.max(c.loose, 0.35);
     // Dragged along it: the paint wears through on that flank and the metal sparks.
     if (Math.abs(vt) > 4 && !c.puppet && !c.shared && !c.wreck) this.rub(c, px, pz, Math.abs(vt));
-    if (-vn > HARD_HIT) this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE);
+    if (-vn > HARD_HIT) this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE, nx, nz);
   }
 
   private onBox = (b: Box): void => {
@@ -2437,7 +2467,7 @@ export class Vehicles implements VehiclesApi {
       const dmg = (closing - HARD_HIT) * DAMAGE;
       // (What a knock does to a shared car or to another player's is their browser's business.)
       if (!fixed) { b.health = Math.max(0, b.health - dmg * b.invM / im); this.dentAt(b, px, pz, closing); }
-      this.impact(a, closing, b, px, pz, dmg * a.invM / (a.invM + b.invM));
+      this.impact(a, closing, b, px, pz, dmg * a.invM / (a.invM + b.invM), -nx, -nz);
     }
   }
 
@@ -2462,7 +2492,7 @@ export class Vehicles implements VehiclesApi {
     c.vx += j * nx * c.invM; c.vz += j * nz * c.invM; c.yawRate += rn * j * c.invI;
     c.asleep = false; c.stale = true;
     if (closing > 2) c.loose = Math.max(c.loose, 0.4);
-    if (closing > HARD_HIT) this.impact(c, closing, o, c.x + rx, c.z + rz, (closing - HARD_HIT) * DAMAGE * c.invM / (c.invM + oInvM));
+    if (closing > HARD_HIT) this.impact(c, closing, o, c.x + rx, c.z + rz, (closing - HARD_HIT) * DAMAGE * c.invM / (c.invM + oInvM), nx, nz);
   }
 
   // ── Drawing ────────────────────────────────────────────────────────────────

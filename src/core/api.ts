@@ -269,6 +269,8 @@ export interface HudApi {
 export interface GameEvents {
   /** A vehicle hit something hard. speed = closing speed in m/s. */
   impact: { vehicle: Vehicle; speed: number; other: Vehicle | null; x: number; z: number };
+  /** A tyre burst in a crash (ent/vehicle.ts). x, z: where the car was hit. */
+  tyreBurst: { vehicle: Vehicle; x: number; z: number };
   enter: { vehicle: Vehicle };
   exit: { vehicle: Vehicle };
   propBreak: { prop: Prop; vx: number; vz: number };

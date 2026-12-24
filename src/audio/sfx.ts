@@ -69,6 +69,18 @@ export function impact(core: AudioCore, t: number, out: AudioNode, speed: number
   }
 }
 
+/** A tyre going in a crash: a flat bang, a rip of rubber and the air leaving. heavy 0..1 (hatchback .. bus). */
+export function tyreBurst(core: AudioCore, t: number, out: AudioNode, heavy: number, r: Rand): void {
+  thud(core, t, out, 150 - 50 * heavy + r() * 20, 48, 0.7, 0.14);
+  hiss(core, t, out, 'white', 'bandpass', 1500 + r() * 700, 0.9, 0.55, 0.001, 0.05);
+  // The air going out: a hiss that sinks as the tyre empties.
+  const b = hiss(core, t + 0.03, out, 'pink', 'bandpass', 2600 - 600 * heavy, 1.1, 0.3, 0.01, 0.5 + 0.3 * heavy);
+  b.frequency.setValueAtTime(b.frequency.value, t + 0.03);
+  b.frequency.exponentialRampToValueAtTime(600, t + 0.6);
+  // Rubber slapping the arch.
+  for (let i = 0; i < 3; i++) hiss(core, t + 0.1 + i * 0.07, out, 'brown', 'lowpass', 500, 0.8, 0.28 - i * 0.07, 0.003, 0.05);
+}
+
 /** Somebody on the bonnet: flesh on sheet steel, no ring to speak of. */
 export function bodyHit(core: AudioCore, t: number, out: AudioNode, speed: number, r: Rand): void {
   const s = clamp01(speed / 20), lvl = 0.3 + 0.6 * s;

@@ -49,6 +49,12 @@ const BURNT = 512;
 export class CarDamage {
   /** Crumple per zone, 0 (straight) to 1 (folded up). */
   readonly z = new Float32Array(4);
+  /**
+   * Crumple that is only DRAWN, per zone: the end that touched down first after a fall, a second wall's corner. Nothing
+   * that drives the car reads it (health, power(), grip(), parts, the wire), so it can never make a crash cost more.
+   * The shader is given min(1, z + ex).
+   */
+  readonly ex = new Float32Array(4);
   glass = 0;
   lamps = 0;
   /** Bits: front left, front right, rear left, rear right. */
@@ -96,7 +102,8 @@ export class CarDamage {
   }
   clean(): boolean {
     const z = this.z;
-    return z[0] + z[1] + z[2] + z[3] === 0 && !this.glass && !this.lamps && !this.tyres && !this.bumpF && !this.bumpR && !this.doorL && !this.doorR && !this.hood && !this.wheelOff && this.scrL + this.scrR === 0;
+    const e = this.ex;
+    return z[0] + z[1] + z[2] + z[3] + e[0] + e[1] + e[2] + e[3] === 0 && !this.glass && !this.lamps && !this.tyres && !this.bumpF && !this.bumpR && !this.doorL && !this.doorR && !this.hood && !this.wheelOff && this.scrL + this.scrR === 0;
   }
 }
 
@@ -183,6 +190,21 @@ function add(d: CarDamage, zone: number, a: number): void {
   d.z[zone] = Math.min(1, d.z[zone] + a * (1 - 0.35 * d.z[zone]));
 }
 
+/**
+ * A mark that is only drawn (CarDamage.ex): the same zone and the same amount dent() would pick for a hit at local point
+ * (lx left, lz forward) at `speed` m/s, but it breaks nothing, costs nothing and is not sent.
+ */
+export function mark(d: CarDamage, lx: number, lz: number, hl: number, hw: number, speed: number): void {
+  const amt = Math.min(0.7, Math.max(0.02, (speed - 2.5) / 26));
+  const u = Math.max(-1, Math.min(1, lz / hl)), s = Math.max(-1, Math.min(1, lx / hw));
+  const endOn = Math.abs(u) > Math.abs(s) * 0.85;
+  const e = d.ex;
+  const put = (zone: number, a: number): void => { e[zone] = Math.min(1, e[zone] + a * (1 - 0.35 * e[zone])); };
+  put(endOn ? (u > 0 ? FRONT : REAR) : (s > 0 ? LEFT : RIGHT), amt);
+  if (endOn && Math.abs(s) > 0.6) put(s > 0 ? LEFT : RIGHT, amt * 0.35);
+  if (!endOn && Math.abs(u) > 0.6) put(u > 0 ? FRONT : REAR, amt * 0.35);
+}
+
 /** Rubbing along a wall: paint wears off that flank. */
 export function scrape(d: CarDamage, left: boolean, amount: number): void {
   if (left) d.scrL = Math.min(1, d.scrL + amount); else d.scrR = Math.min(1, d.scrR + amount);
@@ -193,8 +215,9 @@ export function shaderValues(d: CarDamage | null, hl: number, hw: number, out: F
   if (!d && !burnt) { out.fill(0, o, o + 8); return; }
   // Burnt out (weapons.ts charCar): drawn with every pane gone and every lamp dead whatever the car's own damage says.
   // A picture only: CarDamage, pack() and the wire are untouched.
-  const z = d ? d.z : null;
-  out[o] = z ? z[0] : 0; out[o + 1] = z ? z[1] : 0; out[o + 2] = z ? z[2] : 0; out[o + 3] = z ? z[3] : 0;
+  const z = d ? d.z : null, e = d ? d.ex : null;
+  out[o] = z ? Math.min(1, z[0] + e![0]) : 0; out[o + 1] = z ? Math.min(1, z[1] + e![1]) : 0;
+  out[o + 2] = z ? Math.min(1, z[2] + e![2]) : 0; out[o + 3] = z ? Math.min(1, z[3] + e![3]) : 0;
   out[o + 4] = hl; out[o + 5] = hw;
   out[o + 6] = burnt ? (d ? d.bits() - d.glass - d.lamps * 256 : 0) + 170 + 15 * 256 : d!.bits();
   out[o + 7] = TAG + (burnt ? BURNT : 0) + (d ? Math.round(d.scrL * 15) * 16 + Math.round(d.scrR * 15) : 0);

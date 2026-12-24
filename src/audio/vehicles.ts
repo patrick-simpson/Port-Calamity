@@ -566,6 +566,12 @@ export class VehicleSounds {
       const heavy = clamp01((Math.max(e.vehicle.spec.mass, e.other?.spec.mass ?? 0) - 1000) / 5000);
       sfx.impact(core, core.now + sp.lag, sp.in, e.speed, heavy, r);
     });
+    game.on('tyreBurst', (e) => {
+      const mine = e.vehicle === game.player.vehicle;
+      if (!core.claim('tyre', mine ? 4 : 2, 0.25)) return;
+      const sp = core.place(e.x, e.vehicle.y + 0.3, e.z, { ref: 9, max: 200, wet: 0.3 });
+      if (sp) sfx.tyreBurst(core, core.now + sp.lag, sp.in, clamp01((e.vehicle.spec.mass - 1000) / 5000), r);
+    });
     game.on('pedHit', (e) => {
       if (!core.claim('body', 2, 0.15)) return;
       const sp = core.place(e.x, 1, e.z, { ref: 8, max: 120, wet: 0.2 });
