@@ -12,8 +12,8 @@
 // rucking the hood up behind it, and turn the normals with it; the fragment step adds the creases and bare-metal
 // scratches from the damage sheet, cracked and shattered glass, dark lamp lenses and the holes lost parts leave. The
 // sheet, public/models/car_damage.webp, is baked in Blender by tools/blender/damage.py: R dent relief, G scrapes, B glass
-// cracks, A shatter cells. Phones run the same dents on their one model, the four deepest, and without the sheet
-// (DMG_LITE). A clean car's row is 0: one comparison, and nothing of it is any different.
+// cracks, A shatter cells. The four deepest dents are drawn, on every preset. Phones run the same on their one model,
+// without the sheet (DMG_LITE). A clean car's row is 0: one comparison, and nothing of it is any different.
 //
 // Item 44 (parts): a hard enough hit also tears loose a door (side hit), the bonnet (head-on) or, very hard at a corner,
 // a wheel. Each is a flag in the same eight bytes (byte 6's four spare bits), so the frame and the protocol are as they were.
@@ -559,7 +559,7 @@ export function damageShader(mat: THREE.Material, part: 'paint' | 'detail' | 'gl
   let uni: { value: THREE.Texture } | null = null;
   // (Phones never fetch the sheet.)
   if (!lite) { uni = { value: damageSheet() }; users.push(uni); }
-  const def = (part === 'glass' ? '#define DMG_GLASS\n' : part === 'detail' ? '#define DMG_DETAIL\n' : '') + (lite ? '#define DMG_LITE\n#define DMG_DENTS 4\n' : '#define DMG_DENTS 6\n');
+  const def = '#define DMG_DENTS 4\n' + (part === 'glass' ? '#define DMG_GLASS\n' : part === 'detail' ? '#define DMG_DETAIL\n' : '') + (lite ? '#define DMG_LITE\n' : '');
   const vary = 'varying vec4 vDmgP;\nvarying vec4 vDmgS;\nvarying vec2 vDmgQ;\nvarying vec3 vDmgN;\nvarying vec2 vDmgB;\n' + (part === 'detail' && !lite ? 'varying vec3 vDmgI;\n' : '');
   // (A hole shines like nothing: the paint's own step, already in there, puts the sky's gloss on last of all.)
   mat.onBeforeCompile = (sh, r) => {
