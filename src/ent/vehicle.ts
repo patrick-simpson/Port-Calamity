@@ -188,8 +188,8 @@ interface WheelSet {
   users: number;
 }
 
-/** How bright a kind's rims are on the far level's one wheel, against the others': the Bolt's are darker. */
-const FAR_RIM: Partial<Record<VehicleKind, number>> = { bolt: 0.5 };
+/** How bright a kind's rims are on the far level's one wheel, against the others': these are gray up close, and the far wheel is nearly white. */
+const FAR_RIM: Partial<Record<VehicleKind, number>> = { bolt: 0.5, rav4: 0.55 };
 
 /** One kind at one level of detail: the body meshes, which share a matrix buffer, and the wheels its cars stand on. */
 interface DrawSet {
