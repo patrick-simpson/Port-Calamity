@@ -211,6 +211,7 @@ game.init((f, label) => title.progress(rule(f), label)).then(async () => {
   hooks.boot.playableAt = Math.round(performance.now());
   title.ready();
   game.todo.late();
+  game.gov.look(); // the opening test: the real town timed behind the card, which can be lifted already
   // The split-off scripts (core/lazy.ts: the casino's games, ...) follow in idle time.
   startPrefetch();
 }).catch((err: unknown) => {

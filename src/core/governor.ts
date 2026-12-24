@@ -32,8 +32,19 @@
 // swing. The budget is 60 frames a second whatever the display's rate. If four
 // steps down buy nothing, the limit is not the picture (a display held at 30, a
 // processor that cannot keep up): it goes back to where it began and accepts the
-// rate it has. It is deaf for the first seconds after load and after the title
+// rate it has for a minute, then two, then four. Where the card's own stopwatch shows that already, it does not try. It is deaf for the first seconds after load and after the title
 // card, after a resize, and when the tab comes back.
+//
+// ABOVE THE PRESET (Dec 24, core/extras.ts). With the whole preset on the screen and room to spare for a good while,
+// Auto adds to it, one rung at a time: pixels, sun shadows, reflections, then the next preset's finish and view. A frame's
+// length cannot show room on a 60 Hz display, so it goes by what a frame costs (core/meter.ts): the next rung must fit in
+// well under the display's own pace, by what it is known to cost. A rung taken back within a minute may be tried once
+// more much later; twice (three times, if it had lasted longer), and it stays off for the visit. A phone that has had to step back is given minutes to cool, and
+// longer each time. Nothing is ever added over a preset, or an option, the player has chosen.
+//
+// THE OPENING TEST (look). Behind the title card, once the card can be lifted, the real town is timed: a dozen frames when
+// they agree with what was kept from last time, three dozen when not. Too heavy, and the picture is eased before the game is
+// begun; as it was, and what the last visit had room for is put back early. The card never waits for it.
 //
 // What a change costs (measured, scratch/m6/notes-governor-nov20.txt): a pixel
 // ratio step and the antialiasing switch rebuild the scene target; the shadow
@@ -43,14 +54,16 @@ import type { Quality } from './api';
 import type { Game } from './game';
 import { readGfx, savedQuality, writeGfx, type GfxNote, type QualityPick } from '../game/save';
 import { gfx } from './gfx';
+import { Extras } from './extras';
+import { Meter } from './meter';
 
 type Name = Quality['name'];
 const ORDER: Name[] = ['low', 'medium', 'high'];
 
 export const PRESETS: Record<Name, Quality> = {
-  low: { name: 'low', pixelRatio: 1.5, antialias: false, shadows: false, shadowSize: 1024, drawDist: 520, density: 0.5 },
-  medium: { name: 'medium', pixelRatio: 1.5, antialias: true, shadows: true, shadowSize: 2048, drawDist: 800, density: 0.8 },
-  high: { name: 'high', pixelRatio: 2, antialias: true, shadows: true, shadowSize: 2048, drawDist: 1100, density: 1 },
+  low: { name: 'low', pixelRatio: 1.5, antialias: false, shadows: true, sunShadows: false, shadowSize: 1024, drawDist: 520, density: 0.5 },
+  medium: { name: 'medium', pixelRatio: 1.5, antialias: true, shadows: true, sunShadows: true, shadowSize: 2048, drawDist: 800, density: 0.8 },
+  high: { name: 'high', pixelRatio: 2, antialias: true, shadows: true, sunShadows: true, shadowSize: 2048, drawDist: 1100, density: 1 },
 };
 
 // ── The starting preset ──────────────────────────────────────────────────────
@@ -305,6 +318,8 @@ export interface QualityChoice {
   hints: Hints;
   /** A tier the player fixed, with the governor still easing the picture under it (Settings > Graphics > Adjust itself); no "next load" step. */
   pinned?: boolean;
+  /** Started a preset higher than measured, because the last visits had everything there is above the lower one and room left. */
+  raised?: boolean;
 }
 
 /** The ratio notches a session may use: twentieths of the preset's ratio, to a floor that depends on how dense the screen is. */
@@ -406,6 +421,9 @@ export function autoPresetIfKnown(): Name | null {
   return decide(h, note.gpu, note.score, note.cap).name;
 }
 
+/** The best preset this machine may have at all, however fast it proves: by its memory, its kind of graphics card, the size of its screen. */
+function ceiling(h: Hints, gpu: string): Name { return decide(h, gpu, 0.5, undefined).name; }
+
 /**
  * The preset as built. A phone at medium is `lean`: everything medium fetches (the cars' own files, Main St, the
  * riverfront, the store, people, trees, props), but not the cars' two 4096-texel map sheets (3.7 MB, and about 65 MB
@@ -422,8 +440,8 @@ function preset(name: Name, h: Hints): Quality {
 
 /** Called once, before anything is built. */
 export function pickQuality(): QualityChoice {
-  let asked: string | null = null, rebench = false;
-  try { const p = new URLSearchParams(location.search); asked = p.get('q'); rebench = p.has('rebench'); } catch { /* no address */ }
+  let asked: string | null = null, rebench = false, params: URLSearchParams | null = null;
+  try { const p = params = new URLSearchParams(location.search); asked = p.get('q'); rebench = p.has('rebench'); } catch { /* no address */ }
   const hints = readHints();
   const fixed = (name: Name, why: string, forced: boolean): QualityChoice =>
     ({ quality: preset(name, hints), auto: false, forced, notch: 0, why, gpu: '', score: null, benchMs: 0, hints });
@@ -461,7 +479,15 @@ export function pickQuality(): QualityChoice {
     note = measure(note);
     d = decide(hints, note.gpu, note.score, note.cap);
   }
-  return { quality: preset(d.name, hints), auto: true, forced: asked === 'auto', notch: d.notch, why: d.why, gpu: note?.gpu ?? '', score: note?.score ?? null, benchMs, hints };
+  let raised = false;
+  if (note?.up && !note.cap && ORDER.indexOf(note.up) > ORDER.indexOf(d.name) && ORDER.indexOf(ceiling(hints, note.gpu)) >= ORDER.indexOf(note.up)) {
+    d = { name: note.up, notch: 0, why: `the last visit had all there is above ${d.name}, with room to spare` };
+    raised = true;
+  } else if (note?.town?.q === d.name && note.town.step) d = { ...d, notch: note.town.step, why: `${d.why}; the last visit settled ${note.town.step} steps down` };
+  // `?q=auto&from=low|medium|high`: Auto, begun at that preset (tests, and looking at a rung on a machine that would not need it).
+  const from = params?.get('from');
+  if (asked === 'auto' && (from === 'low' || from === 'medium' || from === 'high')) d = { name: from, notch: 0, why: 'the address asks for it (from=)' };
+  return { quality: preset(d.name, hints), auto: true, raised, forced: asked === 'auto', notch: d.notch, why: d.why, gpu: note?.gpu ?? '', score: note?.score ?? null, benchMs, hints };
 }
 
 // ── The governor ─────────────────────────────────────────────────────────────
@@ -479,6 +505,18 @@ const UP_WAIT = 8, UP_WAIT_MAX = 300;
 const DWELL = 1, DWELL_UP = 3;
 /** The length of a bucket, seconds. The runs below are counted in seconds, so they do not depend on it. */
 const BUCKET = 0.5;
+/** Adding to the preset: the share of the display's pace a frame may take with the next rung on, and the most it may be thought to take when the rung is only tried. */
+const ROOM = 0.72, ROOM_HAND = 0.62, TRY = 0.92;
+/** Smooth seconds before a rung: with room shown; one the last visit held; and with no room shown, for a single try (a card at rest runs slowly and looks busy). */
+const ADD_WAIT = 10, KNOWN_WAIT = 2.5, TRY_WAIT = 60;
+/** After taking one back: seconds before the next is added, doubled each time, to the limit; a phone's are the time it takes to cool. */
+const REST = 45, REST_HAND = 180, REST_MAX = 900;
+/** The opening test's frames: when they agree with what was kept, and when not; and its longest, ms. */
+const LOOK_SHORT = 12, LOOK_FULL = 36, LOOK_MS = 3000;
+export interface LookResult { frames: number; ms: number; cpu: number; gpu: number; agreed: boolean; full: boolean; did: string }
+
+/** `?extras=0`: nothing is ever added, for comparing. */
+const NO_EXTRAS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('extras') === '0';
 
 export class Governor {
   /** Auto is in charge. Off with `?q=` and with a preset fixed in the menu: then nothing below ever changes. */
@@ -522,15 +560,42 @@ export class Governor {
   private descent: { from: number; ms: number }[] = [];
   private capUntil = 0;
   private capHold = 60;
+  private capLong = 0;
   private watch = 0;
   private toasts = 0;
   private applied = { shadow: 0, ao: true, msaa: true };
+
+  /** What is added on top of the preset (core/extras.ts), and what a frame costs (core/meter.ts). */
+  readonly extras: Extras;
+  readonly meter: Meter;
+  /** The display's own pace, ms between frames when nothing is late: 16.7 on most, 8.3 on a fast one. Adding never takes it away. */
+  pace = BUDGET;
+  /** What the opening test found, for the menu, `?debug` and the tests. */
+  looked: LookResult | null = null;
+  private readonly paces: number[] = [];
+  /** How many of the steps only give up pixels: a later visit may start as far down as that. */
+  private readonly pixelSteps: number;
+  private test: { t0: number; frames: number; want: number } | null = null;
+  private readonly fails: number[] = [];
+  private restUntil = 0;
+  private restNext: number;
+  private raisedAt = -1e9;
+  private known = 0;
+  private wanting = false;
+  private ready = false;
+  private tried = false;
+  private keptAt = 0;
+  /** The player's own pick is Auto: only then is anything added. */
+  private own: boolean;
 
   constructor(private game: Game, choice: QualityChoice) {
     this.choice = choice;
     this.enabled = choice.auto;
     this.forced = choice.forced || (!choice.auto && choice.why.includes('?q='));
     this.reason = choice.why;
+    this.own = choice.auto && !choice.pinned;
+    this.extras = new Extras(game);
+    this.meter = new Meter(game.renderer.getContext() as WebGL2RenderingContext);
     const q = game.quality, post = game.post;
     const full: Step = { name: 'full ' + q.name, scale: 1, shadow: 0, ao: true, msaa: true, demote: false };
     this.steps.push(full);
@@ -539,15 +604,17 @@ export class Governor {
     const notches = ratioNotches(q, devicePixelRatio || 1);
     for (const k of notches) add(`pixels ${Math.round(k * 100)}%`, { scale: k });
     // Only the map's size: pulling the shadow box in to 70% as well measured 10.3 ms against 10.2 (scratch/m6/gov-levers-high.txt).
-    if (q.shadows) add(`shadow map ${q.shadowSize / 2}`, { shadow: 1 });
+    if (q.sunShadows) add(`shadow map ${q.shadowSize / 2}`, { shadow: 1 });
     if (post) add('occlusion off', { ao: false });
     if (post && post.baseSamples > 0) add('FXAA alone', { msaa: false });
     if (q.name !== 'low' && !choice.pinned) add(`${ORDER[ORDER.indexOf(q.name) - 1]} next load, pixels ${Math.round((s.scale - 0.1) * 100)}%`, { scale: s.scale - 0.1, demote: true });
     this.handheld = choice.hints.touch && (isPhone(choice.hints) || gpuClass(gpuName(game.renderer.getContext())) === 'mobile' || !!choice.quality.lean);
+    this.restNext = this.handheld ? REST_HAND : REST;
     this.upBase = this.handheld ? UP_WAIT * 2 : UP_WAIT;
     this.slowNeed = this.handheld ? 1 : 1.5;
     this.longSlow = this.handheld ? 0.2 : LONG_SLOW;
     this.upWait = this.steps.map(() => this.upBase);
+    this.pixelSteps = notches.length;
     this.step = Math.min(choice.auto ? choice.notch : 0, notches.length);
     if (this.step > 0) this.reason = `${choice.why}; started at ${this.steps[this.step].name}`;
 
@@ -557,7 +624,10 @@ export class Governor {
     if (note && this.gpu) {
       if (!note.gpu) writeGfx({ ...note, gpu: this.gpu });
       else if (note.gpu !== this.gpu) writeGfx(null);
+      else if (this.own && note.town?.q === q.name) this.known = note.town.gain;
     }
+    // The browser took the graphics card away: too much was asked of its memory, perhaps. Nothing is added again this visit.
+    game.renderer.domElement.addEventListener('webglcontextlost', () => { this.known = 0; if (this.extras.level) this.lay(0, performance.now(), 'the graphics card was taken away'); this.extras.rest(); this.restUntil = Infinity; });
 
     const quiet = (ms: number) => (): void => { this.quietUntil = Math.max(this.quietUntil, performance.now() + ms); };
     addEventListener('resize', quiet(1500));
@@ -572,8 +642,47 @@ export class Governor {
     this.quietUntil = Math.max(this.quietUntil, performance.now() + 4000);
   }
 
-  /** Once per real frame, before it is simulated and drawn, with requestAnimationFrame's own clock. */
-  frame(now: number): void {
+  /**
+   * The opening test: the title card can be lifted, and the real town is going by under it. Times the next frames as they
+   * are drawn anyway. A player who starts sooner is not kept: the rest is found out in play.
+   */
+  look(): void {
+    if (!this.enabled || this.game.frozen || this.game.state !== 'title' || document.hidden) return;
+    const kept = readGfx()?.town;
+    this.meter.clear();
+    this.meter.every = true;
+    this.test = { t0: performance.now(), frames: 0, want: kept && kept.q === this.game.quality.name && kept.gpu > 0 ? LOOK_SHORT : LOOK_FULL };
+  }
+
+  private lookOn(now: number): void {
+    const t = this.test, m = this.meter, g = this.game;
+    if (!t) return;
+    t.frames++;
+    const over = now - t.t0 > LOOK_MS, left = g.state !== 'title' || g.frozen || document.hidden;
+    if (!left && !over && (t.frames < t.want || m.gpuN < Math.min(t.want / 4, 8))) return;
+    const note = readGfx(), kept = note?.town?.q === g.quality.name ? note.town : null, cpu = +m.cpu.toFixed(2), gpu = +m.gpu.toFixed(2), px = g.renderRatio;
+    const as = (v: number, was: number): boolean => v < was * 1.35 + 1 && v > was * 0.6 - 1;
+    const agreed = !!kept && kept.gpu > 0 && as(cpu, kept.cpu) && as(gpu, kept.gpu * (0.3 + 0.7 * (px / Math.max(0.1, kept.px)) ** 2));
+    if (!left && !over && t.want === LOOK_SHORT && !agreed) { t.want = LOOK_FULL; return; }
+    this.test = null;
+    m.every = false;
+    let did = 'as it is';
+    if (left || m.gpuN < 3) did = 'not finished';
+    else {
+      // More than a frame's time for the graphics card alone: give up pixels now, not one step at a time in play.
+      const cost = (k: number): number => gpu * (0.3 + 0.7 * (k / this.steps[this.step].scale) ** 2);
+      let s = this.step;
+      while (cost(this.steps[s].scale) > BUDGET && s + 1 < this.steps.length && this.steps[s + 1].scale < this.steps[s].scale && !this.steps[s + 1].demote) s++;
+      if (s !== this.step) { did = `eased to ${this.steps[s].name}`; this.set(s, now, this.ms, `the opening test: ${gpu.toFixed(1)} ms a frame for the graphics card`); }
+      // Not what it was: what the last visit had room for has to be found again.
+      if (kept && !agreed && Math.max(cpu / Math.max(1, kept.cpu), gpu / Math.max(1, kept.gpu)) > 1.35) this.known = 0;
+      if (note) writeGfx({ ...note, town: { q: g.quality.name, step: kept?.step ?? 0, gain: kept?.gain ?? 0, cpu, gpu, px: +px.toFixed(3) } });
+    }
+    this.looked = { frames: t.frames, ms: Math.round(now - t.t0), cpu, gpu, agreed, full: t.want === LOOK_FULL, did };
+  }
+
+  /** Once per real frame, before it is simulated and drawn, with requestAnimationFrame's own clock. True when the frame's cost is worth measuring. */
+  frame(now: number): boolean {
     const dt = now - this.last;
     this.last = now;
     if (this.watch > 0) {
@@ -582,11 +691,16 @@ export class Governor {
       if (e && dt > e.hitch && dt < 5000) e.hitch = +dt.toFixed(1);
     }
     const g = this.game;
-    if (!this.enabled || g.frozen || g.state === 'paused' || g.state === 'loading' || document.hidden || now < this.quietUntil) { this.n = 0; this.bucketAt = now; return; }
+    this.extras.update(Math.min(0.1, Math.max(0, dt / 1000)));
+    if (this.test) { this.lookOn(now); this.n = 0; this.bucketAt = now; return this.enabled; }
+    if (!this.enabled || g.frozen || g.state === 'paused' || g.state === 'loading' || document.hidden || now < this.quietUntil) { this.n = 0; this.bucketAt = now; return false; }
     // A gap this long is the tab coming back or the debugger, not the picture.
-    if (dt > 250 || dt <= 0) { this.n = 0; this.bucketAt = now; this.quietUntil = now + 1000; return; }
+    if (dt > 250 || dt <= 0) { this.n = 0; this.bucketAt = now; this.quietUntil = now + 1000; return false; }
     if (this.n < this.buf.length) this.buf[this.n++] = dt;
     if (now - this.bucketAt >= BUCKET * 1000 && this.n >= 6) this.judge(now);
+    // What the next rung needs is made a little every frame, while the frames have room for it.
+    if (this.wanting && !this.ready && dt < this.pace * 1.6) this.ready = this.extras.prepare(this.extras.level);
+    return true;
   }
 
   private judge(now: number): void {
@@ -597,7 +711,15 @@ export class Governor {
     for (let i = 0; i < keep; i++) mean += a[i];
     mean /= keep;
     let long = 0;
-    for (let i = 0; i < n; i++) if (a[i] > this.budget * LONG) long++;
+    // With something added, the display's own pace is what must be kept: adding may not turn 120 frames a second into 60.
+    // (Late frames whose own work is small are not the picture's doing: taking it away would not help, unless they are very late.)
+    const calm = this.extras.level > 0 && this.light, b = this.extras.level > 0 && !calm ? this.pace : this.budget;
+    for (let i = 0; i < n; i++) if (a[i] > b * LONG) long++;
+    if (this.extras.level === 0 && this.step === 0) {
+      this.paces.push(Math.min(BUDGET, Math.max(BUDGET / 2, a[n >> 1])));
+      if (this.paces.length > 12) this.paces.shift();
+      this.pace = [...this.paces].sort((x, y) => x - y)[this.paces.length >> 1];
+    }
     this.n = 0; this.bucketAt = now;
     this.ms = +mean.toFixed(2);
     this.longShare = +(long / n).toFixed(3);
@@ -605,12 +727,13 @@ export class Governor {
     if (this.skip > 0) { this.skip--; return; }
 
     // An accepted slower rate is given up as soon as frames show they can beat it.
-    if (this.capped && now > this.capUntil && mean < this.budget * ROOMY) {
+    if (this.capped && now > this.capUntil && (mean < this.budget * ROOMY || (this.okRun >= 8 && mean <= BUDGET * FINE))) {
       this.capped = false; this.budget = BUDGET;
       this.reason = `frames at ${mean.toFixed(1)} ms: the limit has lifted`;
     }
-    const b = this.budget;
-    const slow = mean > b * SLOW || long / n > this.longSlow;
+    // (Until its time is up only a frame half as long again counts against it: it used to go down and back every ten seconds.)
+    const held = this.capped && this.extras.level === 0, share = held ? Math.max(this.longSlow, this.capLong) : this.longSlow;
+    const slow = calm ? mean > b * 1.35 || long / n > 0.5 : held && now < this.capUntil ? mean > b * 1.5 : mean > b * SLOW || long / n > share;
     const fine = !slow && mean <= b * FINE && long / n <= LONG_FINE;
     if (slow) { this.slowRun += BUCKET; this.okRun = 0; this.roomRun = 0; }
     else {
@@ -634,6 +757,7 @@ export class Governor {
     }
     if (now - this.changedAt < DWELL * 1000) return;
 
+    this.add(now, mean, !slow && long / n <= 0.05);
     if (this.slowRun >= (mean > b * 1.6 ? 1 : this.slowNeed)) this.down(now, mean);
     else if (this.step > 0 && now - this.changedAt >= DWELL_UP * 1000 && (this.roomRun >= Math.max(this.handheld ? 8 : 5, this.upWait[this.step] / 4) || this.okRun >= this.upWait[this.step])) {
       const room = this.okRun < this.upWait[this.step];
@@ -643,16 +767,107 @@ export class Governor {
     }
   }
 
+  /** By the card's own stopwatch it has half the frame to itself, and the processor works far longer. */
+  private get busy(): boolean { const m = this.meter; return m.exact && m.gpuN >= 6 && m.gpu < this.budget * 0.5 && m.cpu > m.gpu * 1.5; }
+
+  /** The picture's own work is well inside the frame. */
+  private get light(): boolean { const m = this.meter; return m.gpuN >= 6 && Math.max(m.cpu, m.gpu) < this.pace * 0.6; }
+
+  /** Whether anything may be added at all: Auto is the player's pick and none of its options has been turned down. */
+  private get mayAdd(): boolean { return this.enabled && this.own && gfx.res === 1 && !gfx.half && gfx.ao && gfx.aa && !NO_EXTRAS; }
+
+  /** The most graphics memory the town's targets may take with something added, MB. A phone says little about its own (an iPhone nothing). */
+  private get memory(): number {
+    const mem = this.choice.hints.mem;
+    if (this.handheld) return mem !== null && mem <= 4 ? 64 : 110;
+    return mem !== null && mem <= 4 ? 220 : 600;
+  }
+
+  /** Every half second: is there room for the next rung? */
+  private add(now: number, mean: number, even: boolean): void {
+    const x = this.extras, m = this.meter, i = x.level, r = x.rungs[i], g = this.game, play = g.state === 'play';
+    // What was held for a minute is kept for the next visit.
+    if (play && now - Math.max(this.changedAt, this.raisedAt) > 60000 && now - this.keptAt > 60000) this.keep(now);
+    const heap = (performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
+    if (!r || !this.mayAdd || this.step > 0 || this.capped || this.demoted || now < this.restUntil || (this.fails[i] ?? 0) >= 2 || g.photo?.open || g.view
+      || x.mb(i + 1) > this.memory || (heap && heap.usedJSHeapSize > heap.jsHeapSizeLimit * 0.7)) { if (this.wanting) { this.wanting = false; x.rest(); } m.probe = false; this.ready = false; return; }
+    const known = i < this.known;
+    // Behind the title card only what the last visit held: the flight over the harbour is not the street.
+    if (!even || (!play && !known)) return;
+    if (!m.exact) m.probe = this.okRun >= 1.5;
+    if (m.gpuN < 6 || m.cpuN < 20 || this.paces.length < 4) return;
+    const load = Math.max(m.cpu * r.cpu, m.gpu * r.gpu) / this.pace, room = load <= (this.handheld ? ROOM_HAND : ROOM);
+    const wait = room ? (known ? KNOWN_WAIT : this.handheld ? ADD_WAIT * 2 : ADD_WAIT) : load <= TRY && !((this.fails[i] ?? 0) >= 1) ? TRY_WAIT * (this.handheld ? 1.5 : 1) * (this.known ? 2 : 1) : Infinity;
+    if (this.okRun < wait * 0.6) return;
+    this.wanting = true;
+    if (!this.ready || this.okRun < wait || !x.still || now - this.raisedAt < DWELL_UP * 1000) return;
+    this.tried = !room;
+    this.lay(i + 1, now, `${room ? 'room to spare' : 'a try'}: ${m.cpu.toFixed(1)} ms of the processor and ${m.gpu.toFixed(1)} ms of the graphics card in ${this.pace.toFixed(1)}`, mean);
+  }
+
+  /** Put the picture at a rung above the preset (0: the preset itself). */
+  private lay(level: number, now: number, why: string, mean = this.ms): void {
+    const x = this.extras, from = x.level;
+    if (level === from) return;
+    if (level > from) this.raisedAt = now;
+    const r = x.rungs[Math.max(level, from) - 1];
+    x.to(level);
+    this.reason = why;
+    this.changedAt = now;
+    this.wanting = this.ready = false;
+    this.skip = 1; this.slowRun = 0; this.okRun = 0; this.roomRun = 0;
+    this.meter.clear();
+    this.log.push({ t: +(now / 1000).toFixed(1), from: -from, to: -level, why: `${level > from ? 'added' : 'taken back'}: ${r.name}; ${why}`, ms: +mean.toFixed(1), hitch: 0 });
+    if (this.log.length > 200) this.log.shift();
+    this.watch = 6;
+    this.apply();
+  }
+
+  /** Frames run long with something added: that goes first, one rung at a time, or all of it when they are far over. */
+  private back(now: number, mean: number): void {
+    const x = this.extras, i = x.level - 1, soon = now - this.raisedAt < 60000;
+    // The processor is what is late, and nothing that was added asks more of it (pixels): taking it away would only blur the picture.
+    if (this.busy && x.rungs.slice(0, x.level).every((r) => r.cpu < 1.03)) { this.slowRun = 0; this.reason = `${mean.toFixed(1)} ms a frame, but not for the picture's sake`; return; }
+    // (The picture's own work well inside the frame: something else on the machine made it late. It goes all the same, but is not blamed.)
+    const other = this.light;
+    // (One lost later, a phone warming up or something else running, may come back twice: then it too is left off.)
+    this.fails[i] = (this.fails[i] ?? 0) + (other ? 0.34 : soon ? (this.tried ? 2 : 1) : 0.67);
+    this.restUntil = now + this.restNext * 1000;
+    this.restNext = Math.min(REST_MAX, this.restNext * 2);
+    this.known = Math.min(this.known, i);
+    this.lay(mean > this.pace * 1.5 ? 0 : i, now, `${mean.toFixed(1)} ms a frame, ${Math.round(this.longShare * 100)}% long`, mean);
+    this.keep(now);
+  }
+
+  /** Note for the next visit where this one has settled, and whether it could have been a preset higher. */
+  private keep(now: number): void {
+    this.keptAt = now;
+    const note = readGfx(), x = this.extras, q = this.game.quality.name, m = this.meter;
+    if (!note || !this.own) return;
+    const n: GfxNote = { ...note, town: { cpu: 0, gpu: 0, px: 1, ...(note.town?.q === q ? note.town : {}), q, step: Math.min(this.step, this.pixelSteps), gain: x.level } };
+    const next = ORDER[ORDER.indexOf(q) + 1] as 'medium' | 'high' | undefined;
+    const saver = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+    if (next && x.rungs.length && x.level === x.rungs.length && Math.max(m.cpu, m.gpu) < this.pace * 0.7 && !saver && !note.cap && !(note.upBar && Date.now() - note.upBar < 28 * 864e5)
+      && ORDER.indexOf(ceiling(this.choice.hints, note.gpu)) >= ORDER.indexOf(next)) n.up = next;
+    writeGfx(n);
+  }
+
   private down(now: number, mean: number): void {
-    const d = this.descent;
+    if (this.extras.level > 0) { this.back(now, mean); return; }
+    const d = this.descent, m = this.meter;
+    // The card's own stopwatch says it has half the frame to itself, and the processor's work is far longer: nothing on this ladder would help.
+    if (!this.capped && this.busy) {
+      d.length = 0;
+      this.cap(now, mean);
+      this.slowRun = 0;
+      this.reason = `${m.cpu.toFixed(1)} ms of the processor against ${m.gpu.toFixed(1)} of the graphics card: the picture is not what is slow`;
+      return;
+    }
     // Four steps down (a fifth of the edge, a third of the pixels) and the frame is no shorter: quality is not what is slow.
     if (d.length >= 4 && mean >= d[d.length - 4].ms * 0.95) {
       const back = d[0].from;
       d.length = 0;
-      this.capped = true;
-      this.budget = Math.max(BUDGET, mean * 1.1);
-      this.capUntil = now + this.capHold * 1000;
-      this.capHold = Math.min(this.capHold * 2, 600);
+      this.cap(now, mean);
       this.set(back, now, mean, `four steps down bought nothing (${mean.toFixed(1)} ms): the display or the processor is the limit, not the picture`);
       return;
     }
@@ -672,6 +887,15 @@ export class Governor {
     }
   }
 
+  /** Accept the rate there is, for a minute, and twice as long each time. */
+  private cap(now: number, mean: number): void {
+    this.capped = true;
+    this.budget = Math.max(BUDGET, mean * 1.1);
+    this.capLong = Math.min(0.95, this.longShare * 1.3 + 0.1);
+    this.capUntil = now + this.capHold * 1000;
+    this.capHold = Math.min(this.capHold * 2, 600);
+  }
+
   private set(step: number, now: number, mean: number, why: string): void {
     const from = this.step;
     this.step = Math.max(0, Math.min(this.steps.length - 1, step));
@@ -688,17 +912,19 @@ export class Governor {
       const cap = g === 'high' ? 'medium' : 'low';
       this.demoted = cap;
       const note = readGfx();
-      if (note) writeGfx({ ...note, cap, capAt: Date.now() });
+      // (A preset it was raised to on the strength of the one below, and could not hold: not again for four weeks.)
+      if (note) { const { up: _u, ...rest } = note; writeGfx({ ...rest, cap, capAt: Date.now(), ...(this.choice.raised ? { upBar: Date.now() } : {}) }); }
     }
   }
 
   /** Make the picture match the current step. Safe to call at any time: it only touches what differs. */
   apply(): void {
     const g = this.game, s = this.steps[this.step], q = g.quality, a = this.applied;
-    // The player's own graphics options (core/gfx.ts) are a ceiling the steps only go below.
-    g.setRatioScale(+(s.scale * gfx.res).toFixed(3));
+    // The player's own graphics options (core/gfx.ts) are a ceiling the steps only go below, and nothing is added over them.
+    if (this.extras.level > 0 && !this.mayAdd) { this.extras.to(0); this.reason = 'the player set the graphics options'; }
+    g.setRatioScale(+(s.scale * gfx.res * (this.step === 0 ? this.extras.pixels : 1)).toFixed(4));
     const shadow = gfx.half ? Math.max(1, s.shadow) : s.shadow, ao = s.ao && gfx.ao, msaa = s.msaa && gfx.aa;
-    if (g.sky && q.shadows && a.shadow !== shadow) {
+    if (g.sky && q.sunShadows && a.shadow !== shadow) {
       a.shadow = shadow;
       g.sky.setShadowDetail(shadow === 0 ? q.shadowSize : q.shadowSize / 2, shadow === 2 ? 0.7 : 1);
     }
@@ -718,6 +944,8 @@ export class Governor {
   setPick(pick: QualityPick): void {
     if (this.forced) return;
     const on = gfx.tuneFor(pick);
+    this.own = pick === 'auto' && on;
+    if (!this.own && this.extras.level > 0) this.lay(0, performance.now(), 'a preset was chosen in the menu');
     if (on === this.enabled) return;
     this.enabled = on;
     this.n = 0; this.slowRun = 0; this.okRun = 0; this.roomRun = 0;
@@ -729,8 +957,8 @@ export class Governor {
   /** One line for the menu and the `?debug` readout. */
   line(): string {
     const s = this.steps[this.step];
-    const at = this.step === 0 ? s.name : `step ${this.step} of ${this.steps.length - 1}, ${s.name}`;
-    const rate = this.ms ? ` · ${this.ms.toFixed(1)} ms, ${Math.round(this.longShare * 100)}% long` : '';
+    const at = this.step === 0 ? s.name + (this.extras.level ? ` and ${this.extras.level} of ${this.extras.rungs.length} more (${this.extras.names.join(', ')})` : '') : `step ${this.step} of ${this.steps.length - 1}, ${s.name}`;
+    const rate = this.ms ? ` · ${this.ms.toFixed(1)} ms, ${Math.round(this.longShare * 100)}% long, cpu ${this.meter.cpu.toFixed(1)} gpu ${this.meter.gpu.toFixed(1)}` : '';
     return `${this.enabled ? 'auto' : 'fixed'} ${this.game.quality.name} · ${at}${rate}${this.capped ? ` · holding ${Math.round(1000 / this.budget)} fps` : ''} · ${this.reason}`;
   }
 
@@ -739,6 +967,7 @@ export class Governor {
     return {
       enabled: this.enabled, handheld: this.handheld, step: this.step, of: this.steps.length - 1, name: this.steps[this.step].name,
       ratio: +this.game.renderRatio.toFixed(3), reason: this.reason, ms: this.ms, long: this.longShare,
+      extra: this.extras.level, extras: this.extras.names, cpu: +this.meter.cpu.toFixed(2), gpu: +this.meter.gpu.toFixed(2), pace: +this.pace.toFixed(2), looked: this.looked,
       budget: +this.budget.toFixed(2), capped: this.capped, demoted: this.demoted, changes: this.log.length,
     };
   }

@@ -2874,6 +2874,7 @@ class Ground implements WorldPart {
     const seeMain = cp.z < -975 + this.game.quality.drawDist + 60;
     if (seeMain !== this.mainShown) { this.mainShown = seeMain; for (const o of this.mainOnly) o.visible = seeMain; }
     if (this.field) {
+      this.field.drawDist = this.game.quality.drawDist;
       this.field.update(this.game.camera);
       floraEnv(env);
     }

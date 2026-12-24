@@ -159,6 +159,8 @@ export class ShaderWarmup {
   /** The game's own loop has begun (Game.run), and it is still drawing behind the title card (until boot.ts says it may lift). */
   began = false;
   opening = false;
+  /** Things are being drawn ahead of time, out of the picture (core/extras.ts): nothing waits at the gate. */
+  free = false;
   private readonly ok: boolean;
   private busy = 0;
   private next = 0;
@@ -211,6 +213,7 @@ export class ShaderWarmup {
     this.forms = this.shapes = forms;
     if (forms) watchShapes(r.getContext() as WebGL2RenderingContext);
     r.renderBufferDirect = (cam, scene, geo, mat, o, group): void => {
+      if (this.free) { draw.call(r, cam, scene, geo, mat, o, group); return; }
       const own = (mat as THREE.MeshDepthMaterial).isMeshDepthMaterial || (mat as THREE.ShaderMaterial).isShaderMaterial;
       if (on && !own && (passed[o.id] !== mat.id + 1 || (this.opening && this.changed(o, mat))) && !this.pass(o, mat)) return;
       const m = this.forms ? forDraw(r, mat, o) : mat;

@@ -632,7 +632,7 @@ export class TreeField {
   private last = new THREE.Vector3(1e9, 0, 0);
   private lastDir = new THREE.Vector3();
 
-  constructor(parent: THREE.Object3D, file: FloraFile, plan: Planting, private drawDist: number) {
+  constructor(parent: THREE.Object3D, file: FloraFile, plan: Planting, public drawDist: number) {
     // A planted `oak` is one of oak0, oak1, oak2: which one depends only on where it stands.
     const groups = new Map<string, number[]>();
     plan.kind.forEach((k, i) => {

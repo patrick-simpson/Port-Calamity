@@ -259,7 +259,11 @@ export function savedQuality(): 'low' | 'medium' | 'high' | null {
  * and the preset Auto fell back to if the measured one proved too much. Its own key, not part of the save: a new
  * game keeps it. `?save=0` neither reads nor writes it.
  */
-export interface GfxNote { gpu: string; score: number | null; /** How many times it has been measured. */ n: number; cap?: 'low' | 'medium'; /** When the cap was written (ms): it lapses after a week, so one bad session cannot mark a machine down for good. */ capAt?: number; when: number }
+export interface GfxNote { gpu: string; score: number | null; /** How many times it has been measured. */ n: number; cap?: 'low' | 'medium'; /** When the cap was written (ms): it lapses after a week, so one bad session cannot mark a machine down for good. */ capAt?: number; when: number;
+  /** The last visit: the preset, how many steps it settled below it or rungs above, and what a frame cost the processor and the graphics card (ms) behind the title card at `px` pixels a CSS pixel. */
+  town?: { q: string; step: number; gain: number; cpu: number; gpu: number; px: number };
+  /** Everything above the measured preset was held with room left, so the next visit starts at this one; and when that last proved too much. */
+  up?: 'medium' | 'high'; upBar?: number }
 const GFX_KEY = 'portcalamity.gfx.v1';
 /** How long a "start one preset lower" note lasts: a week. */
 const CAP_LIFE = 7 * 24 * 3600 * 1000;
@@ -274,6 +278,10 @@ export function readGfx(): GfxNote | null {
       if (Date.now() - at > CAP_LIFE) { delete r.cap; try { localStorage.setItem(GFX_KEY, JSON.stringify({ ...n })); } catch { /* the cap simply lapses again next time */ } }
       else { n.cap = r.cap; n.capAt = at; }
     }
+    if (r.up === 'medium' || r.up === 'high') n.up = r.up;
+    if (typeof r.upBar === 'number') n.upBar = num(r.upBar, 0, 0);
+    const t = obj(r.town);
+    if (t.q === 'low' || t.q === 'medium' || t.q === 'high') n.town = { q: t.q, step: Math.round(num(t.step, 0, 0, 20)), gain: Math.round(num(t.gain, 0, 0, 20)), cpu: num(t.cpu, 0, 0, 1000), gpu: num(t.gpu, 0, 0, 1000), px: num(t.px, 1, 0.1, 8) };
     return n;
   } catch { return null; }
 }

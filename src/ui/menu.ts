@@ -903,7 +903,7 @@ export class Menu {
     const at = gov.steps[gov.step];
     const how = gov.forced ? `Running at <b>${running}</b> because the address says so (?q=); the setting applies without it.`
       : !gov.enabled ? `Running at <b>${running}</b>, fixed.`
-      : `Auto is running <b>${running}</b>${gov.step ? `, eased to step ${gov.step} of ${gov.steps.length - 1} (${at.name}),` : ' in full'} and adjusts itself to keep the frames smooth.${gov.demoted ? ` This machine has trouble with ${running}: next time it starts at ${gov.demoted}.` : ''}`;
+      : `Auto is running <b>${running}</b>${gov.step ? `, eased to step ${gov.step} of ${gov.steps.length - 1} (${at.name}),` : gov.extras.level ? ` in full, with ${gov.extras.names.join(', ')} added,` : ' in full'} and adjusts itself to keep the frames smooth.${gov.demoted ? ` This machine has trouble with ${running}: next time it starts at ${gov.demoted}.` : ''}`;
     const vol = (label: string, key: VolKey): string => `<div class="mn-row"><span class="mn-lbl">${label}</span><span><input type="range" min="0" max="1" step="0.05" value="${s[key]}" data-set="${key}"><b class="mn-val">${Math.round(s[key] * 100)}</b></span></div>`;
     return `
 <div class="mn-form mn-two">
@@ -918,7 +918,7 @@ export class Menu {
     <div class="mn-row"><span class="mn-lbl">Smooth edges (antialiasing)</span><span>${tog('gaa', gfx.aa)}</span></div>
     <div class="mn-row"><span class="mn-lbl">Adjust itself</span><span>${tog('gtune', gfx.tuneFor(s.quality))}</span></div>
     <div class="mn-row"><span class="mn-lbl">Frame rate readout</span><span>${tog('gfps', gfx.fps)}</span></div>
-    <p class="mn-note">Adjust itself: if frames run long the picture is eased a step (never above what is set here). Kept on this device only. The low tier draws no sun shadows or occlusion at all.</p>
+    <p class="mn-note">Adjust itself: if frames run long the picture is eased a step. On Auto it is also given a little more while there is time to spare; it never goes past what you pick here. Kept on this device only. The low tier starts without sun shadows and never draws occlusion.</p>
     <p class="mn-note">${how}${stale ? ` A change of tier rebuilds the world, so <b>${want}</b> takes effect when the page is reloaded: <button type="button" class="mn-link" data-set="reload">save and reload now</button>` : ''}</p>
   </div>
   <div class="mn-sec">

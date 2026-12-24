@@ -7,7 +7,7 @@
 //   res       the share of the tier's pixel ratio (100 / 80 / 60 %), live.
 //   half      the sun's shadow map at half its edge, live.
 //   ao        ambient occlusion, live.   aa  the multisampled scene target (off: FXAA alone), live.
-//   tune      the governor (core/governor.ts) steps the picture down when frames run long, never above what is set here.
+//   tune      the governor (core/governor.ts) steps the picture down when frames run long, never above what is set here (it adds only on plain Auto).
 //             null = as it always was: on with quality Auto, off with a fixed tier.
 //   fps       a small frame-rate readout.
 // The preset shown is worked out from the options, so nothing else has to be kept: the three presets' exact values,
@@ -29,7 +29,7 @@ export const LOOKS: Record<'auto' | 'smooth' | 'balanced' | 'pretty', Look> = {
 };
 export const PRESET_LABEL: Record<PresetName, string> = { auto: 'Auto', smooth: 'Smooth', balanced: 'Balanced', pretty: 'Pretty', custom: 'Custom' };
 export const PRESET_HINT: Record<PresetName, string> = {
-  auto: 'The game picks for this device and eases the picture itself if frames run long: what it always did.',
+  auto: 'The game picks for this device and eases the picture if frames run long, and adds a little to it when there is time to spare.',
   smooth: 'Frame rate first: fewer cars and people, nearer view, no shadows, a little softer.',
   balanced: 'A good mix: full shadows and occlusion at a medium distance.',
   pretty: 'Looks first: the longest view, the most traffic and people, sharpest picture.',

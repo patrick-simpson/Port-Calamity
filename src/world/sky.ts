@@ -658,9 +658,9 @@ export class Sky implements SkyApi {
     // ── Lights ──
     this.sun.name = 'key';
     scene.add(this.sun, this.sun.target, this.hemi);
-    if (quality.shadows) {
+    {
       const s = this.sun.shadow, half = SHADOW_BOX / 2;
-      this.sun.castShadow = true;
+      this.sun.castShadow = quality.sunShadows;
       s.mapSize.set(quality.shadowSize, quality.shadowSize);
       s.camera.left = -half; s.camera.right = half; s.camera.top = half; s.camera.bottom = -half;
       s.camera.near = 1; s.camera.far = SHADOW_DIST * 2;
@@ -1064,6 +1064,19 @@ export class Sky implements SkyApi {
     s.camera.left = -half; s.camera.right = half; s.camera.top = half; s.camera.bottom = -half;
     s.camera.updateProjectionMatrix();
     s.normalBias = box / size * 1.6;
+  }
+
+  /**
+   * Sun shadows on a preset that starts without them (core/extras.ts, once everything they need is made): the map's edge, the
+   * share of the box, and how dark they are, 0..1. At 0 dark and full reach they are switched off for good.
+   */
+  sunShadows(size: number, reach: number, k: number): void {
+    const on = k > 0 || reach < 1;
+    this.sun.castShadow = on;
+    this.game.renderer.shadowMap.enabled = on;
+    this.sun.shadow.intensity = k;
+    if (on) this.setShadowDetail(size, reach);
+    else { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
   }
 
   /** Centre the shadow box on the action and snap it to whole shadow texels, so edges do not crawl as the camera moves. */
