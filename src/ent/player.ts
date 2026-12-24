@@ -942,7 +942,7 @@ export class Player implements PlayerApi {
     if (v === this.rideCar) {
       // A passenger hands nothing back: the car is its driver's.
       this.rideCar = null;
-      this.person.bench = this.person.feetUp = false; this.person.drop = undefined;
+      this.person.bench = this.person.feetUp = false; this.person.drop = this.person.fit = undefined;
       this.person.visible = true;
       if (this.mode === 'ride') this.mode = 'foot';
       return;
@@ -951,7 +951,7 @@ export class Player implements PlayerApi {
     v.ctl.accel = 0; v.ctl.steer = 0; v.ctl.handbrake = false; v.ctl.horn = false;
     this.car = null;
     this.person.visible = true;
-    this.person.bench = false; this.person.drop = undefined;
+    this.person.bench = false; this.person.drop = this.person.fit = undefined;
     this.game.emit('exit', { vehicle: v });
   }
 

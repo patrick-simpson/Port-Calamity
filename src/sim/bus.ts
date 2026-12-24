@@ -15,7 +15,7 @@ import type { Vehicle } from '../core/api';
 import { LINES, buildRoute, lapTime, poseAt, standing, untilStop, type Pose, type Route, type Stop } from './busRoutes';
 import { STREETS_NEW } from '../world/streets';
 import { signalState } from '../world/signals';
-import { seatSpot } from '../ent/occupants';
+import { seatSpot, sitIn } from '../ent/occupants';
 import { PASSENGER_SEATS } from '../ent/vehicleSpecs';
 import { PlayerMode } from '../net/protocol';
 import { kid } from '../core/kid';
@@ -194,7 +194,7 @@ export class BusService {
       return;
     }
     if (p.riding !== l.v) p.ride(l.v);
-    if (seatSpot(l.v, R.seat, this.at)) { const per = p.person; per.x = this.at.x; per.y = this.at.y; per.z = this.at.z; per.h = l.v.h; per.pose = 'sit'; per.bench = true; per.speed = 0; }
+    if (seatSpot(l.v, R.seat, this.at)) { const per = p.person; per.x = this.at.x; per.y = this.at.y; per.z = this.at.z; per.h = l.v.h; per.pose = 'sit'; per.bench = true; sitIn(per, l.v, R.seat); per.speed = 0; }
     const r = this.routes[R.r], st = this.stoppedAt();
     if (g.input.hit('enter') && !st && g.time - this.lastNag > 1.2) {
       this.lastNag = g.time;
