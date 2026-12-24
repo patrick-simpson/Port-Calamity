@@ -3376,10 +3376,10 @@ export class Vehicles implements VehiclesApi {
       // the roof, bright enough for the bloom to take as a lamp. Longer, dimmer and begun a meter further on, it
       // is a lit road ahead of the car.
       const own = c.driver === 'player' && this.game.post !== null, reach = own ? 1.6 : 1, from = c.hl - (own ? -0.4 : 0.6);
-      // A broken lamp throws no light: one left shines from its own side, and none at all leaves the road dark. (Her own car keeps
-      // a dim beam even so: a crash may look worse, but it must not make the drive home harder.)
-      const out = c.dmg ? c.dmg.lamps : 0, hl = out & HEAD_L ? 1 : 0, hr = out & HEAD_R ? 1 : 0;
-      const lit = Math.max(1 - 0.45 * (hl + hr) - 0.1 * hl * hr, c.driver === 'player' ? 0.35 : 0), off = (hr - hl) * 0.35 * c.hw;
+      // A broken lamp throws no light: one left shines from its own side, and none at all leaves the road dark. Not so on the
+      // player's own car, whose beam stays whole: a crash may look worse, but it must not make the drive home harder.
+      const out = c.dmg && c.driver !== 'player' ? c.dmg.lamps : 0, hl = out & HEAD_L ? 1 : 0, hr = out & HEAD_R ? 1 : 0;
+      const lit = 1 - 0.45 * (hl + hr) - 0.1 * hl * hr, off = (hr - hl) * 0.35 * c.hw;
       if (c.lights && lit > 0) this.pool.add(c.x + s * from + co * off, c.y + 0.2, c.z + co * from - s * off, s * reach, co * reach, (own ? 0.44 : 0.7) * dark * dark * far * lit, 0);
       if (c.braking && night > 0.4) this.pool.add(c.x - s * (c.hl - 0.5), c.y + 0.2, c.z - co * (c.hl - 0.5), -s, -co, 0.24 * night * night * far, 1);
       // A wet road carries the lamps toward whoever is looking at them: the same beam shapes, laid from the car to the eye.
