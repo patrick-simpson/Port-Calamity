@@ -128,8 +128,8 @@ Measured on the laptop with the graphics turn held, the real town at the pier, t
 
 Owed (honest): no real phone was tried. Low does not get Medium's nearer car models, materials or finish in the same visit; the
 numbers of cars and people do not change live. A screen steady at 120 a second gets something only if the frame fits in 8.3 ms.
-A phone that says it has 4 GB or less and starts on Medium gets nothing (memory). With the shadows on, Low's streets in the shade of
-buildings are darker than Low without, as on Medium.
+A phone that says it has 4 GB or less and starts on Medium gets nothing (memory). The shadows added to Low
+are drawn at 80 % (`SHADE`): at full strength its shaded streets came out darker than Medium's. In the evening and under cloud they still are, a little.
 
 ### Checks in one command, two walled-in ducks: Dec 21, ET
 

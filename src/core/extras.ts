@@ -36,6 +36,11 @@ export interface Rung {
 export const TOP_RATIO = 2;
 /** Bytes a pixel of the town takes with the post targets (two samples of half-float colour and depth, their resolve, the halves), and drawn straight. */
 const POST_BYTES = 40, PLAIN_BYTES = 12;
+/**
+ * How dark the sun's shadows get where the preset had none. Low has no finish that lifts the shade: at full strength a street in the
+ * shade of its buildings came out darker than Medium's (18, 42, 53 against 34, 53, 62); at this it is a little lighter.
+ */
+const SHADE = 0.8;
 
 export class Extras {
   readonly rungs: Rung[] = [];
@@ -137,7 +142,7 @@ export class Extras {
         // The first frame lays out the lights without drawing a map: three.js counts them only after its shadow pass, and would
         // make a whole set of shadow shaders for that one frame.
         if (!this.game.sky.sun.castShadow) { this.sunNew = 2; this.game.renderer.shadowMap.autoUpdate = false; }
-        this.game.sky.sunShadows(sun, this.sunReach, this.sunK);
+        this.game.sky.sunShadows(sun, this.sunReach, this.sunK * SHADE);
       }
     }
   }
@@ -159,7 +164,7 @@ export class Extras {
         g.sky.sunShadows(this.sunWant, this.sunReach, 0);
       } else if (this.sunWant ? this.sunK < 1 : this.sunK > 0) {
         this.sunK = this.sunWant ? Math.min(1, this.sunK + dt / 2) : Math.max(0, this.sunK - dt * 2);
-        g.sky.sunShadows(this.sunWant || 1024, 1, this.sunK);
+        g.sky.sunShadows(this.sunWant || 1024, 1, this.sunK * SHADE);
       }
     }
   }
