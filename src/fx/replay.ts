@@ -4,7 +4,8 @@
 // (CameraRig.update calls Replay.update last): the camera, a focus point, the player's car or body, the ten cars
 // nearest her and up to eight people (her, anyone flying as a ragdoll, the nearest walkers). Everything lives in
 // typed arrays made once; a slot keeps the same car or person from frame to frame so playback can interpolate.
-// About 600 numbers a frame; nothing is allocated while recording.
+// Each car's damage is kept too, a row a change, and the parts lying about: a car is whole until the moment it was hit.
+// About 750 numbers a frame; nothing is allocated while recording.
 //
 // PLAYBACK. The SIMULATION KEEPS RUNNING underneath, alone and in a shared town alike: the replay is only drawn.
 // Game.render is wrapped (see install()): just before the picture, the recorded cars and people are put where they
@@ -27,11 +28,70 @@ import type { Person, Vehicle } from '../core/api';
 import { groundAt } from '../world/plan';
 import { waterLevelAt } from '../world/mainland';
 import { save } from '../game/save';
+import { CarDamage, FADE, LIFE, type LooseParts, type Piece } from '../ent/carDamage';
+import { DMG_N, mixDamage, readDamage } from '../ent/crumple';
+import { isCycleKind, type VehicleKind } from '../ent/vehicleSpecs';
 import type { ReplayDeck } from './replayDeck';
+
+// ── The parts lying about ──────
+
+/** Numbers saveParts() writes for a part, and the most it saves. */
+const PART_N = 13, PART_SAVED = 8;
+/** Scratch for drawParts(). */
+const _part = { i: 0, kind: 0, x: 0, y: 0, z: 0, h: 0, tilt: 0, roll: 0, spinA: 0, sx: 1, sy: 1, sz: 1, wait: null } as unknown as Piece;
+
+/** Up to PART_SAVED parts as they are drawn now, the latest off first, PART_N numbers each. Returns how many. */
+function saveParts(L: LooseParts, o: Float32Array, at: number): number {
+  let n = 0;
+  if (!L.alive) return 0;
+  let last = -1, lastId = -1;
+  while (n < PART_SAVED) {
+    // (By age; there are few enough to look through them again each time.)
+    let best: Piece | null = null, id = 0, b = 0;
+    for (let k = 0; k < L.pools.length; k++) for (const p of L.pools[k].pieces) { const q = k * 100 + p.i; if (p.live && p.wait === null && (p.t > last || (p.t === last && q > lastId)) && (best === null || p.t < b)) { best = p; b = p.t; id = q; } }
+    if (best === null) break;
+    const p = best, e = at + n++ * PART_N;
+    last = b; lastId = id;
+    if (p.hang > 0) L.seat(p, p.hangT - p.late);
+    o[e] = id; o[e + 1] = p.x; o[e + 2] = p.y; o[e + 3] = p.z; o[e + 4] = p.h; o[e + 5] = p.tilt; o[e + 6] = p.roll; o[e + 7] = p.spinA;
+    if (p.hang > 0) { o[e + 1] += p.car!.offX ?? 0; o[e + 3] += p.car!.offZ ?? 0; L.seat(p, p.hangT); }
+    o[e + 8] = p.t > LIFE - FADE ? Math.max(0.0001, (LIFE - p.t) / FADE) : 1;
+    o[e + 9] = p.sx; o[e + 10] = p.sy; o[e + 11] = p.sz; o[e + 12] = p.color;
+  }
+  return n;
+}
+
+/** Draw the `na` parts saved at A[a], on the way (k) to the `nb` at B[b], in place of what is out now. showParts() puts that back. */
+function drawParts(L: LooseParts, A: Float32Array, a: number, na: number, B: Float32Array, b: number, nb: number, k: number): void {
+  for (const pl of L.pools) for (const p of pl.pieces) if (p.live) pl.hide(p);
+  for (let i = 0; i < na; i++) {
+    const e = a + i * PART_N;
+    let f = e, F = A;
+    for (let j = 0; j < nb; j++) if (B[b + j * PART_N] === A[e]) { f = b + j * PART_N; F = B; break; }
+    const pl = L.pools[Math.floor(A[e] / 100)], p = _part, m = (j: number): number => A[e + j] + (F[f + j] - A[e + j]) * k;
+    const turn = (j: number): number => { const d = F[f + j] - A[e + j]; return A[e + j] + (d - Math.round(d / (2 * Math.PI)) * 2 * Math.PI) * k; };
+    p.i = A[e] % 100; p.kind = pl === L.wheels ? 3 : 0;
+    p.x = m(1); p.y = m(2); p.z = m(3); p.h = turn(4); p.tilt = turn(5); p.roll = turn(6); p.spinA = m(7);
+    p.sx = A[e + 9]; p.sy = A[e + 10]; p.sz = A[e + 11];
+    if (p.i >= pl.mesh.count) pl.mesh.count = p.i + 1;
+    pl.tint(p.i, A[e + 12]); pl.write(p, m(8));
+  }
+}
+
+/** After drawParts(): every part back where it is. */
+function showParts(L: LooseParts): void {
+  for (const pl of L.pools) for (const p of pl.pieces) {
+    if (!p.live) { if (p.i < pl.mesh.count) pl.hide(p); continue; }
+    pl.tint(p.i, p.color);
+    if (p.hang > 0) L.pose(p); else pl.write(p, p.t > LIFE - FADE ? Math.max(0.0001, (LIFE - p.t) / FADE) : 1);
+  }
+}
 
 const FR = 680;            // frames kept (11.3 s at 60 a second)
 const STEP = 1 / 61;       // the least time between two samples
-const NC = 10, CF = 8;     // car slots; x y z h pitch roll steer speed
+const NC = 10, CF = 17;    // car slots; x y z h pitch roll steer speed, how the body sits (crumple.ts): offX offZ tip lean, pitchV rollV susp, burnt out, paint
+// The damage each car had: one row of numbers a change, kept as long as a frame shows it. Some are kept back for the player's own car.
+const NS = 256, OWN_SNAPS = 64, CLEAN = -1, UNKNOWN = -2;
 const NP = 8, PF = 48;     // people slots; pelvis 4x4, 29 channels, feet xyz
 const NCH = 29;
 const HF = 13;             // camera xyz, quaternion, fov, focus xyz, excitement, cut
@@ -51,7 +111,9 @@ type Shot = 'game' | 'low' | 'orbit' | 'tv';
 interface CarLive {
   x: number; y: number; z: number; h: number; pitch: number; roll: number; groundRoll: number; lift: number;
   steerAng: number; spinF: number; spinR: number; stale: boolean; removed?: boolean; airTime: number; speed: number;
-  spec: { wheelR: number };
+  offX: number; offZ: number; tip: number; lean: number; pitchV: number; rollV: number; susp: number; wreck: boolean; color: number;
+  readonly seen: CarDamage | null; then: CarDamage | null | undefined;
+  spec: { wheelR: number; kind: VehicleKind };
 }
 /** The fields of a body (ent/character.ts Body) the replay moves and puts back. */
 interface BodyLive {
@@ -118,6 +180,8 @@ const lerpAng = (a: number, b: number, t: number): number => {
 };
 
 const _M = new Float64Array(16);
+/** A clean car, as readDamage() has it. */
+const NONE = new Float32Array(DMG_N);
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 const _v = new THREE.Vector3(), _look = new THREE.Vector3();
 
@@ -131,6 +195,15 @@ export class Replay {
   private readonly head = new Float32Array(FR * HF);
   private readonly carRef: (Vehicle | null)[] = new Array<Vehicle | null>(FR * NC).fill(null);
   private readonly carF = new Float32Array(FR * NC * CF);
+  /** Which row of `snaps` each recorded car wore (or CLEAN, or UNKNOWN: none was free), how many frames each row is in, and the free ones. */
+  private readonly carD = new Int16Array(FR * NC).fill(CLEAN);
+  private readonly snaps = new Float32Array(NS * DMG_N);
+  private readonly uses = new Uint16Array(NS);
+  private readonly freeS: number[] = Array.from({ length: NS }, (_, i) => NS - 1 - i);
+  private readonly worn = new Float32Array(DMG_N);
+  /** The parts in the road, and how many. */
+  private readonly partF = new Float32Array(FR * PART_SAVED * PART_N);
+  private readonly partC = new Uint8Array(FR);
   private readonly pRef: (Person | null)[] = new Array<Person | null>(FR * NP).fill(null);
   private readonly pF = new Float32Array(FR * NP * PF);
   private next = 0;
@@ -171,7 +244,10 @@ export class Replay {
   // Puppet arrays (one per people slot) and what the live game had, to put back.
   private readonly pupM: Float64Array[] = [];
   private readonly pupC: Float32Array[] = [];
-  private readonly liveC = new Float32Array(NC * 11);
+  private readonly liveC = new Float64Array(NC * 20);
+  private readonly looks: CarDamage[] = [];
+  private readonly lookAt = new Float64Array(NC * 3).fill(-9);
+  private partsUp = false;
   private readonly liveCars: (CarLive | null)[] = new Array<CarLive | null>(NC).fill(null);
   private readonly liveB: (BodyLive | null)[] = new Array<BodyLive | null>(NP).fill(null);
   private readonly liveBX = new Float32Array(NP * 3);
@@ -186,6 +262,7 @@ export class Replay {
   private skipEl: HTMLElement | null = null;
 
   constructor(private readonly game: Game, private readonly deck: ReplayDeck) {
+    for (let i = 0; i < NC; i++) this.looks.push(new CarDamage());
     for (let i = 0; i < NP; i++) { this.pupM.push(new Float64Array(16)); this.pupC.push(new Float32Array(NCH)); }
     this.install();
     game.on('impact', (e) => {
@@ -330,15 +407,21 @@ export class Replay {
     }
     for (let k = nc; k < NC; k++) cand[k] = null;
     this.slot(this.lastCars, cand, nc);
-    const cf = this.carF;
+    const cf = this.carF, was = (i + FR - 1) % FR;
     for (let s = 0; s < NC; s++) {
-      const c = this.lastCars[s];
+      const c = this.lastCars[s], same = this.count > 1 && c !== null && this.carRef[was * NC + s] === c;
       this.carRef[i * NC + s] = c;
+      this.wear(i * NC + s, c, same ? this.carD[was * NC + s] : CLEAN, c === v);
       if (!c) continue;
       const L = c as unknown as CarLive, q = (i * NC + s) * CF;
       cf[q] = L.x; cf[q + 1] = L.y; cf[q + 2] = L.z; cf[q + 3] = L.h; cf[q + 4] = L.pitch; cf[q + 5] = L.roll;
       cf[q + 6] = L.steerAng; cf[q + 7] = L.speed;
+      if (L.offX === undefined) continue; // (a boat or a train: only ent/vehicle.ts's cars fold)
+      cf[q + 8] = L.offX; cf[q + 9] = L.offZ; cf[q + 10] = L.tip; cf[q + 11] = L.lean;
+      cf[q + 12] = L.pitchV; cf[q + 13] = L.rollV; cf[q + 14] = L.susp; cf[q + 15] = L.wreck ? 1 : 0; cf[q + 16] = L.color;
     }
+    const parts = (g.vehicles as unknown as { loose?: LooseParts }).loose;
+    this.partC[i] = parts ? saveParts(parts, this.partF, i * PART_SAVED * PART_N) : 0;
 
     // People: her on foot, anyone flying, then the nearest walkers.
     const cp = this.candP, pd = this.candPD;
@@ -396,6 +479,28 @@ export class Replay {
     this.gap = false;
   }
 
+  /** The damage car `c` is drawn with, into place `at` of the recording: last frame's row again (`last`) if nothing has changed. */
+  private wear(at: number, c: Vehicle | null, last: number, own: boolean): void {
+    const old = this.carD[at], d = c ? (c as unknown as CarLive).seen : null, S = this.snaps;
+    let r = CLEAN;
+    if (d !== null && d !== undefined && !d.clean()) {
+      const w = this.worn;
+      readDamage(d, w, 0);
+      // (Scrapes are drawn in fifteen steps, and grow every frame along a wall.)
+      const k = DMG_N - 11;
+      w[k] = Math.round(w[k] * 15) / 15; w[k + 1] = Math.round(w[k + 1] * 15) / 15;
+      let same = last >= 0;
+      for (let j = 0, o = last * DMG_N; same && j < DMG_N; j++) if (S[o + j] !== w[j]) same = false;
+      if (same) r = last;
+      else if (this.freeS.length > (own ? 0 : OWN_SNAPS)) { r = this.freeS.pop()!; S.set(w, r * DMG_N); }
+      else r = last >= 0 ? last : UNKNOWN;
+    }
+    if (r >= 0) this.uses[r]++;
+    this.carD[at] = r;
+    // The frame that was here before is gone, and what only it showed.
+    if (old >= 0 && --this.uses[old] === 0) this.freeS.push(old);
+  }
+
   /** Keep each of last frame's slots that is still wanted; fill the free ones with the rest. */
   private slot<T>(last: (T | null)[], cand: (T | null)[], n: number): void {
     for (let s = 0; s < last.length; s++) {
@@ -431,6 +536,7 @@ export class Replay {
     this.stats.played++;
     this.from = from; this.to = to; this.playT = from;
     this.rate = this.manual ? 1 : 0.8;
+    this.lookAt.fill(-9);
     this.wall = 0; this.shotT = 0; this.shotI = 0;
     this.shots = kind === 'manual' ? ['game', 'low', 'orbit', 'tv']
       : kind === 'crash' ? ['tv', 'low', 'orbit']
@@ -520,7 +626,8 @@ export class Replay {
     const pad = this.padDown();
     if (pad && !this.padWas && performance.now() - this.startedAt > 250) { this.stats.skipped++; this.stop(); return; }
     this.padWas = pad;
-    const { i0, i1, a } = this.sample(this.playT);
+    // (A little ahead: it has slowed down by the time the car hits, and the fold of the metal is over in a twelfth of a second.)
+    const { i0, i1, a } = this.sample(Math.min(this.to, this.playT + 0.35));
     const excite = lerp(this.head[i0 * HF + 11], this.head[i1 * HF + 11], a);
     const want = excite > 0.5 ? (this.manual ? 0.4 : 0.28) : (this.manual ? 1 : 0.75);
     this.rate += (want - this.rate) * (1 - Math.exp(-dt * 3));
@@ -607,19 +714,37 @@ export class Replay {
       if (c.removed) continue;
       const q0 = (i0 * NC + s) * CF, q1 = (i1 * NC + s) * CF, both = r0 === r1;
       const k = both ? a : 0, A = both || ref === r0 ? q0 : q1, B = both ? q1 : A;
-      const o = s * 11;
+      const o = s * 20;
       lc[o] = c.x; lc[o + 1] = c.y; lc[o + 2] = c.z; lc[o + 3] = c.h; lc[o + 4] = c.pitch; lc[o + 5] = c.roll;
       lc[o + 6] = c.groundRoll; lc[o + 7] = c.lift; lc[o + 8] = c.steerAng; lc[o + 9] = c.spinF; lc[o + 10] = c.spinR;
+      const car = c.offX !== undefined;
+      if (car) {
+        lc[o + 11] = c.offX; lc[o + 12] = c.offZ; lc[o + 13] = c.tip; lc[o + 14] = c.lean; lc[o + 15] = c.pitchV; lc[o + 16] = c.rollV; lc[o + 17] = c.susp;
+        lc[o + 18] = c.wreck ? 1 : 0; lc[o + 19] = c.color;
+      }
       this.liveCars[s] = c;
       c.x = lerp(cf[A], cf[B], k); c.y = lerp(cf[A + 1], cf[B + 1], k); c.z = lerp(cf[A + 2], cf[B + 2], k);
       c.h = lerpAng(cf[A + 3], cf[B + 3], k); c.pitch = lerp(cf[A + 4], cf[B + 4], k);
       c.roll = c.groundRoll = lerp(cf[A + 5], cf[B + 5], k); c.lift = 0;
+      if (car) {
+        c.offX = lerp(cf[A + 8], cf[B + 8], k); c.offZ = lerp(cf[A + 9], cf[B + 9], k); c.tip = lerp(cf[A + 10], cf[B + 10], k); c.lean = lerp(cf[A + 11], cf[B + 11], k);
+        c.pitchV = lerp(cf[A + 12], cf[B + 12], k); c.rollV = lerp(cf[A + 13], cf[B + 13], k); c.susp = lerp(cf[A + 14], cf[B + 14], k);
+        // (A cycle's roll has its lean in it already.)
+        if (isCycleKind(c.spec.kind)) c.groundRoll -= c.rollV;
+        c.wreck = cf[A + 15] === 1; c.color = cf[A + 16];
+        // In the frame it was hit, the metal gives only from where the car met the thing, not from where the frame before had it.
+        const run = Math.hypot(cf[B] - cf[A], cf[B + 2] - cf[A + 2]), slid = Math.hypot(cf[A + 8], cf[A + 9]) < 0.002 ? Math.hypot(cf[B + 8], cf[B + 9]) : 0;
+        const met = slid > 0.01 ? Math.min(0.99, run / (run + slid)) : 0;
+        c.then = this.look(s, A === q0 ? i0 : i1, B === q1 ? i1 : i0, Math.max(0, (k - met) / (1 - met)));
+      }
       c.steerAng = lerp(cf[A + 6], cf[B + 6], k);
       // The wheels turn with the recorded speed over recorded time.
       const turn = (this.playT * lerp(cf[A + 7], cf[B + 7], k) / c.spec.wheelR) % (Math.PI * 2);
       c.spinF = c.spinR = turn;
       c.stale = true;
     }
+    const parts = (g.vehicles as unknown as { loose?: LooseParts }).loose, PN = PART_SAVED * PART_N;
+    if (parts && (this.partC[i0] > 0 || parts.alive > 0 || this.partsUp)) { this.partsUp = true; drawParts(parts, this.partF, i0 * PN, this.partC[i0], this.partF, i1 * PN, this.partC[i1], a); }
     g.vehicles.update(0);
     g.occupants.place();
     const pf = this.pF, lx = this.liveBX, lcur = this.liveCur;
@@ -645,14 +770,37 @@ export class Replay {
     g.people.update(0);
   }
 
+  /** The damage the car in slot `s` had, `k` of the way from recorded frame i to j. Undefined: not known, draw it as it is. */
+  private look(s: number, i: number, j: number, k: number): CarDamage | null | undefined {
+    const a = this.carD[i * NC + s], b = this.carD[j * NC + s], K = this.lookAt, o = s * 3;
+    if (a === UNKNOWN || b === UNKNOWN) return undefined;
+    if (a === CLEAN && (b === CLEAN || k === 0)) return null;
+    if (a === b) k = 0;
+    const d = this.looks[s];
+    if (K[o] !== a || K[o + 1] !== b || K[o + 2] !== k) {
+      K[o] = a; K[o + 1] = b; K[o + 2] = k;
+      // (A repair is not undone bit by bit.)
+      if (b === CLEAN) mixDamage(d, this.snaps, a * DMG_N, this.snaps, a * DMG_N, 1);
+      else if (a === CLEAN) mixDamage(d, NONE, 0, this.snaps, b * DMG_N, k);
+      else mixDamage(d, this.snaps, a * DMG_N, this.snaps, b * DMG_N, a === b ? 1 : k);
+    }
+    return d;
+  }
+
   private unpose(): void {
     const lc = this.liveC;
+    if (this.partsUp) { this.partsUp = false; const L = (this.game.vehicles as unknown as { loose?: LooseParts }).loose; if (L) showParts(L); }
     for (let s = 0; s < NC; s++) {
       const c = this.liveCars[s];
       if (!c) continue;
-      const o = s * 11;
+      const o = s * 20;
       c.x = lc[o]; c.y = lc[o + 1]; c.z = lc[o + 2]; c.h = lc[o + 3]; c.pitch = lc[o + 4]; c.roll = lc[o + 5];
       c.groundRoll = lc[o + 6]; c.lift = lc[o + 7]; c.steerAng = lc[o + 8]; c.spinF = lc[o + 9]; c.spinR = lc[o + 10];
+      if (c.offX !== undefined) {
+        c.offX = lc[o + 11]; c.offZ = lc[o + 12]; c.tip = lc[o + 13]; c.lean = lc[o + 14]; c.pitchV = lc[o + 15]; c.rollV = lc[o + 16]; c.susp = lc[o + 17];
+        c.wreck = lc[o + 18] === 1; c.color = lc[o + 19];
+        c.then = undefined;
+      }
       c.stale = true;
       this.liveCars[s] = null;
     }
