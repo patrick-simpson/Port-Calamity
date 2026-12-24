@@ -31,7 +31,7 @@ const SAVE = process.argv.includes('--save');
 const outAt = process.argv.indexOf('--out');
 const OUT = outAt > 0 ? process.argv[outAt + 1] : '';
 
-const t = await boot({ query: 'net=0&stage=4&road=dry', width: 640, height: 360 });
+const t = await boot({ query: 'net=0&stage=4&road=dry&season=summer&xmas=0', width: 640, height: 360 });
 await t.game((g) => { g.setTime(13); g.setWeather('clear'); g.teleport(-30, 285, 1.57); g.step(30); });
 
 const R = await t.page.evaluate(async () => {
