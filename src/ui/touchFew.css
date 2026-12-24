@@ -165,6 +165,8 @@
 #touch.few .t-tray .t-key.on { background: var(--bone); }
 #touch.few .t-tray .t-key svg { width: calc(var(--th) * 0.44); height: calc(var(--th) * 0.44); }
 #touch.few .t-tray .t-key small { font-size: calc(var(--u) * 0.195); letter-spacing: 0.03em; line-height: 1; }
+/* A short sideways phone (667 wide and the like): the keys are a little narrower, so the left end of the lower row (REPLAY) stays off the car's roof when MORE is open. */
+@media (orientation: landscape) and (max-width: 700px) { #touch.few { --tw: clamp(50px, calc(var(--u) * 0.94), 88px); } }
 @media (prefers-reduced-motion: reduce) { #touch.few .t-tray .t-key { transition: none; transform: none; } }
 body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray .t-key { transition: none; transform: none; }
 
