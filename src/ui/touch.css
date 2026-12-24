@@ -198,6 +198,20 @@
   border-color: var(--mustard);
 }
 .t-getin.on { border-color: var(--bone); }
+/* The Christmas snowball key (world/christmas.ts; in Few it is inside MORE instead): beside the corner GET IN and AIM have, clear of the radar. */
+.t-snow {
+  inset-inline-end: calc(var(--sr) + var(--u) * 3.55 + var(--g) * 2);
+  bottom: var(--sb);
+  width: calc(var(--u) * 1.7);
+  height: calc(var(--u) * 0.9);
+  font-size: calc(var(--u) * 0.26);
+}
+.t-snow::before { content: none; }
+/* Held upright there is no room left of JUMP (the stick has that corner): the key stands over JUMP, and over FIRE when it is out. */
+@media (orientation: portrait) {
+  .t-snow { inset-inline-end: calc(var(--sr) + var(--u) * 0.25); bottom: calc(var(--sb) + var(--u) * 2.05 + var(--g)); }
+  #touch.armed .t-snow { bottom: calc(var(--sb) + var(--u) * 3.5 + var(--g) * 2); }
+}
 
 .t-pause {
   right: var(--sr);
