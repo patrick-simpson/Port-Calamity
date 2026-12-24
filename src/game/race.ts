@@ -268,8 +268,13 @@ export class Racing {
   /** A race frame from another player (net/race.ts). */
   got(from: number, m: RaceWire): void {
     this.stats.got++;
-    const now = performance.now(), r = this.byIdx(m.route);
-    this.bets(from, m, r);
+    const r = this.byIdx(m.route);
+    // (An invitation is good for half a minute: its notice goes up before the one about betting on the same race.)
+    if (m.kind === RK.Call) { this.take(from, m, r); this.bets(from, m, r); } else { this.bets(from, m, r); this.take(from, m, r); }
+  }
+
+  private take(from: number, m: RaceWire, r: RaceDef | null): void {
+    const now = performance.now();
     if (m.kind === RK.Call) {
       if (from !== m.caller || !r) return;
       if (this.phase === 'joined' && this.caller === m.caller) { this.until = now + m.secs * 1000; return; }
@@ -515,7 +520,7 @@ export class Racing {
   private end(): void {
     const was = this.phase;
     this.phase = 'idle'; this.route = null; this.racers.clear(); this.rivals.clear();
-    this.ui.lights(-1, ''); this.ui.panel(null);
+    this.ui.lights(-1, ''); this.ui.panel(null); this.ui.podium(null);
     this.game.hud.objective(null); this.game.hud.timer(null);
     if (was !== 'idle' && was !== 'podium') this.setBusy(null);
   }
