@@ -91,11 +91,13 @@ function shadow(m: THREE.MeshDepthMaterial, o: THREE.Object3D): THREE.Material {
 // has a number of its own.
 
 interface Stand { by: THREE.BufferGeometry; owner: number; vaos: WebGLVertexArrayObject[] }
-interface Shape { first: THREE.BufferAttribute; by: WeakMap<THREE.BufferAttribute, Stand>; all: Set<Stand> }
-const shapes = new WeakMap<THREE.BufferGeometry, Shape>();
+interface Shape { first: THREE.BufferAttribute; by: WeakMap<THREE.BufferAttribute, Stand>; all: Set<Stand>; card: number }
+let shapes = new WeakMap<THREE.BufferGeometry, Shape>();
 const watched = new WeakSet<THREE.Object3D>();
 let making: WebGLVertexArrayObject[] | null = null;
 let gl: WebGL2RenderingContext | null = null;
+/** Goes up when the browser takes the graphics card away and gives it back: what was made before that is gone already. */
+let card = 0;
 
 /** Note the vertex arrays three makes for stand-ins, to take them away with the shape or the set of instances. */
 export function watchShapes(ctx: WebGL2RenderingContext): void {
@@ -104,14 +106,17 @@ export function watchShapes(ctx: WebGL2RenderingContext): void {
   ctx.createVertexArray = (): WebGLVertexArrayObject => { const v = make.call(ctx) as WebGLVertexArrayObject; if (making) making.push(v); return v; };
 }
 
+/** The graphics card was taken away and given back: begin again. */
+export function forgetShapes(): void { card++; shapes = new WeakMap(); making = null; }
+
 /** Take the stand-ins of a shape away: all of them, or one set of instances' own. */
 function clear(r: Shape, owner = -1): void {
-  for (const s of r.all) if (owner < 0 || s.owner === owner) { for (const v of s.vaos) gl?.deleteVertexArray(v); r.all.delete(s); }
+  for (const s of r.all) if (owner < 0 || s.owner === owner) { if (r.card === card) for (const v of s.vaos) gl?.deleteVertexArray(v); r.all.delete(s); }
 }
 
 // (Apart from shapeFor(), which is asked at every draw: a function that makes functions leaves something behind each time.)
 function firstMet(g: THREE.BufferGeometry, first: THREE.BufferAttribute): void {
-  const r: Shape = { first, by: new WeakMap(), all: new Set() };
+  const r: Shape = { first, by: new WeakMap(), all: new Set(), card };
   shapes.set(g, r);
   g.addEventListener('dispose', () => clear(r));
 }

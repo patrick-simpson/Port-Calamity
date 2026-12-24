@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import { lightUniforms } from './uniforms';
-import { forDraw, shapeFor, watchShapes } from './variants';
+import { forDraw, forgetShapes, shapeFor, watchShapes } from './variants';
 
 const EVERY_MS = 1000;
 /** How many frames a drawOnce() stand-in stays in the scene. */
@@ -145,9 +145,9 @@ function letThrough(o: THREE.Object3D, m: THREE.Material): void {
 interface Held { o: THREE.Object3D; m: THREE.Material; s: number; since: number; sent: boolean; v: number; tx: THREE.Texture[] }
 
 export class ShaderWarmup {
-  private readonly seen = new WeakMap<THREE.Material, { v: number; s: number[] }>();
+  private seen = new WeakMap<THREE.Material, { v: number; s: number[] }>();
   /** Materials whose programs are made: the version they were made for, and the variants. */
-  private readonly made = new WeakMap<THREE.Material, { v: number; s: number[] }>();
+  private made = new WeakMap<THREE.Material, { v: number; s: number[] }>();
   private readonly root = new THREE.Object3D();
   /** Found by the scan, waiting to be sent for compiling. */
   private readonly list: THREE.Object3D[] = [];
@@ -179,7 +179,17 @@ export class ShaderWarmup {
     const qs = new URLSearchParams(location.search);
     try { on = !!game.renderer.getContext().getExtension('KHR_parallel_shader_compile') && qs.get('warm') !== '0'; } catch { /* no context */ }
     this.ok = on;
-    if (qs.get('uniforms') !== '0') lightUniforms(game.renderer);
+    const light = qs.get('uniforms') !== '0';
+    if (light) lightUniforms(game.renderer);
+    // The browser can take the graphics card away and give it back (its driver restarted, a phone slept). Every shader is
+    // gone then and three starts new lists (it was listening first), so what is noted here about shaders made is no longer true.
+    game.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.seen = new WeakMap(); this.made = new WeakMap(); this.asking = new WeakMap();
+      this.own.length = 0;
+      forgetShapes();
+      if (light) lightUniforms(game.renderer);
+      this.flush();
+    });
     this.gate(on && qs.get('gate') !== '0', qs.get('forms') !== '0');
   }
 
@@ -231,12 +241,16 @@ export class ShaderWarmup {
   private ready(m: THREE.Material, o: THREE.Object3D, cam: THREE.Camera, scene: THREE.Scene | null): boolean {
     const r = this.game.renderer, prog = (r.properties.get(m) as { currentProgram?: { isReady?: () => boolean } }).currentProgram;
     if (prog && (!prog.isReady || prog.isReady())) return true;
+    const now = performance.now(), since = this.asking.get(m);
+    // Asked for long ago and still not here: it is drawn all the same and made there and then, so that nothing stays away for good.
+    if (since !== undefined && now - since > (this.open ? OPEN_HOLD_MS : HOLD_MS)) return true;
     this.unready = true;
-    if (!prog && !this.asking.has(m)) { this.asking.add(m); this.own.push({ m, o, cam, scene, rt: r.getRenderTarget() }); }
+    if (!prog && since === undefined) { this.asking.set(m, now); this.own.push({ m, o, cam, scene, rt: r.getRenderTarget() }); }
     return false;
   }
   private readonly own: { m: THREE.Material; o: THREE.Object3D; cam: THREE.Camera; scene: THREE.Scene | null; rt: THREE.WebGLRenderTarget | null }[] = [];
-  private readonly asking = new WeakSet<THREE.Material>();
+  /** When each was first asked for. */
+  private asking = new WeakMap<THREE.Material, number>();
   private drawing = false;
   private unready = false;
   /** Round the game's frame (Game.render). */

@@ -42,7 +42,7 @@ const SETS = {
   game: { retry: true, limit: 12, list: () => [
     ...solos(), ...under('crash'), ...under('fire', (f) => !/net\.mjs$/.test(f)), 'tools/fuel/fuel.mjs', 'tools/weather/roads.mjs', 'tools/audio/surface.mjs',
     'tools/camera/cab.mjs', 'tools/peds/react.mjs', 'tools/radio/react.mjs', 'tools/race/rivals.mjs', 'tools/traffic/bridge.mjs', 'tools/travel/grace.mjs',
-    ...under('interiors'), 'tools/casino/sit.mjs', 'tools/casino/newgame.mjs', 'tools/casino/reload.mjs', 'tools/perf/presets.mjs', 'tools/touch/overlap.mjs',
+    ...under('interiors'), 'tools/casino/sit.mjs', 'tools/casino/newgame.mjs', 'tools/casino/reload.mjs', 'tools/perf/presets.mjs', 'tools/smooth/restore.mjs', 'tools/touch/overlap.mjs',
     'tools/phone/powertip.mjs',
   ].map((f) => t(f)) },
   net: { retry: true, limit: 15, list: () => [...under('net'), 'tools/fire/net.mjs', 'tools/fire/flamer-net.mjs', 'tools/fire/molotov-net.mjs'].map((f) => t(f)) },
