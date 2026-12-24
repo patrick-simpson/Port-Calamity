@@ -75,6 +75,8 @@ Measured on the laptop, old and new taking turns, middle of 3 runs, the machine 
 - When the browser takes the graphics card away and gives it back, three starts new lists: `warmup.ts` forgets which shaders it had asked
   for and `uniforms.ts` is put on the new list. Without that, building, car and people shadows stayed away until a reload.
   A shadow asked for more than 3 s ago is drawn anyway. Check: `tools/smooth/restore.mjs`.
+- `same.mjs` on a busy laptop can name one to three things, all scattered by dice (particle seeds) or counted while loading (`allBoxes`):
+  c979499 against itself does the same. Run it again before believing it.
 - Checks that fail in the same way at c979499: interiors/civic (museum glow at 19.4 with the summer date) and
   fire/spread (the row does not catch). peds/react failed once here (two people flinched, not one), then passed 5 of 5; 4 of 4 there.
 
