@@ -41,6 +41,42 @@ the "Room 404" door, typed cheat words, the pun shop signs, the WDOOF billboard.
 Still owed: the pause-menu stat "Mistakes made: 0*" belongs to the M4 menu (the M1
 pause card shows it already).
 
+### Faster start, less rubbish per frame, no first-look stops: Dec 24, ET
+
+Files: `src/core/warmup.ts`, `variants.ts`, `uniforms.ts` (new), `game.ts`, `src/boot.ts`, `src/world/mainlandBuildings.ts`, `streets.ts`,
+`streetGround.ts`, `casinoInterior.ts`, `mirrorAgain()` in `src/ent/vehicle.ts`. Checks and measures: `tools/smooth/`. Nothing about the
+town, the picture or the network messages changed.
+- The town is laid out faster by asking fewer questions, not by building less: `same.mjs` hashes every mesh, wall, lot and
+  parking place (High 1807, Medium 1800, Low 1435 things: none different).
+- Behind the title card shaders are asked for a few at a time and used as each is ready, so a frame no longer stands waiting.
+- `variants.ts`: three looks a material's shader up again whenever one material is drawn by two kinds of mesh in turn. Each
+  kind now keeps its own notes, swapped in at the draw. Look-ups per frame on High 72 to 0.5; vertex set-ups 162 to 6.
+- `uniforms.ts`: three compares uniforms through plain lists and leaves garbage doing it; typed lists do not.
+- The casino's carpet and machine pictures are painted 3 ms a frame (`inSlices`): 70 to 150 ms in one piece before.
+- Switches to compare in one build: `?gate=0`, `?forms=0`, `?uniforms=0`, `?warm=0`.
+
+Measured on the laptop, old and new taking turns, middle of 3 runs, the machine shared with other jobs:
+
+| | before | after |
+| --- | --- | --- |
+| High: title card to playable, longest freeze | 17.5 s, 4.2 s | 14.4 s, 1.5 s |
+| Medium | 16.8 s, 4.1 s | 13.8 s, 1.5 s |
+| Low, phone-sized window | 11.4 s, 2.5 s | 9.8 s, 1.7 s |
+| Low, phone-sized, processor 4x slower, 1.6 Mbit/s (2 runs) | 68.6 and 72.9 s | 59.9 and 62.3 s |
+| Garbage per frame: High, Medium, Low | 920, 664, 356 KB | 498, 368, 199 KB |
+
+- The frame itself (main thread, winter): about 0.5 ms cheaper on High, 0.9 on Medium, 0.7 on Low. The graphics card needs about 6 ms at 1080p
+  on High in winter on a quiet laptop, not 17, so nothing was cut from the picture.
+- Traps: gl.finish does not wait for the card here, use timer queries. Many frames over 100 ms on this laptop are the whole
+  machine being held up: `drive.mjs` marks them with a second clock in a worker.
+- Checks that fail in the same way at c979499: interiors/civic (museum glow at 19.4 with the summer date) and
+  fire/spread (the row does not catch). peds/react failed once here (two people flinched, not one), then passed 5 of 5; 4 of 4 there.
+
+Owed (honest): no real phone was tried. Of the first freeze about 0.9 s is the browser opening its graphics and 0.4 s the town
+plan. Half the garbage is left (traffic driving is the largest single part). About 2 KB more script before the start. Now and then a car's roof snow looks
+bluish for a while in Gull Heights: which moment its reflection was taken at, seen at c979499 too. A jump
+straight into the night still sends four large window pictures in one frame.
+
 ### Checks in one command, two walled-in ducks: Dec 21, ET
 
 `npm test` (quick, no browser), `npm run test:game` (46 checks in a real browser, an hour or more), `npm run test:net` (11, shared town):
