@@ -285,7 +285,7 @@ export function kindFrom(index: number, real: boolean): VehicleKind | undefined 
  * is from the car's middle line, + toward the passenger side (the driver sits on the left); `along` is from the
  * driver's seat (+ forward); `up` raises the sitter above the kind's CUSHION.
  */
-const FRONT = (up = 0): [number, number, number] => [0.4, 0, up];
+const FRONT = (up = 0, w = 0.4): [number, number, number] => [w, 0, up];
 const REAR2 = (back: number, up = 0, w = 0.4): [number, number, number][] => [[-w, -back, up], [w, -back, up]];
 export const PASSENGER_SEATS: Record<VehicleKind, readonly (readonly [number, number, number])[]> = {
   sedan: [FRONT(), ...REAR2(0.92)],
@@ -301,8 +301,8 @@ export const PASSENGER_SEATS: Record<VehicleKind, readonly (readonly [number, nu
   // whose feet would be in a housing or whose bench gives way to the back door are left empty.
   bus: [[0.65, -1.12, 0.3], [-0.65, -1.12, 0.3], [0.65, -3.12, 0], [-0.65, -3.12, 0], [0.65, -4.12, 0], [-0.65, -4.12, 0], [0.65, -6.12, 0], [-0.65, -6.12, 0]],
   cruiser: [FRONT()],
-  bolt: [FRONT(), ...REAR2(0.88, 0, 0.4), [0, -0.88, 0]],
-  cmax: [FRONT(-0.02), ...REAR2(0.88, 0, 0.43), [0, -0.88, 0]],
+  bolt: [FRONT(0, 0.36), ...REAR2(0.88, 0, 0.4), [0, -0.88, 0]],
+  cmax: [FRONT(-0.02, 0.36), ...REAR2(0.88, 0, 0.43), [0, -0.88, 0]],
   // The runabout's passenger seat beside the helm and its stern bench; the jet ski's pillion behind the rider.
   speedboat: [[1.0, 0, 0], [0.5, -1.55, 0], [-0.2, -1.55, 0]],
   jetski: [[0.4, -0.6, 0.06]],
@@ -311,8 +311,8 @@ export const PASSENGER_SEATS: Record<VehicleKind, readonly (readonly [number, nu
   engine: [[0.55, 0, 0], [-0.55, -0.72, 0.17], [0.55, -0.72, 0.17]],
   // Two in front (the driver is one), three behind.
   f150: [FRONT(), ...REAR2(0.9, 0, 0.48), [0, -0.9, 0]],
-  outback: [FRONT(), ...REAR2(0.92, 0.09, 0.38), [0, -0.92, 0.09]],
-  rav4: [FRONT(), ...REAR2(0.86, 0, 0.48), [0, -0.86, 0]],
+  outback: [FRONT(0, 0.36), ...REAR2(0.92, 0.09, 0.38), [0, -0.92, 0.09]],
+  rav4: [FRONT(0, 0.36), ...REAR2(0.86, 0, 0.48), [0, -0.86, 0]],
 };
 
 /**
