@@ -51,7 +51,8 @@ class Raised(dict):
 
 SHIFT = Raised({k: (-.07, 0, 0) for k in ('Seat_Base', 'Seat_Back', 'Headrest', 'Seat_Belt')})
 # Parts (names begin with) that stay free of snow: the lamps, and the grille with the dark behind it. Without it a snowed-in car has no face.
-SNOWFREE = ('Headlamp', 'HL_', 'TB_', 'TH_', 'CHMSL', 'Reflector', 'Fog_', 'Grille', 'Intake_', 'Nose_Slot')
+SNOWFREE = ('Headlamp', 'HL_', 'TB_', 'TH_', 'CHMSL', 'Reflector', 'Fog_', 'Grille', 'Intake_', 'Nose_Slot',
+            'Dash_', 'Carpet', 'Load_Cover', 'Seat_', 'Headrest', 'Rear_B', 'Rear_Headrest', 'Console', 'Trim_', 'Tail_Trim', 'Wheel_Rim', 'Wheel_Pad', 'Spoke_', 'Screen_Body', 'Cluster', 'Room_Mirror')        # and nothing inside: through the windscreen the dash and the seats lay white
 # Parts without the big car's bumps: two pixels wide in the picture, they would only glitter.
 SMOOTH = ('Intake_Slat', 'Intake_Post', 'Grille_Back')
 
@@ -412,7 +413,7 @@ def recipe(sp, g):
         return grid(sp['Arch_Liner_' + q], nu, nv, mat='trim', tint=tint, out='in:%f,.7,.36' % c[0], xf=xf)
 
     def floor(far=False):   # narrow beside the wheels: a floor seen from above through a wheel arch would be missing
-        r = [(.78, .56), (.44, .74), (.435, .46), (-.435, .46), (-.44, .69), (-2.24, .69), (-2.245, .46), (-3.13, .46), (-3.135, .70), (-3.56, .60)]; r = [(.78, .50), (-.43, .46), (-.47, .83), (-2.24, .83), (-2.28, .46), (-3.56, .50)] if far else r
+        r = [(.78, .56), (.44, .74), (.435, .46), (-.435, .46), (-.44, .69), (-2.24, .69), (-2.245, .46), (-3.13, .46), (-3.135, .70), (-3.56, .60)]; r = [(.78, .60), (-.43, .46), (-.47, .83), (-2.24, .83), (-2.28, .56), (-3.50, .67)] if far else r
         z = np.interp([-a[0] for a in r], [-.78, -.4, .44, .48, 2.2, 2.3, 3.16, 3.56], [.285, .262, .262, .300, .328, .30, .345, .385]); z = [.285, .302, .305, .322, .322, .345] if far else z; return grid(np.array([[(x, -y if far else 0., h), (x, y, h)] for (x, y), h in zip(r, z)]), 10, 2, name='Floor', mat='trim', tint=.006, out=(0, 0, 3), mirror=not far)
 
     def weld(a, b, tell=lambda V: np.abs(V[:, 2] - SEAMZ) < 1.5e-3):
@@ -584,6 +585,8 @@ def recipe(sp, g):
         add(floor()); G('Bumper_End', 3, 2, 'trim', .008, out='dir:-1,0,0')
         for i in (0, 1, 2): G('Skirt_%d' % i, 2, 2, 'trim', DARK, out='dir:%d,0,0' % (-1 if i == 1 else 1), name='Skirt_%d' % i, xf=(lambda G: G * [1, 1, 1] + np.where(G[:, :, 1:2] > .6, [0, .030, 0], 0) + np.where(G[:, :, 2:] < .45, [0, 0, 1.] * ([.310, .325][i] - G[:, :, 2:]), 0)) if i < 2 else None)
         # ── cabin ──
+        def edge(G):        # the carpet's outer edge climbs to the foot of the door trim, and over the rear wheel to the trim of the boot: from above, through the windows, one saw the road beside the seats
+            G = np.where(G[:, :, :1] < -2.2, np.minimum(G, [9, .49, 9]), G); x = -G[:, 5, 0]; G[:, 5, 1:] = np.c_[np.interp(x, [.34, .50, 1.1, 2.2, 2.43, 2.9, 3.2], [.80, .82, .812, .815, .83, .83, .53]), np.interp(x, [.34, .50, 1.1, 1.63, 2.2, 2.35, 2.9, 3.2], [.74, .64, .635, .665, .70, .80, .80, .68])]; G[0] = G[0] * [0, 1.1, 0] + [-.225, 0, .93]; return G
         se = lambda a, b: (a, b) if near else (4 if 'head' in k.lower() else max(a - 1, 3), max(b - 2, 5))
         for k, a_, b_ in (('Seat_Base', 4, 7), ('Seat_Back', 5, 8), ('Headrest', 4, 6), ('Rear_Base', 3, 6), ('Rear_Back', 4, 6), ('Rear_Headrest', 4, 5)):
             c = sp[k]['G'].reshape(-1, 3); G(k, *se(a_, b_), 'seat', SEAT, out=(c.max(0) + c.min(0)) / 2)
@@ -592,13 +595,13 @@ def recipe(sp, g):
         xs = sp['Door_Trim_Top']['G'][:, 0, 0]; k = int(np.abs(xs + 1.60).argmin())
         for q, nv, t_ in (('Top', 3 if near else 2, .02), ('Mid', 2, (.10, .10, .10)), ('Low', 2, .02)):
             G('Door_Trim_' + q, 6 if near else 4, nv, 'interior', t_, su=slice(0, k + 1) if xs[0] > xs[-1] else slice(k, None), out='in:-1.6,0,.9', mark=DOOR_L, name=f'Trim_{q}_F'); G('Door_Trim_' + q, 5 if near else 3, nv, 'interior', t_, su=slice(k, None) if xs[0] > xs[-1] else slice(0, k + 1), out='in:-1.6,0,.9', name=f'Trim_{q}_R')
-        G('Carpet', 6 if near else 4, 3, 'interior', .012, out='up', xf=lambda G: np.where(G[:, :, :1] < -2.2, np.minimum(G, [9, .49, 9]), G)); G('Tail_Trim', 6 if near else 4, 3 if near else 2, 'interior', .02, out='in:-1.6,0,1.1'); G('Load_Cover', 3, 3 if near else 2, 'interior', .016, out='up')
+        G('Carpet', 6 if near else 4, 0, 'interior', .012, out='up', iv=(0, 4, 5), xf=edge); G('Tail_Trim', 6 if near else 4, 3 if near else 2, 'interior', .02, out='in:-1.6,0,1.1'); G('Load_Cover', 3, 3 if near else 2, 'interior', .016, out='up')
         G('Wheel_Rim', 11 if near else 9, 4 if near else 3, 'interior', .018, out=None)
         if near:
             for k in ('Screen_Body', 'Cluster'): add(panel(sp[k], mat='gloss', tint=.012, tol=.003, h=.4, emax=.4, rings=FOLD if k[0] == 'S' else FLAT))
             P('Wheel_Pad', mat='interior', tint=.02, h=.3, tol=.004, rings=FLAT)
             for k in ('Spoke_Side', 'Spoke_Side.2', 'Spoke_Low'): G(k, 2, 4, 'interior', .03, name=k)
-            G('Room_Mirror', 4, 6, 'interior', .012); G('Console', 4, 5, 'interior', .016); G('Belt_Front', 3, 3, 'interior', .03, name='Seat_Belt'); G('Rear_Headrest.2', 3, 5, 'seat', SEAT, out=(-2.49, 0, 1.26), name='Headrest_C')
+            G('Room_Mirror', 4, 6, 'interior', .012); G('Console', 4, 5, 'interior', .016); G('Belt_Front', 3, 3, 'interior', .03, name='Seat_Belt'); G('Rear_Headrest.2', 0, 0, 'seat', SEAT, iu=(19, 130, 151), iv=(15, 30, 45, 75, 90, 105), out=(-2.49, 0, 1.26), name='Headrest_C')
         else: G('Room_Mirror', 4, 4, 'interior', .012)
         for p in out:       # the sheet behind the grille leans back and the two bars of the intake are round: both would lie white with snow inside a dark opening
             if p['name'].startswith(('Grille_Back', 'Intake_Slat')): p['N'] = np.tile(unit(np.array([1., 0, .1])), (len(p['V']), 1))
@@ -713,7 +716,7 @@ def recipe(sp, g):
             for _ in range(60):
                 i = np.clip(np.searchsorted(T, t) - 1, 0, 4); a, b = R[i], R[i + 1]; u, v = t - T[i], T[i + 1] - t; have = a * b * np.sin(u + v) / (a * np.sin(u) + b * np.sin(v)); lack = np.clip(r / have - 1, 0, None)
                 for j in range(6): m_ = (i == j) | (i == j - 1); R[j] *= 1 + (lack[m_].max() * .5 if m_.any() else 0)
-            P = np.c_[c[0] + R * np.cos(T), np.full(6, .87), c[1] + R * np.sin(T)]; q = LOW.inv(P); P = LOW.ev(*q.T) - LOW.normal(*q.T) * .007; V = np.r_[P, [(c[0], .48, c[1] + .03)]]; N = unit(np.r_[np.c_[-np.cos(T), np.full(6, .3), -np.sin(T) - .4], [(0, 1., -.3)]])
+            P = np.c_[c[0] + R * np.cos(T), np.full(6, .87), c[1] + R * np.sin(T)]; q = LOW.inv(P); P = LOW.ev(*q.T) - LOW.normal(*q.T) * np.array([.014, .007, .007, .007, .013, .020])[:, None]; V = np.r_[P, [(c[0], .48, c[1] + .03)]]; N = unit(np.r_[np.c_[-np.cos(T), np.full(6, .3), -np.sin(T) - .4], [(0, 1., -.3)]])
             return raw('Arch_Liner', 'trim', V, facing(V, [(j, j + 1, 6) for j in range(5)], np.tile([0, 1., 0], (7, 1))), N=N, tint=.004, flat=False)
         # ── nose, sides and tail in one sheet ──
         hx = sp['Hood']['poly']; X = sp['Hood']['S'].ev(*hx.T); X = X[(X[:, 0] > .35) & (X[:, 2] < 1.02)]; hq = LOW.inv(X); hq = hq[np.argsort(hq[:, 0])]; hq = hq[hq[:, 0] > 0]; brow = Polygon(np.r_[[(-.05, .86)], [(-.05, hq[0, 1] + .014)], hq + np.c_[0 * hq[:, 0], np.interp(hq[:, 0], [.58, .72], [.014, .001])], [(hq[-1, 0], .86)]])
@@ -732,30 +735,45 @@ def recipe(sp, g):
         cells = [poly((.636, .918), (.748, .932), (.728, .876), (.655, .862)), poly((.761, .934), (.842, .943), (.808, .892), (.7365, .877)), poly((.855, .944), (.934, .959), (.936, .940), (.818, .8985))]; beige = poly((.502, .9028), (.590, .9130), (.6104, .848), (.576, .842))
         fog = poly((.790, .628), (.808, .724), (.853, .725), (.882, .683), (.898, .545), (.856, .497)); disc = poly(*[(.846 + .025 * np.cos(t), .618 + .032 * np.sin(t)) for t in np.arange(5) * 2 * np.pi / 5 + .3]); slot = poly((-.1, .910), (.3, .908), (.452, .899), (.36, .932), (-.1, .942)); op = poly((-.1, .512), (.375, .512), (.488, .412), (.468, .374), (-.1, .372))
         areas = [('HL_Amber', poly((1.004, .9906), (1.104, 1.008), (1.012, .957)), 'lamp_ind', AMBER)] + [('HL_Face%d' % i, q, 'lamp_head', BRIGHT) for i, q in enumerate(cells)] + [('HL_Turn', beige, 'lamp_ind', (.80, .72, .62)), ('HL_DRL', frame_, 'lamp_drl', (.90, .92, .95)), ('Headlamp', lens_, 'gloss', .012)]
-        areas += [('Grille_Bar%d' % i, q, 'trim', .040) for i, q in enumerate(bars)] + [('Grille', grille, 'trim', .006), ('Slot', slot, 'trim', .010), ('Fog_Lamp', disc, 'lamp_drl', (.62, .64, .66)), ('Fog', fog, 'trim', .010), ('Intake', op, 'trim', .006), ('Refl_Red', poly((5.185, .622), (5.34, .622), (5.362, .647), (5.19, .645)), 'trim', RED)]
+        areas += [('Grille_Bar%d' % i, q, 'trim', .040) for i, q in enumerate(bars)] + [('Grille', grille, 'trim', .006), ('Slot', slot, 'trim', .010), ('Fog_Lamp', disc, 'lamp_drl', (.40, .42, .44)), ('Fog', fog, 'trim', .010), ('Intake', op, 'trim', .006), ('Refl_Red', poly((5.185, .622), (5.34, .622), (5.362, .647), (5.19, .645)), 'trim', RED)]
         J, K_, M_, R_ = (4.997, 1.186), (4.909, 1.109), (5.099, 1.1506), (5.334, 1.1454)
         areas += [('TB_Band', poly((4.751, 1.0967), (4.897, 1.185), J, K_), 'lamp_tail', RED), ('TB_Bar', poly(J, (5.048, 1.190), (5.047, 1.150), (4.975, 1.058), (4.885, 1.053), K_), 'lamp_brake', REDHOT), ('TB_Turn', poly((5.067, 1.147), (5.070, 1.063), (4.988, 1.059)), 'lamp_ind', (.74, .62, .50)),
                   ('TH_Bar', poly((5.074, 1.189), (5.372, 1.174), R_, M_), 'lamp_tail', (.62, .016, .012)), ('TH_Rev', poly(M_, R_, (5.0985, 1.0706)), 'lamp_rev', (.62, .63, .65)), ('Tail_Black', lamps, 'gloss', .007), ('Clad', clad, 'trim', CLAD)]
         k0 = regions(LOW, whole, areas, ('paint', None), lines=folds + [row((.812, .867), (.812, .877))], h=.80, blur=.03, tol=.022, emax=.95, open_=ends, lift=proud); add(cut(k0, LOW, folds, .03))
         # ── the upper side: pillars, black strip, window band with its panes and the bright line, in one sheet ──
         # (x along the car, w up the side.) The black goes on down behind the doors' top edge; the paint behind the rear door does too, a little sunk.
-        tip, joint = (-2.988, .662), (-2.729, .592); up = poly((-3.575, .342), (-3.3125, .485), (-3.050, .628), tip, (-2.973, .739), (-3.038, .777), (-3.015, .815), (-2.300, .790), (-1.646, .766), (-1.250, .728), (-1.080, .674), (-.462, .318), (-.360, .300), (-.400, .245), (-.735, .188), (-1.690, .208), (-2.560, .262), (-3.150, .283), (-3.560, .330))
+        tip, joint = (-2.988, .662), (-2.729, .592); up = poly((-3.575, .342), (-3.3125, .485), (-3.050, .628), tip, (-2.973, .739), (-2.990, .777), (-3.015, .815), (-2.300, .790), (-1.646, .766), (-1.250, .728), (-1.080, .674), (-.462, .318), (-.360, .300), (-.400, .245), (-.735, .188), (-1.690, .208), (-2.560, .262), (-2.900, .262), (-3.150, .225), (-3.575, .275))
         dark_ = unary_union([poly((-2.918, .428), joint, (-2.640, .6377), (-2.550, .684), (-2.313, .698), (-1.717, .659), (-1.250, .615), (-1.080, .568), (-.896, .480), (-.557, .274), (-.462, .318), (-.2, .3), (-.2, .1), (-2.590, .1), (-2.590, .318), (-2.800, .333), (-2.888, .378)), poly(joint, (-2.640, .6377), tip, (-3.10, .67), (-3.050, .628))])
         panes_ = dict(Front=poly((-1.632, .628), (-1.437, .614), (-.977, .500), (-.779, .386), (-.795, .242), (-1.539, .252)), Rear=poly((-2.566, .333), (-2.440, .675), (-2.296, .677), (-1.783, .641), (-1.743, .270)), Quarter=poly((-2.896, .423), (-2.700, .585), (-2.485, .666), (-2.588, .339), (-2.806, .356)))
         tp = np.array([(1.97, 1.146), (2.03, 1.1305), (2.12, 1.1193), (2.28, 1.1122), (2.45, 1.1172), (2.70, 1.1325), (3.03, 1.1568), (3.49, 1.1846), (3.98, 1.19), (5.3, 1.19)]); tx = LOW.ev(*tp.T)[:, 0]; o_ = np.argsort(tx)
         sink = lambda x, w: -np.where(np.asarray(x) < -2.50, .012, .035) * np.clip((np.interp(x, tx[o_], tp[o_, 1]) + .004 - CANT.ev(np.asarray(x, float), np.asarray(w, float))[..., 2]) / .012, 0, 1)     # below the skin's top edge this sheet lies behind the skin
-        add(regions(CANT, up, [('Glass_' + k, q, 'glass', None) for k, q in panes_.items()] + [('Black', dark_, 'trim', DULL)], ('paint', None), h=1.2, tol=.016, emax=1.3, blur=.02, lift=sink, name='Upper'))
+        add(regions(CANT, up, [('Glass_' + k, q, 'glass', None) for k, q in panes_.items()] + [('Black', dark_, 'trim', DULL)], ('paint', None), h=1.2, tol=.016, emax=1.3, blur=.02, lift=sink, name='Upper')); upper = [q for q in out if q['name'] == 'Upper'][-1]
         # ── hood, roof, glass, spoiler ──
         F_ = dict(rings=FLAT, h=.42, emax=.60, tol=.0055, min_edge=.02, blur=.02, blurall=True, wide=.006)
         add(folded(sp['Hood'], (), pl('Hood', 0), mat='paint', emaxf=.5, tolf=.008, **dict(F_, gap=-.010, h=.44, emax=.7, tol=.012))); S_ = sp['Roof']['S']; add(regions(S_, Polygon(PG('Roof').convex_hull).buffer(.010, join_style=2).simplify(.012).intersection(box(0, -9, 9, 9)), [('Sunroof', poly((-.1, -1.965), (.392, -1.965), (.392, -1.145), (-.1, -1.145)), 'gloss', .008)], ('paint', None), h=.6, tol=.016, emax=.9, blur=.02, open_=lambda q: q[:, 0] < 1.5e-3, name='Roof'))
-        for k, w, o in (('Windscreen', .014, 0.), ('Glass_Tailgate', .028, -.022)): q = add(panel(sp[k], mat='glass', **dict(F_, gap=-w, off=o, tol=.022))); under(q, .014, .042) if k[0] == 'G' else 0
-        q = add(grid(sp['Spoiler_Top'], 4, 3, mat='paint', out='up', xf=lambda G: G + np.linspace(1, 0, G.shape[1])[None, :, None] ** 8 * [.02, 0, -.004])); e = q['V'].reshape(4, 3, 3)[:, -1]; q = add(grid(sp['Spoiler_Under'], 4, 2, mat='trim', tint=.008, out='dir:-1,0,-.6', xf=lambda G: G + [-.012, 0, -.004])); q['V'][::2] = e        # the very points of the edge above: no line can open there
+        for k, w, o in (('Windscreen', .014, 0.), ('Glass_Tailgate', .028, -.022)): q = add(panel(sp[k], mat='glass', **dict(F_, gap=-w, off=o, tol=.022))); under(q, .014, .042) if k[0] == 'G' else 0; q['V'] += (q['V'][:, 2:] > 1.40) * (k[0] == 'G') * np.interp(np.abs(q['V'][:, 1:2]), [.30, .52], [.075, .060]) * [.747, 0, .665]        # up under the spoiler: from low behind one looked in over the glass
+        at_ = lambda p, x: int(np.linalg.norm(p['V'] - x, axis=1).argmin()); upper['V'][at_(upper, (-3.541, .704, 1.100))] += [.040, -.035, 0]      # its lowest corner showed through the reversing lamp
+        skin, hood, glass_ = [[q for q in out if q['name'] == n][-1] for n in ('Skin', 'Hood', 'Windscreen')]; w_ = glass_['V']; i = (w_[:, 2] < 1.20) & (np.abs(w_[:, 1]) > .70); w_[i] -= np.c_[0 * w_[i, 1], .018 * np.sign(w_[i, 1]), np.full(i.sum(), .012)]        # the glass ends under the foot of the pillar
+        for x in ((-.271, .729, 1.148), (-.089, .788, 1.079)):         # the hood's back corner is the wing's own
+            for s_ in (1, -1):
+                y = np.array(x) * [1, s_, 1]; j = at_(hood, y); k = at_(skin, y)
+                if np.linalg.norm(hood['V'][j] - y) < .03 and np.linalg.norm(skin['V'][k] - y) < .01: hood['V'][j] = skin['V'][k]
+        q = add(grid(sp['Spoiler_Top'], 4, 3, mat='paint', out='up', xf=lambda G: G + np.linspace(1, 0, G.shape[1])[None, :, None] ** 8 * [.02, 0, -.004])); tip_ = CANT.ev(*np.array([[tip[0]], [tip[1]]]))[0]
+        roof = [p for p in out if p['name'] == 'Roof'][-1]; i, j, k = at_(roof, (-3.010, 0, 1.614)), at_(roof, (-3.007, .458, 1.593)), at_(upper, (-2.973, .543, 1.588))        # its front edge is the roof's and the upper sheet's own edge points, normals too, and its outer end one point
+        for x, (p, y) in zip((0, 3, 6), ((roof, i), (roof, j), (upper, k))): q['V'][x], q['N'][x] = p['V'][y], p['N'][y]
+        x = at_(upper, tip_); q['V'][9:12] = tip_; q['N'][9:12] = upper['N'][x]; m_ = at_(upper, (-2.990, .50, 1.597)); upper['V'][m_] = q['V'][3] * .5 + q['V'][6] * .5 + [-.012, 0, -.002]; m_ = at_(upper, (-3.015, .441, 1.594)); upper['V'][m_] = q['V'][3] + [-.012, -.010, -.004]
+        e = q['V'].reshape(4, 3, 3)[:, -1]; q = add(grid(sp['Spoiler_Under'], 4, 2, mat='trim', tint=.008, out='dir:-1,0,-.6', xf=lambda G: G + [-.012, 0, -.004])); q['V'][::2] = e        # the very points of the edge above: no line can open there
         
-        V = np.r_[CANT.ev(np.array([-3.050, -3.3125, -3.575]), np.array([.628, .485, .342])), [(-3.204, .556, 1.520), (-3.362, .592, 1.326), (-3.518, .627, 1.176), (-2.984, .593, 1.534)]]; N = np.tile([-.15, .87, .49], (7, 1))        # the pillar beside the rear glass starts on the quarter's own edge points and ends at the roof's corner
-        add(raw('Hatch_Pillar', 'trim', V, facing(V, [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (6, 0, 3)], N), N=N, tint=DULL, flat=False)); sp['Roof_Rail']['closev'] = True; add(grid(sp['Roof_Rail'], 5, 3, mat='trim', tint=.018, out=(-2., .55, 1.5)))
+        V = np.r_[[upper['V'][at_(upper, x)] for x in CANT.ev(np.array([-3.050, -3.3125, -3.575]), np.array([.628, .485, .342]))], [(-3.204, .556, 1.520), (-3.362, .592, 1.326), (-3.518, .627, 1.176)], [tip_]]; N = np.tile([-.15, .87, .49], (7, 1))        # the pillar beside the rear glass starts on the quarter's own edge points and ends at the roof's corner
+        add(raw('Hatch_Pillar', 'trim', V, facing(V, [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (6, 0, 3)], N), N=N, tint=DULL, flat=False))
+        q = V[[3, 4, 5]]; q = np.r_[q, q + [.045, -.015, -.036] + [(.075, -.090, -.012), (.03, -.015, -.02), (0, 0, -.02)]]; N = np.tile(unit(np.array([-.3, -.9, .3])), (6, 1)); add(raw('Pillar_Inner', 'trim', q, facing(q, [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4)], N), N=N, tint=.006, flat=False))        # its inner side goes on down past the edge of the glass: from the other side of the car one looked through between the two
+        R_ = sp['Roof_Rail']['G']; q = []        # five cuts of the rail: with fewer its long middle piece dived into the roof
+        for x in (-1.125, -1.40, -2.05, -2.65, -2.985):
+            c = R_[int(np.abs(R_[:, :, 0].mean(1) - x).argmin())]; lo, hi = c.min(0), c.max(0); q += [(x, lo[1], lo[2]), (x, lo[1] + .006, hi[2]), (x, hi[1] - .006, hi[2]), (x, hi[1], lo[2])]
+        N = np.tile([(0, -.95, .3), (0, -.5, .85), (0, .5, .85), (0, .95, .3)], (5, 1)); N[:4, 0], N[16:, 0] = .6, -.6; N = unit(N); f = [t for i in range(4) for j in range(3) for t in ((4 * i + j, 4 * i + j + 1, 4 * i + j + 5), (4 * i + j, 4 * i + j + 5, 4 * i + j + 4))]; add(raw('Roof_Rail', 'trim', q, facing(np.array(q), f + [(0, 1, 2), (0, 2, 3), (16, 17, 18), (16, 18, 19)], N), N=N, tint=.012, flat=False))
         # ── ovals with eight corners, the plate with a dark rim (or a white car would swallow it) ──
         for q in (oval('Badge_Front', FRONT['c'], FRONT['rt'], FRONT['up'], .0745, .0515, .012, 8)[1], oval('Badge_Rear', REAR['c'], REAR['rt'], REAR['up'], .0605, .0420, .012, 8)[1]):
-            q['V'] = q['V'] + (q['N'][0] * .010); q['mat'] = 'trim'; q['tint'] = .5; e = [q['F'][i][q['F'][i] != 8] for i in range(8)]; q['F'] = np.array([(0, *f) for f in e if 0 not in f]); add(tidy(q))
+            q['V'] = q['V'] + (q['N'][0] * .010); q['mat'] = 'trim'; q['tint'] = .34; e = [q['F'][i][q['F'][i] != 8] for i in range(8)]; q['F'] = np.array([(0, *f) for f in e if 0 not in f]); add(tidy(q))
         p = panel(dict(sp['Plate'], holes=[], off=.010), tol=.004, h=.4, emax=.5, rings=FLAT); q = p['V']; q = q[np.argsort(np.arctan2(q[:, 2] - q[:, 2].mean(), q[:, 1]))]; q = q[[int(np.argmax((q - q.mean(0)) @ [0, a, b * 1.5])) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]]; e = np.sign(q - q.mean(0)) * [0, .016, .014]; N = np.repeat(unit(p['N'].mean(0))[None], 8, 0)
         add(raw('Plate', 'trim', np.r_[q + e, q], facing(np.r_[q + e, q], [f for i in range(4) for j in [(i + 1) % 4] for f in ((i, j, 4 + j), (i, 4 + j, 4 + i))] + [(4, 5, 6), (4, 6, 7)], N), N=N, tint=np.array([(.02, .02, .022)] * 4 + [(.60, .61, .63)] * 4), mirror=False, flat=False))
         # ── the mirror: a closed six-cornered cup, painted above, black below ──
@@ -766,7 +784,7 @@ def recipe(sp, g):
         # ── what lies behind: a dark wall in front of the tail, wheel arches, floor ──
         q = np.array([(-2.62, .770, 1.0), (-2.62, .740, 1.20), (-2.62, .590, 1.56)]); f = [(0, 1, 3), (3, 1, 4), (1, 2, 4), (4, 2, 5)]; add(raw('Tail_Wall', 'trim', np.r_[q, q * [1, -1, 1]], np.array(f + [t[::-1] for t in f]), N=np.tile([0., 0, -1], (6, 1)), mirror=False, tint=.004, flat=False))
         for q in (0., -2.690): add(well((q, .353), whole))
-        add(floor(True)); add(grid(sp['Scuttle'], 2, 3, mat='trim', tint=.012, out='up')); return [warped(p) for p in out]
+        q = floor(True); q['F'] = np.r_[q['F'], q['F'][:, ::-1]]; add(q); add(grid(sp['Scuttle'], 2, 3, mat='trim', tint=.012, out='up')); return [warped(p) for p in out]
     return dict(level=level, wheel=wheel, far=far)
 
 
