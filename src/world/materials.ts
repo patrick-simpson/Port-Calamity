@@ -118,6 +118,7 @@ export class CityMaterials {
     this.grassTint.copy(grass);
     // Low's plain light and colours made a green of the lawns that no grass is.
     if (!this.pbr) { this.grassTint.r *= 1.12; this.grassTint.g *= 0.84; this.grassTint.b *= 1.5; }
+    else { this.grassTint.r *= 1.2; this.grassTint.g *= 0.95; this.grassTint.b *= 1.25; }
     if (this.terrain) {
       if (!this.terrainBase) this.terrainBase = this.terrain.color.clone();
       this.terrain.color.copy(this.terrainBase).multiply(ground);

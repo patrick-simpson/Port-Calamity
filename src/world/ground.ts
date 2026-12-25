@@ -43,7 +43,7 @@ import { CUT_FAR, CUT_NEAR, CUT_VERTEX, PropField, loadProps } from './propAsset
 import { RIVER_ON } from './riverfrontAssets';
 import { campusFree } from './dithersPlan';
 import { PD } from './pardonsSite';
-import { RESERVED, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
+import { NEW_SITES, RESERVED, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
 
 // Palette (see PLAN.md).
@@ -2121,6 +2121,9 @@ class Ground implements WorldPart {
     this.meshM(b.street, mats.street);
     this.meshM(b.avenue, mats.avenue);
     this.meshM(b.asphalt, mats.asphalt);
+    // Quorum Square's lawn (mainlandPlaces.ts): the block is the street graph's, not a grid block laid as lawn with the rest.
+    const q = NEW_SITES.square;
+    wf(b.grass, q.x0, q.z0, q.x1, q.z1, groundAt((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2) + 0.03, 0xffffff, TILE_M.grass);
     this.meshM(b.grass, mats.grass);
     this.meshM(b.sidewalk, mats.sidewalk);
     this.meshM(b.curb, mats.flat);

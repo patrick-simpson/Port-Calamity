@@ -270,7 +270,12 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
               : mix( vec3( 0.88, 0.62, 0.06 ), vec3( 0.8, 0.42, 0.04 ), hh * 0.5 );
             diffuseColor.rgb = mix( diffuseColor.rgb, fall * clamp( lum * 3.0, 0.25, 1.2 ), uSeason.x );
           }
-        }`)
+        }
+        ${twig || cover ? '' : `{
+          // Green leaves as the eye meets them: paler, and less of a pure green, than the picture was painted.
+          float lg = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
+          diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( lg ) * vec3( 1.06, 1.04, 0.72 ), diffuseColor.rgb, 0.68 ) * 1.36, isLeaf * ( 1.0 - uSeason.x * step( 0.5, vDec ) ) );
+        }`}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix( 0.94, 0.7, isLeaf );`)
       // Leaves are matte from across a park: with the sun low behind it a whole crown's top went pale with its glint.
