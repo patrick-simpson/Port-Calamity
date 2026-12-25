@@ -1,6 +1,7 @@
 // The simple trees of Low, made leafy. A crown is still a few lumps on a trunk, one instanced mesh for all of them, and nothing
 // is downloaded: the leaves are painted here, on a picture of 256 texels a side. Each lump is a leafy core and a coat of loose sprays
-// round it. Beyond CARDS the sprays draw into the core and are not drawn at all, so a far tree costs what the plain lump did.
+// round it. The sprays are a mesh of their own (Sprays) that holds the lumps round the camera only: there are thousands of lumps
+// in town, and sprays on all of them cost more than the rest of the trees. A far tree costs less than the plain lump did.
 // In winter a tree that drops its leaves shows the same sprays as bare branches (floraAssets.ts says when).
 //
 // Low has no sun shadows either (unless core/extras.ts brings them), so every tree gets a patch of shade on the ground, laid
@@ -8,12 +9,15 @@
 
 import * as THREE from 'three';
 import { RNG, TAU, clamp01, hash2 } from '../core/util';
+import { sendRange } from '../core/flip';
 import { floraWind, treeSeason } from './floraAssets';
 
 /** Added to the red of a lump's colour on a tree that drops its leaves: the shader takes it off again. */
 export const DROPS = 4;
 /** The sprays draw into the core between these distances, m. */
 const CARDS = [55, 85], SPRAYS = 20;
+/** How far the camera goes before the sprays are picked again, m, and the most lumps that have them at once. */
+const STEP = 10, MOST = 1200;
 const PX = 128;
 
 /** Low has them; `?leaves=0` keeps the plain lumps, for comparing. */
@@ -58,27 +62,53 @@ function leafPicture(): THREE.CanvasTexture {
   return t;
 }
 
-let geo: THREE.BufferGeometry | null = null, mat: THREE.MeshLambertMaterial | null = null;
-export const leafGeo = (): THREE.BufferGeometry => geo ??= makeGeo();
+let geo: THREE.BufferGeometry[] | null = null, mat: THREE.MeshLambertMaterial | null = null;
+/** The core of a lump; Sprays draws what goes round it. */
+export const leafGeo = (): THREE.BufferGeometry => (geo ??= makeGeo())[0];
 export const leafMaterial = (): THREE.MeshLambertMaterial => mat ??= makeMaterial();
 
-/** One lump of a crown, a ball of about 1 m: `aBare` is where a corner goes on a bare tree, and 1 for a spray, 0 for the core. */
-function makeGeo(): THREE.BufferGeometry {
-  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], bare: number[] = [], idx: number[] = [], r = new RNG(4711);
+/** One lump of a crown, core and sprays, a ball of about 1 m: `aBare` is where a corner goes on a bare tree, and 1 for a spray, 0 for the core. */
+function makeGeo(): THREE.BufferGeometry[] {
+  let pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], bare: number[] = [], idx: number[] = [];
+  const r = new RNG(4711);
+  const done = (): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('aBare', new THREE.Float32BufferAttribute(bare, 4));
+    g.setIndex(idx);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.6);
+    pos = []; nor = []; uv = []; col = []; bare = []; idx = [];
+    return g;
+  };
   const put = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, shade: number, b: THREE.Vector3, w: number): void => {
     pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uv.push(u, v); col.push(shade, shade, shade); bare.push(b.x, b.y, b.z, w);
   };
   const up = (y: number): number => 0.85 + 0.75 * clamp01(y * 0.55 + 0.55), p = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3();
-  const ico = new THREE.IcosahedronGeometry(1, 0).getAttribute('position');
+  // The core's twenty faces share twelve corners: with thousands of lumps in view it is the corners that cost.
+  const ico = new THREE.IcosahedronGeometry(1, 0).getAttribute('position'), at = new Map<string, number>(), corners: THREE.Vector3[] = [];
   for (let i = 0; i < ico.count; i++) {
     n.fromBufferAttribute(ico, i);
-    const k = 0.86 + 0.3 * hash2(Math.round(n.x * 40) + Math.round(n.z * 40) * 131, Math.round(n.y * 40)), f = Math.floor(i / 3);
-    p.copy(n).multiplyScalar(k); p.y *= 0.94;
-    // Each face takes its own triangle of the wall of leaves.
-    const ox = 0.52 + 0.2 * hash2(f, 3), oy = 0.52 + 0.2 * hash2(f, 9), c = i % 3;
-    put(p, n, ox + (c === 1 ? 0.24 : 0), oy + (c === 2 ? 0.24 : 0), up(p.y) * 0.84, b.copy(p).multiplyScalar(0.9), 0);
-    idx.push(i);
+    const key = `${Math.round(n.x * 40)},${Math.round(n.y * 40)},${Math.round(n.z * 40)}`;
+    if (!at.has(key)) { at.set(key, corners.length); corners.push(n.clone()); }
+    idx.push(at.get(key)!);
   }
+  // Where each corner lies on the wall of leaves: of many throws, the one whose narrowest face is the widest, so none is smeared.
+  let best = 0, uvs: number[] = [];
+  for (let k = 0; k < 1500; k++) {
+    const q = corners.flatMap(() => [r.range(0.52, 0.98), r.range(0.52, 0.98)]);
+    let least = 1;
+    for (let i = 0; i < idx.length && least > best; i += 3) {
+      const [a, b, c] = [idx[i] * 2, idx[i + 1] * 2, idx[i + 2] * 2];
+      least = Math.min(least, Math.abs((q[b] - q[a]) * (q[c + 1] - q[a + 1]) - (q[c] - q[a]) * (q[b + 1] - q[a + 1])));
+    }
+    if (least > best) { best = least; uvs = q; }
+  }
+  corners.forEach((c, i) => {
+    p.copy(c).multiplyScalar(0.86 + 0.3 * hash2(Math.round(c.x * 40) + Math.round(c.z * 40) * 131, Math.round(c.y * 40))); p.y *= 0.94;
+    put(p, c, uvs[i * 2], uvs[i * 2 + 1], up(p.y) * 0.84, b.copy(p).multiplyScalar(0.9), 0);
+  });
+  const core = done();
   const d = new THREE.Vector3(), s = new THREE.Vector3(), t = new THREE.Vector3(), q = new THREE.Vector3(), o = new THREE.Vector3();
   for (let i = 0; i < SPRAYS; i++) {
     // Evenly round the ball, each turned well out of true so the outline is ragged.
@@ -99,13 +129,48 @@ function makeGeo(): THREE.BufferGeometry {
     }
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('aBare', new THREE.Float32BufferAttribute(bare, 4));
-  g.setIndex(idx);
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.6);
-  return g;
+  return [core, done()];
+}
+
+/** Every mesh of lumps (leafGeo) in town, placed in the world's own metres: whoever builds one hands it in. */
+const LUMPS: THREE.InstancedMesh[] = [];
+export const lumps = (...m: THREE.InstancedMesh[]): void => { LUMPS.push(...m); };
+
+/** The loose sprays of the lumps round the camera, picked again every STEP metres and when a tree among them changes. */
+export class Sprays {
+  readonly mesh: THREE.InstancedMesh;
+  private x = 1e9; private z = 1e9; private seen = -1;
+
+  constructor(parent: THREE.Object3D) {
+    leafGeo();
+    const m = this.mesh = new THREE.InstancedMesh(geo![1], leafMaterial(), MOST);
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    m.count = 0; m.frustumCulled = false; m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; m.name = 'leaf-sprays';
+    parent.add(m);
+  }
+
+  update(cam: THREE.Vector3): void {
+    let v = LUMPS.length;
+    for (const m of LUMPS) v += m.parent ? m.instanceMatrix.version : 0.5;
+    if (v === this.seen && (cam.x - this.x) ** 2 + (cam.z - this.z) ** 2 < STEP * STEP) return;
+    this.seen = v; this.x = cam.x; this.z = cam.z;
+    const R2 = (CARDS[1] + STEP) ** 2, out = this.mesh.instanceMatrix.array as Float32Array, col = this.mesh.instanceColor!.array as Float32Array;
+    let n = 0;
+    for (const m of LUMPS) if (m.parent) {
+      const a = m.instanceMatrix.array as Float32Array, c = m.instanceColor!.array as Float32Array;
+      for (let i = 0; i < m.count && n < MOST; i++) {
+        const o = i * 16;
+        // (A tree that has its full model now has lumps of no size.)
+        if ((a[o + 12] - cam.x) ** 2 + (a[o + 14] - cam.z) ** 2 > R2 || a[o + 5] === 0) continue;
+        for (let k = 0; k < 16; k++) out[n * 16 + k] = a[o + k];
+        for (let k = 0; k < 3; k++) col[n * 3 + k] = c[i * 3 + k];
+        n++;
+      }
+    }
+    this.mesh.count = n;
+    sendRange(this.mesh.instanceMatrix, n * 16); sendRange(this.mesh.instanceColor!, n * 3);
+  }
 }
 
 function makeMaterial(): THREE.MeshLambertMaterial {

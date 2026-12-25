@@ -16,7 +16,7 @@ import { Batch } from './batch';
 import type { Colliders } from './collide';
 import { CURB, SIDEWALK, WATER_Y, ZS, groundAt, islandSD } from './plan';
 import { CELL, Cover, plantExtra } from './floraAssets';
-import { DROPS, leafGeo, leafMaterial, leafyFor } from './leafBlob';
+import { DROPS, lumps, leafGeo, leafMaterial, leafyFor } from './leafBlob';
 import { RNG, TAU, lerp } from '../core/util';
 import { flip, sendRange } from '../core/flip';
 import { ellipseRing, obbSlices, strips } from './obbSlices';
@@ -251,6 +251,7 @@ class Kit {
       }
       im.matrixAutoUpdate = false;
       parent.add(im);
+      lumps(im);
     }
   }
 }

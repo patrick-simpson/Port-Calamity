@@ -21,7 +21,7 @@ import { MARKS, TILE_M } from './textures';
 import { signalState } from './signals';
 import type { LiveTrees, StandIn } from './liveTrees';
 import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, liveTrees, type FloraFile, type Planting, type Rect4 } from './floraAssets';
-import { DROPS, TreeShade, leafGeo, leafMaterial, leafyFor } from './leafBlob';
+import { DROPS, Sprays, TreeShade, lumps, leafGeo, leafMaterial, leafyFor } from './leafBlob';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RNG, TAU, clamp, hash2, noise2, smooth } from '../core/util';
 import { assets } from '../core/assets';
@@ -949,6 +949,7 @@ class Ground implements WorldPart {
   private shade: TreeShade | null = null; private shades: Inst | null = null;
   /** Low's trees have leaves of a kind (leafBlob.ts). */
   private readonly leafy: boolean;
+  private sprays: Sprays | null = null;
   /** One lump of a simple tree's crown, and what it is made of. */
   private readonly crown: [THREE.BufferGeometry, THREE.Material];
   /** Every tree planted, for what grows and falls under it. */
@@ -1018,7 +1019,7 @@ class Ground implements WorldPart {
     const flat = mats.flat;
     this.leafy = leafyFor(game.quality.name);
     this.crown = this.leafy ? [leafGeo(), leafMaterial()] : [blobGeo(), flat];
-    if (this.leafy) this.shade = new TreeShade();
+    if (this.leafy) { this.shade = new TreeShade(); this.sprays = new Sprays(this.root); game.flip.mesh(this.sprays.mesh, true); }
     this.trunks = new Inst(trunkGeo(), flat, WIDE_REGION, true);
     this.blobs = new Inst(...this.crown, WIDE_REGION, true);
     this.shades = this.newShades();
@@ -1052,6 +1053,7 @@ class Ground implements WorldPart {
     this.lamps.build(this.root, true);
     this.trunks.build(this.root, true);
     this.blobs.build(this.root, true);
+    if (this.leafy) lumps(...this.blobs.meshes);
     this.palms.build(this.root, true);
     this.shades?.build(this.root, false);
     // The far shore's lamps and stand-in trees are bucketed by region like the island's; out of sight, they are not drawn at all.
@@ -2514,6 +2516,7 @@ class Ground implements WorldPart {
       inst.build(this.root, inst !== this.shades);
       for (const m of inst.meshes) { m.visible = this.mainShown; this.mainOnly.push(m); }
       this.standIns.push(inst);
+      if (this.leafy && inst === this.blobs) lumps(...inst.meshes);
     }
     this.growable();
     if (this.floraWait) { const geo = this.floraWait; this.floraWait = null; this.plantFlora(geo); }
@@ -2924,6 +2927,7 @@ class Ground implements WorldPart {
       floraEnv(env);
     }
     this.live?.update(this.game.camera, env);
+    this.sprays?.update(this.game.camera.position);
     this.props?.update(this.game.camera);
     const u = this.seaU;
     u.uTime.value += dt;
