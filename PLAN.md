@@ -41,6 +41,22 @@ the "Room 404" door, typed cheat words, the pun shop signs, the WDOOF billboard.
 Still owed: the pause-menu stat "Mistakes made: 0*" belongs to the M4 menu (the M1
 pause card shows it already).
 
+### What gives the picture away, preset by preset: Dec 25, ET
+
+Files: `src/world/leafBlob.ts`, `puddleEdge.ts` (new), `ground.ts`, `places.ts`, `sky.ts` (`shadeK`), `snowCover.ts`, `materials.ts`, `floraAssets.ts`,
+`casino.ts`, `roadCond.ts`, `seasonFx.ts`, `src/fx/particles.ts`, `sheen()` and `coat()` in `src/ent/vehicle.ts`, `src/game/civic.ts`. Twelve places looked at
+by day, at night, in rain and in snow.
+- **Low**: trees were smooth lumps, green in the snow, with nothing under them; lawns neon; flower beds were boxes; wheel tracks in snow black
+  stripes. Now each lump has a painted coat of leaves (nothing is downloaded), stands bare in winter and has a soft patch of shade. The loose sprays are
+  a mesh of their own holding only the lumps within 95 m, and a core has 12 corners where the plain lump had 60: together no dearer than
+  the plain lumps. On all 8,400 lumps the sprays had cost a fifth of the frame. `?leaves=0` brings the lumps back.
+- **Medium**: car paint had a stippled edge where the painted horizon met the flake, and bonnets went white in the sun.
+- **High, and the others**: puddles were neat ovals (`raggedRim`), Quorum Square's lawn a flat colour, the Lodge's lot flat navy, splashes hung as round
+  balls, leaves and lawns were too pure a green.
+- The civic rooms' script is fetched after the start, which pays for the new code: the start-up script is 4 kB smaller than before this job.
+- Still giving it away: big blank walls downtown; on Low the box hedges, the palms' plain crowns, plain walls and number plates without letters.
+  Nobody has tried any of this on a real phone.
+
 ### Faster start, less rubbish per frame, no first-look stops: Dec 24, ET
 
 Files: `src/core/warmup.ts`, `variants.ts`, `uniforms.ts` (new), `game.ts`, `src/boot.ts`, `src/world/mainlandBuildings.ts`, `streets.ts`,
