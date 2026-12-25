@@ -9,12 +9,14 @@
 //  2. C alone drops out, at the wheel. The host stands C's car where it was last seen; C drives on, and comes back in it.
 //  3. C alone drops out on foot, gets into a car parked at the kerb, and comes back in it.
 //  4. C alone drops out at the wheel, gets out while away, and comes back on foot.
-//  5. A hydrant or the like that B knocks over north of z -2400 is down for everybody.
+//  5. C alone drops out, takes one of the town's MOVING cars, and comes back in it: the town's own, which drove on, is gone.
+//  6. The same, but C gets out of it while away and comes back on foot: the town's drives on, and C's is not there as well.
+//  7. A hydrant or the like that B knocks over north of z -2400 is down for everybody.
 // Prints PASS or FAIL per check, ALL PASS at the end; exits 1 on a FAIL.
 
 import net from 'node:net';
 import { createServer } from 'node:http';
-import { services, check, failures, sleep, wait, rolesSoon, modes, propsNear, knock, pickParked } from './hardlib.mjs';
+import { services, check, failures, sleep, wait, rolesSoon, modes, onFoot, propsNear, knock, pickParked } from './hardlib.mjs';
 
 const MAIN = 8931, LOOKUP = 8932, BACKUP = 8933, RELAY = 8934, CLOOKUP = 8935;
 const S = services({ main: MAIN, lookup: LOOKUP, backup: BACKUP });
@@ -69,9 +71,11 @@ try {
     return rolesSoon(all, 60000);
   };
   /** C's connection falls, and finds only the backup until back() is called. */
-  const away = async () => {
+  const away = async (at = null) => {
     relay.cut = true;
     for (const c of relay.conns) c.client.destroy();
+    // (Something C does in the first moment alone, while the street is still as the town had it.)
+    if (at) { await wait(async () => (await C.net()).traffic.mode === 'local', 20000, 60); await at(); }
     const on = await wait(async () => { const n = await C.net(); return n.home === 'backup' && n.status === 'online'; }, 60000);
     await wait(async () => (await A.net()).count === 2, 20000);
     await sleep(4000);
@@ -140,7 +144,49 @@ try {
   await back(); await sleep(1500);
   await once(all, v1, 30, 'van', van.color, 'C drops out at the wheel, gets out, and comes back on foot: there is one');
 
-  // ── 5 ──
+  // ── 5 and 6 ──
+  /** Is the town's car with this number on this screen, and what is it? */
+  const numbered = (t, n) => t.ask((g, n) => { const s = g.net.cars.shared, v = s.mode === 'guest' ? s.carOf(n) : s.findCar(n); return v && !v.removed ? { kind: v.spec.kind, color: v.color, driver: v.driver, x: +v.x.toFixed(1), z: +v.z.toFixed(1) } : null; }, n);
+  for (const out of [false, true]) {
+    let done = false, why = '';
+    for (let k = 0; k < 4 && !done; k++) {
+      // (By a street that has traffic; and not a car the host has given up on by the time C is back: then another try.)
+      await A.go(-300, 330); await B.go(-290, 330); await C.go(-300, 300); await sleep(4000);
+      const cars = await C.ask((g) => { const o = []; g.net.cars.shared.eachShown((n, v) => { if (v.driver === 'ai' && !v.wreck && !/police|cruiser|bus|fire|engine|truck/.test(v.spec.kind)) o.push([n, Math.hypot(v.x - g.player.x, v.z - g.player.z)]); }); return o.sort((a, b) => a[1] - b[1]).map((q) => q[0]); });
+      const known = await C.ask((g, ns) => { window.__took = new Map(ns.map((n) => [n, g.net.cars.shared.carOf(n)])); return ns.length; }, cars);
+      let took = null;
+      const home = await away(async () => { took = await C.ask((g) => { for (const [n, v] of window.__took) if (v && !v.removed && v.driver === 'ai') { g.player.enter(v, true); v.vx = v.vz = 0; v.ctl.accel = 0; return { n, kind: v.spec.kind, color: v.color }; } return null; }); await C.calm(); });
+      // (A driver thrown out of a car is a wanted star, and the Patrol arrests whoever sits still in it: C would wake up at the station, on foot.)
+      await C.calm();
+      const town = took ? await numbered(A, took.n) : null;
+      const at = took ? await C.car() : null;
+      if (took && at && out) { await down(C); await C.go(at.x + 4, at.z + 4); await sleep(1000); }
+      const last = took ? await numbered(A, took.n) : null;
+      await home(); await sleep(1500);
+      if (!took || !at || !town || (!last && !out) || town.driver !== 'ai' || town.kind !== took.kind || town.color !== took.color) { why = `${known} moving cars; took ${JSON.stringify(took)}, the town had ${JSON.stringify(last)}`; await onFoot(C); continue; }
+      if (!out) {
+        let ls = [];
+        await wait(async () => { ls = await Promise.all(all.map((t) => numbered(t, took.n))); return ls.every((v) => !v); }, 15000, 500);
+        await sleep(2500); ls = await Promise.all(all.map((t) => numbered(t, took.n)));
+        // (Out of the traffic, which would push it along while it is looked for.)
+        const mine = await C.ask((g) => { const v = g.player.vehicle; if (!v) return null; v.x = -334; v.z = 338; v.vx = v.vz = 0; g.vehicles.wake(v); return { kind: v.spec.kind, x: v.x, z: v.z }; });
+        check(ls.every((v) => !v) && mine?.kind === took.kind, 'C takes a moving car while away and comes back in it: the town no longer has one as well', `the town's drove at ${town.x},${town.z}; C came back in the ${mine?.kind ?? 'nothing'} at ${mine?.x.toFixed(1)},${mine?.z.toFixed(1)}; still the town's: ${all.map((t, i) => `${t.tag} ${ls[i] ? JSON.stringify(ls[i]) : 'no'}`).join(', ')}`);
+        await once(all, mine ?? at, 5, took.kind, took.color, 'and C\'s is there once for everybody');
+        await down(C); await sleep(4000);
+        await once(all, mine ?? at, 8, took.kind, took.color, 'C gets out: still one');
+        done = true;
+      } else {
+        // (Unless the town's own has come to stand just there. Or the host has given it up by now, out of everybody's sight: then there is none.)
+        const ls = await Promise.all(all.map((t) => near(t, at, 6, took.kind, took.color))), own = await numbered(A, took.n);
+        if (own && Math.hypot(own.x - at.x, own.z - at.z) < 12) { why = `the town's own is at ${own.x},${own.z}; C left it at ${at.x.toFixed(1)},${at.z.toFixed(1)}`; console.log(`NOTE  ${why}`); continue; }
+        check(ls.every((l) => l.length === 0), 'C takes a moving car while away, gets out and comes back on foot: the town\'s drives on, and there is no second one', `C left it at ${at.x.toFixed(1)},${at.z.toFixed(1)}, the town's is ${own ? `at ${own.x},${own.z}` : 'gone by now'}; there: ${all.map((t, i) => `${t.tag}: ${ls[i].join(' + ') || 'nothing'}`).join(' || ')}`);
+        done = true;
+      }
+    }
+    if (!done) check(false, `C takes a moving car while away${out ? ' and leaves it' : ''}`, `no such car in four tries: ${why}`);
+  }
+
+  // ── 7 ──
   const dock = { x: -523, z: -2602 };
   await A.go(dock.x + 12, dock.z + 8); await B.go(dock.x, dock.z); await C.go(dock.x + 16, dock.z + 10); await sleep(4000);
   const p = (await B.ask(propsNear, [dock.x, dock.z, 90])).find((q) => q.z < -2410);
