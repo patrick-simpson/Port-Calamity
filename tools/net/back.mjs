@@ -48,7 +48,9 @@ async function once(ts, at, r, kind, color, what) {
   if (ok) { await sleep(2500); ls = await Promise.all(ts.map((t) => near(t, at, r, kind, color))); }
   check(!!ok && ls.every((l) => l.length === 1), what, ts.map((t, i) => `${t.tag}: ${ls[i].join(' + ') || 'nothing'}`).join(' || '));
 }
-const mount = (t, kind) => t.ask((g, kind) => { const p = g.player, v = g.vehicles.spawn(kind, p.x, p.z, p.h); p.enter(v, true); return { kind, color: v.color }; }, kind);
+// (Each in a paint nothing else in town has: a parked car of the same kind and colour is another car, not this one twice.)
+let paint = 0x31a7c0;
+const mount = (t, kind) => t.ask((g, [kind, color]) => { const p = g.player, v = g.vehicles.spawn(kind, p.x, p.z, p.h, color); p.enter(v, true); return { kind, color: v.color }; }, [kind, paint += 0x050301]);
 const down = async (t) => { const at = await t.car(); await t.ask((g) => { g.player.exit(true); }); return at; };
 /** Into the car standing there, as the door would let them. */
 const into = (t, at) => t.ask((g, [x, z]) => { const v = g.vehicles.list.find((q) => !q.removed && q.driver === null && Math.hypot(q.x - x, q.z - z) < 1.5); if (!v) return null; g.player.enter(v, true); return { kind: v.spec.kind, color: v.color }; }, [at.x, at.z]);
