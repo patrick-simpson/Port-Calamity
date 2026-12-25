@@ -116,9 +116,6 @@ export class CityMaterials {
   /** Mud season greys the lawns and browns the ground; high summer deepens them. Sets the tints and re-applies the night's. */
   setSeasonTint(grass: THREE.Color, ground: THREE.Color): void {
     this.grassTint.copy(grass);
-    // Low's plain light and colours made a green of the lawns that no grass is.
-    if (!this.pbr) { this.grassTint.r *= 1.12; this.grassTint.g *= 0.84; this.grassTint.b *= 1.5; }
-    else { this.grassTint.r *= 1.2; this.grassTint.g *= 0.95; this.grassTint.b *= 1.25; }
     if (this.terrain) {
       if (!this.terrainBase) this.terrainBase = this.terrain.color.clone();
       this.terrain.color.copy(this.terrainBase).multiply(ground);
@@ -364,7 +361,9 @@ export class CityMaterials {
     this.boards.emissiveIntensity = n * 0.3;
     this.posters.emissiveIntensity = n * 0.12;
     // Lawns are the most saturated thing in town and stayed postcard green under the moon.
-    this.grass.color.setRGB(this.grassTint.r * (1 - 0.42 * n), this.grassTint.g * (1 - 0.34 * n), this.grassTint.b * (1 - 0.24 * n));
+    // And the picture they are painted from is a purer green than grass is, most of all under Low's plain light.
+    const g = this.grassTint, [kr, kg, kb] = this.pbr ? [1.2, 0.95, 1.25] : [1.12, 0.84, 1.5];
+    this.grass.color.setRGB(g.r * kr * (1 - 0.42 * n), g.g * kg * (1 - 0.34 * n), g.b * kb * (1 - 0.24 * n));
     this.glow.opacity = smooth(n * 1.2);
     // The rooms behind the glass by day: the light that falls in through the window.
     URB.room.value = 0.004 + 0.085 * (1 - smooth(n * 1.2));
