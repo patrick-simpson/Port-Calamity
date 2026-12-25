@@ -25,6 +25,8 @@ import { roads } from '../world/roadCond';
 
 /** The most left and pushed cars the town keeps wherever they stand; past this the ones nobody can see are towed. */
 const KEPT_MAX = 40;
+/** Players nearer one another than this have the same streets round them. Meters. */
+const TOGETHER = 80;
 /** Head count at full density round a player on the island. */
 const CARS = 24;
 /**
@@ -375,10 +377,12 @@ export class Traffic {
   private balance(share: number): void {
     const anchors = this.anchors;
     let poor = 0, rich = 0;
-    for (let i = 1; i < anchors.length; i++) {
-      if (anchors[i].n < anchors[poor].n) poor = i;
-      if (anchors[i].n > anchors[rich].n) rich = i;
-    }
+    for (let i = 1; i < anchors.length; i++) if (anchors[i].n > anchors[rich].n) rich = i;
+    // (Players standing together share the cars round them, whoever each is counted for: taking one there and putting another
+    // back was all it did, five times a second.)
+    const R = anchors[rich], apart = (a: Anchor): boolean => (a.x - R.x) ** 2 + (a.z - R.z) ** 2 > TOGETHER * TOGETHER;
+    poor = rich;
+    for (let i = 0; i < anchors.length; i++) if (anchors[i].n < anchors[poor].n && apart(anchors[i])) poor = i;
     if (anchors[poor].n >= share - 1 || anchors[rich].n <= share) return;
     for (const d of this.drivers) {
       const v = d.v;
