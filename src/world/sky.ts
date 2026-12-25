@@ -1079,6 +1079,12 @@ export class Sky implements SkyApi {
     else { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
   }
 
+  /** How dark a painted shade under the sun should be, 0..1: none at night, under cloud, or where the sun casts real shadows. */
+  get shadeK(): number {
+    const s = this.sun;
+    return clamp01(s.intensity / 2.6) * (1 - this.night) * (s.castShadow ? 1 - s.shadow.intensity : 1);
+  }
+
   /** Centre the shadow box on the action and snap it to whole shadow texels, so edges do not crawl as the camera moves. */
   private placeShadowBox(): void {
     const g = this.game, L = this.lightDir, c = this.v1;

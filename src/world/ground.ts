@@ -21,6 +21,7 @@ import { MARKS, TILE_M } from './textures';
 import { signalState } from './signals';
 import type { LiveTrees, StandIn } from './liveTrees';
 import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, liveTrees, type FloraFile, type Planting, type Rect4 } from './floraAssets';
+import { DROPS, TreeShade, leafGeo, leafMaterial, leafyFor } from './leafBlob';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RNG, TAU, clamp, hash2, noise2, smooth } from '../core/util';
 import { assets } from '../core/assets';
@@ -200,14 +201,14 @@ class Inst {
   }
 
   /** Add the matrix currently in M. Returns the instance index inside its bucket. */
-  add(x: number, z: number, hex = 0xffffff, shade = 1): number {
+  add(x: number, z: number, hex = 0xffffff, shade = 1, red = 0): number {
     const k = this.key(x, z);
     let b = this.buckets.get(k);
     if (!b) this.buckets.set(k, (b = { m: [], c: [] }));
     const e = M.elements;
     for (let i = 0; i < 16; i++) b.m.push(e[i]);
     COL.setHex(hex);
-    b.c.push(COL.r * shade, COL.g * shade, COL.b * shade);
+    b.c.push(COL.r * shade + red, COL.g * shade, COL.b * shade);
     return b.c.length / 3 - 1;
   }
 
@@ -944,6 +945,12 @@ class Ground implements WorldPart {
 
   // One canopy mesh, one trunk mesh and one palm crown serve every species.
   private trunks: Inst; private blobs: Inst; private palms: Inst;
+  /** On Low: the patch of shade under each tree (leafBlob.ts). */
+  private shade: TreeShade | null = null; private shades: Inst | null = null;
+  /** Low's trees have leaves of a kind (leafBlob.ts). */
+  private readonly leafy: boolean;
+  /** One lump of a simple tree's crown, and what it is made of. */
+  private readonly crown: [THREE.BufferGeometry, THREE.Material];
   /** Every tree planted, for what grows and falls under it. */
   private stood: [Species, number, number][] = [];
   private lamps: Inst;
@@ -1009,8 +1016,12 @@ class Ground implements WorldPart {
     parent.add(this.root);
 
     const flat = mats.flat;
+    this.leafy = leafyFor(game.quality.name);
+    this.crown = this.leafy ? [leafGeo(), leafMaterial()] : [blobGeo(), flat];
+    if (this.leafy) this.shade = new TreeShade();
     this.trunks = new Inst(trunkGeo(), flat, WIDE_REGION, true);
-    this.blobs = new Inst(blobGeo(), flat, WIDE_REGION, true);
+    this.blobs = new Inst(...this.crown, WIDE_REGION, true);
+    this.shades = this.newShades();
     this.palms = new Inst(palmGeo(), mats.flatDouble, WIDE_REGION, true);
     this.standIns = [this.trunks, this.blobs, this.palms];
     this.propMat = propMaterial(mats);
@@ -1042,8 +1053,9 @@ class Ground implements WorldPart {
     this.trunks.build(this.root, true);
     this.blobs.build(this.root, true);
     this.palms.build(this.root, true);
+    this.shades?.build(this.root, false);
     // The far shore's lamps and stand-in trees are bucketed by region like the island's; out of sight, they are not drawn at all.
-    for (const inst of [this.lamps, this.trunks, this.blobs]) {
+    for (const inst of [this.lamps, this.trunks, this.blobs, ...(this.shades ? [this.shades] : [])]) {
       for (const m of inst.meshes) { m.computeBoundingSphere(); if (m.boundingSphere!.center.z < MAIN_SPLIT_Z - 120) this.mainOnly.push(m); }
     }
     // Knee-high props are not worth a place in the shadow pass.
@@ -1115,6 +1127,8 @@ class Ground implements WorldPart {
     const pieces = this.pieces;
     if (pieces) liveTrees.load = async () => { const m = await import('./liveTrees'); this.live = liveTrees.it = new m.LiveTrees(this.game, this.root, this.planted, pieces); };
   }
+
+  private newShades(): Inst | null { return this.shade && new Inst(this.shade.geo, this.shade.mat, WIDE_REGION, true); }
 
   /** One piece of the simple tree that is planted next, if anybody needs to know. */
   private piece(inst: Inst, x: number, z: number, i: number): void {
@@ -2430,7 +2444,8 @@ class Ground implements WorldPart {
     const G = this.plan.streets!, col = this.game.col, rng = new RNG(9151), lean = this.game.quality.name === 'low' || this.game.quality.lean === true;
     const den = this.den * (lean ? 0.6 : 1);
     this.trunks = new Inst(trunkGeo(), this.mats.flat, WIDE_REGION, true);
-    this.blobs = new Inst(blobGeo(), this.mats.flat, WIDE_REGION, true);
+    this.blobs = new Inst(...this.crown, WIDE_REGION, true);
+    this.shades = this.newShades();
     const first = this.stood.length;
     const blocked = (x: number, z: number, r: number): boolean => {
       const g = groundAt(x, z);
@@ -2492,8 +2507,8 @@ class Ground implements WorldPart {
       this.litter(cover, new RNG(3331), first);
       this.hideFar(cover.build(this.root), 160);
     }
-    for (const inst of [this.trunks, this.blobs]) {
-      inst.build(this.root, true);
+    for (const inst of [this.trunks, this.blobs, ...(this.shades ? [this.shades] : [])]) {
+      inst.build(this.root, inst !== this.shades);
       for (const m of inst.meshes) { m.visible = this.mainShown; this.mainOnly.push(m); }
       this.standIns.push(inst);
     }
@@ -2531,10 +2546,14 @@ class Ground implements WorldPart {
     const fall = FALL[sp], turned = (): number => (fall && rng.chance(FALL_SHARE) ? rng.pick(fall) : rng.pick(leaf));
     this.stood.push([sp, x, z]);
     let tint = -1;
+    // What reaches out over the ground, and the height of its middle: the patch of shade.
+    let wide = 0, mid = 0;
+    const drops = this.leafy && sp !== 'palm' && sp !== 'cypress' && shape !== 'pine' && shape !== 'spruce' ? DROPS : 0;
     const blob = (dx: number, dy: number, dz: number, r: number, ry: number, hex: number): void => {
       if (tint < 0) tint = hex;
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
-      this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, rng.range(0.9, 1.08)));
+      this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, rng.range(0.9, 1.08), drops));
+      wide = Math.max(wide, Math.hypot(dx, dz) * 0.6 + r); mid = Math.max(mid, dy);
     };
     let th = 3, tr = 0.25, bark = 0x6b4a36;
     const a = rng.range(0, TAU), ax = Math.cos(a), az = Math.sin(a);
@@ -2588,11 +2607,17 @@ class Ground implements WorldPart {
     if (sp !== 'palm') {
       // The trunk runs a little way into the canopy so no gap opens between them.
       xf(x, y, z, a, tr, th + 0.9, tr);
-      this.piece(this.trunks, x, z, this.trunks.add(x, z, bark));
+      // (Under Low's plain light the browns came out as red as a new fence.)
+      this.piece(this.trunks, x, z, this.trunks.add(x, z, this.leafy && bark !== 0xe6e2d6 ? 0x574b40 : bark));
       // The models are their species' own size; each stands a little off plumb, by where it is and not by the dice.
       const upright = shape === 'pine' || shape === 'spruce' || sp === 'cypress', sc = k0 * (sp === 'plane' ? 0.88 : 1);
       xf(x, y, z, a, sc, sc * (0.94 + 0.12 * spot(z, x)), sc, (upright ? 0.012 : 0.05) * spot(x + 3, z));
       this.plant(sp, tint, LEAF_GAIN);
+    }
+    if (this.shades) {
+      if (sp === 'palm') { wide = 2.6 * k; mid = th; }
+      M.makeScale(wide * 1.15, mid, 1).setPosition(x, y + 0.29, z);
+      this.shades.add(x, z);
     }
     this.game.col.addProp(x, z, tr + 0.08, y + 8, 'tree', false);
   }
@@ -2903,6 +2928,7 @@ class Ground implements WorldPart {
     // The sky is built after the world, so it may not be there yet.
     const light = this.game.sky?.lightDir;
     if (light) (u.uLight.value as THREE.Vector3).copy(light);
+    if (light && this.shade) this.shade.update(light, this.game.sky.shadeK);
 
     const nodes = this.plan.nodes, time = this.game.signalTime, last = this.sigLast;
     // Two meshes, one loop each: the island's approaches, then the mainland's (skipped while they are not drawn).
