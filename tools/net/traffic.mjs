@@ -117,7 +117,9 @@ try {
   let r = await roles([A, B]);
   check(!!r, 'one of the two is the host and the other its guest', r ? `${r.host.tag} hosts (player ${r.hn.id}), ${r.guests[0].tag} is a guest` : 'no host');
   let gi = await r.guests[0].info();
-  check(gi.traffic === r.gn[0].traffic.cars.filter((c) => c.driver === 'ai').length, 'the guest drives no traffic of its own: every moving car it has is one of the host\'s', `${gi.traffic} cars with a driver, ${r.gn[0].traffic.cars.length} shared`);
+  // (Both read in one go: a car that came or went between two readings made them differ.)
+  const own = await r.guests[0].page.evaluate(() => { const c = window.__game.net().traffic.cars; return { ai: window.__game.info().traffic, shared: c.length, sharedAi: c.filter((k) => k.driver === 'ai').length }; });
+  check(own.ai > 0 && own.ai === own.sharedAi, 'the guest drives no traffic of its own: every moving car it has is one of the host\'s', `${own.ai} cars with a driver, ${own.shared} shared`);
   check(r.hn.traffic.cars.length <= alone + 2 && r.hn.traffic.cars.length <= 24, 'no more cars in total than a single player game has', `${r.hn.traffic.cars.length} shared, ${alone} when A was alone`);
 
   // The same crossing, several looks: the same numbers, kinds and colours, and each car in the same place.
@@ -182,6 +184,10 @@ try {
   }
 
   // ── 4. A player far from the host still has cars round it ──
+  // (By day: the streets empty out at night, sim/traffic.ts target(), and the seven cars left then cannot make four each.
+  // The town starts at an hour of its own, so this passed or failed by the time of day until Dec 24. Asked on
+  // both pages: only the host's word counts, net/town.ts.)
+  for (const t of [A, B]) await t.page.evaluate(() => window.__game.game.sky.ask(13));
   await A.go(-340, 291.8, 1.5708);
   await B.go(330, 291.8, 1.5708);
   await sleep(1000);
@@ -223,6 +229,10 @@ try {
       const s = Math.sin(c.h), co = Math.cos(c.h), start = { x: c.x - s * 12, z: c.z - co * 12 };
       await G.go(start.x, start.z, c.h);
       await G.page.evaluate(() => window.__game.drive('sedan'));
+      // (Put down in the street, a player is moved clear of whatever stands there: two meters to one side, and the guest drove past
+      // BESIDE the car and was said to have gone through it. Only a guest that is lined up with it counts; else another place.)
+      const gi1 = await G.info(), aside = Math.abs((c.x - gi1.x) * co - (c.z - gi1.z) * s);
+      if (aside > 0.8) { detail = `the guest was put down ${aside.toFixed(1)} m to one side of the car's line`; continue; }
       const hits0 = ng0.traffic.hitsSent;
       let met = false;
       await G.page.keyboard.down('KeyW');
@@ -310,16 +320,17 @@ try {
   r = null;
   for (let k = 0; k < 20 && !r; k++) { r = await roles([A, B, C]); if (!r) await sleep(300); }
   if (!r) throw new Error('three browsers, no host');
-  const gone = r.host, goneId = r.hn.id, rest = r.guests, lists = r.gn.map((x) => x.traffic.cars), took = r.gn.map((x) => x.traffic.adopted);
+  const gone = r.host, goneId = r.hn.id, rest = r.guests, lists = r.gn.map((x) => x.traffic.cars), took = r.gn.map((x) => x.traffic.adopted), listed = Date.now();
   await leave(gone);
   let r2 = null;
   for (const end = Date.now() + 25000; Date.now() < end && !r2;) { const q = await roles(rest); if (q && q.hn.host !== goneId && q.hn.count === 2) r2 = q; else await sleep(150); }
   check(!!r2, `the host (${gone.tag}) left: one of the others is the host now and the other its guest`, r2 ? `${r2.host.tag} hosts, ${r2.guests[0].tag} is its guest` : 'timed out');
   if (!r2) throw new Error('nobody took over');
   const H = r2.host, G = r2.guests[0], hi = rest.indexOf(H), was = lists[hi];
-  const kept = r2.hn.traffic.cars.filter((c) => was.some((o) => o.id === c.id && o.kind === c.kind && dist(o, c) < 40)).length;
+  const secs = (Date.now() - listed) / 1000, same = r2.hn.traffic.cars.filter((c) => was.some((o) => o.id === c.id && o.kind === c.kind));
+  const kept = same.filter((c) => was.some((o) => o.id === c.id && dist(o, c) < 40 + secs * 15)).length;
   const adopted = r2.hn.traffic.adopted - took[hi];
-  check(adopted >= was.length * 0.7 && kept >= was.length * 0.7, 'the new host took the wheel of the cars it was showing', `${adopted} taken over, ${r2.hn.traffic.dropped} could not be placed (ever), ${kept} of ${was.length} still there under the same number`);
+  check(adopted >= was.length * 0.7 && kept >= was.length * 0.7, 'the new host took the wheel of the cars it was showing', `${adopted} taken over, ${r2.hn.traffic.dropped} could not be placed (ever), ${kept} of ${was.length} still there under the same number; ${secs.toFixed(1)} s after the list was read, ${same.length} of ${was.length} wherever they are`);
   await sleep(8000);
   let cmp = { common: 0, wrong: 0, worst: 99, worstStill: 99 }, rolling = 0, count = 0;
   for (let k = 0; k < 10; k++) {

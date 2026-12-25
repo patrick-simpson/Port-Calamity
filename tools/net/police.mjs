@@ -486,7 +486,8 @@ try {
     check(nd.police.mode === 'local' && nd.police.units.length === 0 && dCruisers === 0 && nd.police.level === 0, 'and the other player sees none of it', `D: ${nd.police.mode}, ${dCruisers} cruisers on its streets`);
     const kinds = [...new Set([...Object.keys(D.out.n), ...Object.keys(E.out.n)])];
     const quiet = (x) => x.police.beatsSent === 0 && x.police.beatsGot === 0 && x.police.heatsSent === 0 && x.police.heatsGot === 0 && x.police.toPlayerBytes === 0;
-    check(kinds.includes('1') && kinds.every((k) => k === '0' || k === '1' || k === '3') && quiet(nd) && quiet(ne), 'nothing about police is sent there: only the frames of stage 1', `kinds on the wire: ${kinds.join(', ') || 'none'} (0 keepalive, 1 state, 3 event); ${wire(D, '1') + wire(E, '1')} state frames counted`);
+    // (4.200 is an offer to the town's leaderboard, net/leaderboard.ts: no word about the police. Anything else to a host counts.)
+    check(kinds.includes('1') && kinds.every((k) => k === '0' || k === '1' || k === '3' || k === '4.200') && quiet(nd) && quiet(ne), 'nothing about police is sent there: only the frames of stage 1', `kinds on the wire: ${kinds.join(', ') || 'none'} (0 keepalive, 1 state, 3 event, 4.200 an offer to the leaderboard); ${wire(D, '1') + wire(E, '1')} state frames counted`);
     const errs2 = [...D.errors, ...E.errors];
     check(errs2.length === 0, 'no errors on the backup pages', errs2.slice(0, 2).join(' | ').slice(0, 300) || '"errors": []');
   }

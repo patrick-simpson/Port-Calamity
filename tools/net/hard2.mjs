@@ -144,9 +144,12 @@ try {
     check(!!cp && things.props.length === 2, `${label}: C has the props that are down`, things.props.map((p) => `${p.kind} ${f1(p.x)},${f1(p.z)}`).join('; '));
     const cf = f ? await wait(() => C.ask((g, [x, z]) => g.player.weapons.burnInfo().some((b) => Math.hypot(b.x - x, b.z - z) < 4) || g.vehicles.list.some((v) => v.wreck && Math.hypot(v.x - x, v.z - z) < 14), [f.x, f.z]), 15000) : null;
     check(!!cf, `${label}: C is shown the car alight (or what is left of it)`, JSON.stringify(f));
-    const cv = van ? await shownHeld(C, van.x, van.z) : null;
-    const town = van ? townCarsNear(await A.net(), van.x, van.z, 2) : [];
-    check(!!cv && cv.d < 1.5 && town.length === 0, `${label}: C is shown A's mission van as A's, not as one of the town's`, `on C ${JSON.stringify(cv)}; A's town cars there ${JSON.stringify(town)}`);
+    // (Where the van is NOW. It stands in the middle of the chase, and a cruiser may have shoved it since it was made: that place
+    // was used here until Dec 24, and a van C showed exactly where A had it failed for having been pushed 2.6 m.)
+    let vanNow = null;
+    const cv = van ? await wait(async () => { vanNow = await A.mine('van'); const x = vanNow && await shownHeld(C, vanNow.x, vanNow.z); return x && x.d < 1.5 ? x : null; }, 10000) : null;
+    const town = vanNow ? townCarsNear(await A.net(), vanNow.x, vanNow.z, 2) : [];
+    check(!!cv && cv.kind === 'van' && !cv.shared && town.length === 0, `${label}: C is shown A's mission van as A's, not as one of the town's`, `on C ${JSON.stringify(cv)}; on A ${JSON.stringify(vanNow && { x: vanNow.x, z: vanNow.z })}, ${vanNow ? f1(Math.hypot(vanNow.x - van.x, vanNow.z - van.z)) : '?'} m from where it was made; A's town cars there ${JSON.stringify(town)}`);
     const [cc, ac] = await Promise.all([C.crew(), A.crew()]);
     check(cc.boss === 0 && !cc.guest && ac.team.length === 1 && ac.team[0] === bn.id, `${label}: C, who was not there when it began, is on nobody's crew`, `C boss ${cc.boss}; A's crew [${ac.team}]`);
     const lc = await C.ask(look, [kerb, MSPOT.z, 120]);

@@ -351,7 +351,8 @@ try {
     // Taxi.
     await ownCar(C, 'taxi');
     const started = await C.page.evaluate(() => window.__game.game.todo.jobs.startJob('taxi'));
-    const fare = await C.page.evaluate(() => { const j = window.__game.game.todo.jobs, r = j.rider; return r ? { x: +r.x.toFixed(2), z: +r.z.toFixed(2), top: r.look.top, skin: r.look.skin, hair: r.look.hair, dest: j.dest } : null; });
+    // (The shift is game/taxi.ts's since Nov 25: jobs.cab. This looked for the fare in the jobs themselves, and found nobody.)
+    const fare = await C.page.evaluate(() => { const j = window.__game.game.todo.jobs.cab, r = j.rider; return r ? { x: +r.x.toFixed(2), z: +r.z.toFixed(2), top: r.look.top, skin: r.look.skin, hair: r.look.hair, dest: j.dest } : null; });
     const [aj, bj] = await Promise.all([
       wait(async () => { const j = await jobsOf(A); const t = j.theirs.find((x) => x.id === cn.id); return t && t.rider ? t : null; }, 10000),
       wait(async () => { const j = await jobsOf(B); const t = j.theirs.find((x) => x.id === cn.id); return t && t.rider ? t : null; }, 10000),

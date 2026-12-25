@@ -25,6 +25,8 @@ import { roads } from '../world/roadCond';
 
 /** The most left and pushed cars the town keeps wherever they stand; past this the ones nobody can see are towed. */
 const KEPT_MAX = 40;
+/** Players nearer one another than this have the same streets round them. Meters. */
+const TOGETHER = 80;
 /** Head count at full density round a player on the island. */
 const CARS = 24;
 /**
@@ -131,6 +133,9 @@ export function spawnOk(g: Game, x: number, z: number, near: number, far: number
 }
 
 const laneOff = (e: RoadEdge, lane: number): number => (e.lanes === 2 ? (lane === 0 ? 1.8 : 5.2) : 1.75);
+
+/** One of a town's standing cars as a browser that dropped out of the town last had it: its number, and where it stood. */
+export interface TownLeft { v: Vehicle; wid: number; x: number; z: number }
 
 export class Traffic {
   readonly drivers: Driver[] = [];
@@ -372,10 +377,12 @@ export class Traffic {
   private balance(share: number): void {
     const anchors = this.anchors;
     let poor = 0, rich = 0;
-    for (let i = 1; i < anchors.length; i++) {
-      if (anchors[i].n < anchors[poor].n) poor = i;
-      if (anchors[i].n > anchors[rich].n) rich = i;
-    }
+    for (let i = 1; i < anchors.length; i++) if (anchors[i].n > anchors[rich].n) rich = i;
+    // (Players standing together share the cars round them, whoever each is counted for: taking one there and putting another
+    // back was all it did, five times a second.)
+    const R = anchors[rich], apart = (a: Anchor): boolean => (a.x - R.x) ** 2 + (a.z - R.z) ** 2 > TOGETHER * TOGETHER;
+    poor = rich;
+    for (let i = 0; i < anchors.length; i++) if (anchors[i].n < anchors[poor].n && apart(anchors[i])) poor = i;
     if (anchors[poor].n >= share - 1 || anchors[rich].n <= share) return;
     for (const d of this.drivers) {
       const v = d.v;
@@ -487,8 +494,43 @@ export class Traffic {
     this.guest = true;
   }
 
+  /**
+   * This browser has dropped out of a town (its network went, or it fell back to the backup) and carries on alone with
+   * the town's cars. The ones standing with nobody in them are remembered: the town still has them, so if this browser
+   * comes back as a guest its own copies go (clearCars), or each would stand inside the one the host shows.
+   */
+  outOfTown(): void {
+    this.townLeft.clear();
+    for (const v of this.orphans) this.townLeft.set(v, { v, wid: this.orphanWid.get(v) ?? 0, x: v.x, z: v.z });
+  }
+  private readonly townLeft = new Map<Vehicle, TownLeft>();
+  /**
+   * After clearCars(), for net/cars.ts to settle and empty. taken: cars of the town's that this player sits in, or a job of
+   * theirs holds, by where the town has them. left: cars this player left in the street meanwhile, which the town has not.
+   */
+  readonly taken: TownLeft[] = [];
+  readonly left: Vehicle[] = [];
+  /** Back at the wheel (after resume() and the adopt()s): cars left standing here meanwhile get a number no other car has. */
+  numberLeft(): void { for (const v of this.orphans) if (!this.orphanWid.has(v)) this.orphanWid.set(v, this.newWid()); }
+
   /** Stop driving and take every car off the street: the host's are about to be shown instead. */
   clearCars(): void {
+    this.taken.length = this.left.length = 0;
+    for (const t of this.townLeft.values()) {
+      const v = t.v, i = this.orphans.indexOf(v);
+      if (i >= 0) this.orphans.splice(i, 1);
+      this.dropOrphan(v);
+      if (v.removed) continue;
+      if (v.driver !== 'player' && !v.held) this.game.vehicles.remove(v); else this.taken.push(t);
+    }
+    this.townLeft.clear();
+    // (Of the others, one this player left here is for the town to have; one a driver ran from was the town's own traffic, and goes with it.)
+    for (const v of this.orphans.splice(0)) {
+      const own = this.kept.has(v);
+      this.dropOrphan(v);
+      if (v.removed || v.sunk || v.driver !== null || v.held) continue;
+      if (own) this.left.push(v); else this.game.vehicles.remove(v);
+    }
     for (const d of this.drivers) {
       const v = d.v;
       if (!v) continue;

@@ -237,6 +237,8 @@ export const KINDS = Object.keys(SPECS) as VehicleKind[];
  * (`paint` and up, `n` of them) where a record has a paint number. A page that knows them reads the car itself; an older one
  * reads the older kind and, not knowing the paint number, gives it that kind's first colour (it has `colors[paint] ?? colors[0]`).
  * The pickup has 6 paints of its own, the sedan 7, the C-Max 1, so 6..13 and 8..13 were free. 14 and 15 are still free on all three.
+ * (Dec 24) The bicycle and the scooter too: their own numbers, 16 and 17, do not fit in four bits and arrived as a sedan and a
+ * hatchback. They go as the hatchback with paints 6..14, so an older page still shows a hatchback; 15 is left.
  * Where a message has a whole byte for the kind it carries the older kind and one spare bit: kindCode / kindFrom.
  */
 interface Disguise { as: VehicleKind; paint: number; n: number }
@@ -245,6 +247,8 @@ const DISGUISE: Partial<Record<VehicleKind, Disguise>> = {
   f150: { as: 'pickup', paint: 6, n: 8 },
   outback: { as: 'sedan', paint: 8, n: 6 },
   rav4: { as: 'cmax', paint: 8, n: 6 },
+  bike: { as: 'hatch', paint: 6, n: 5 },
+  scooter: { as: 'hatch', paint: 11, n: 4 },
 };
 const DISGUISED = Object.keys(DISGUISE) as VehicleKind[];
 
