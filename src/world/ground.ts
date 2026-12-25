@@ -19,6 +19,7 @@ import { Batch } from './batch';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MARKS, TILE_M } from './textures';
 import { signalState } from './signals';
+import { LiveTrees, liveTrees, type StandIn } from './liveTrees';
 import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, type FloraFile, type Planting, type Rect4 } from './floraAssets';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RNG, TAU, clamp, hash2, noise2, smooth } from '../core/util';
@@ -956,6 +957,9 @@ class Ground implements WorldPart {
   /** Every tree again, as the Blender models want it: drawn by `field` once models/flora.glb has loaded. */
   private planted: Planting = { kind: [], m: [], c: [] };
   private field: TreeField | null = null;
+  /** On Low: which pieces of the simple trees are which tree's, for the models to take their places later (liveTrees.ts). */
+  private readonly pieces: StandIn[] | null;
+  private live: LiveTrees | null = null;
   private furn: Inst[];
   /** The signal masts, street's and avenue's. */
   private masts: Inst[] = [];
@@ -1010,6 +1014,7 @@ class Ground implements WorldPart {
     this.palms = new Inst(palmGeo(), mats.flatDouble, WIDE_REGION, true);
     this.standIns = [this.trunks, this.blobs, this.palms];
     this.propMat = propMaterial(mats);
+    this.pieces = game.quality.name === 'low' && new URLSearchParams(location.search).get('flora') !== '0' ? [] : null;
     this.propFar = propMaterial(mats, CUT_FAR); this.propNear = propMaterial(mats, CUT_NEAR);
     this.lamps = new Inst(lampGeo(), this.propFar, WIDE_REGION, true);
     // Bucketed by region like the lamps: the models have real triangle counts now, and far ones should be culled.
@@ -1103,6 +1108,17 @@ class Ground implements WorldPart {
     for (const inst of this.standIns) for (const m of inst.meshes) { this.root.remove(m); m.dispose(); }
     this.planted = { kind: [], m: [], c: [] };
     this.field.update(this.game.camera);
+  }
+
+  /** Low, with every tree planted: the models can be brought in from here on. */
+  private growable(): void {
+    if (!this.pieces) return;
+    this.live = liveTrees.it = new LiveTrees(this.game, this.root, this.planted, this.pieces);
+  }
+
+  /** One piece of the simple tree that is planted next, if anybody needs to know. */
+  private piece(inst: Inst, x: number, z: number, i: number): void {
+    this.pieces?.push({ of: this.planted.kind.length, i, mesh: () => inst.meshAt(x, z) });
   }
 
   /** Record the matrix in M as one model of `kind`, its leaves tinted `hex`. */
@@ -2481,6 +2497,7 @@ class Ground implements WorldPart {
       for (const m of inst.meshes) { m.visible = this.mainShown; this.mainOnly.push(m); }
       this.standIns.push(inst);
     }
+    this.growable();
     if (this.floraWait) { const geo = this.floraWait; this.floraWait = null; this.plantFlora(geo); }
   }
 
@@ -2517,7 +2534,7 @@ class Ground implements WorldPart {
     const blob = (dx: number, dy: number, dz: number, r: number, ry: number, hex: number): void => {
       if (tint < 0) tint = hex;
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
-      this.blobs.add(x, z, hex, rng.range(0.9, 1.08));
+      this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, rng.range(0.9, 1.08)));
     };
     let th = 3, tr = 0.25, bark = 0x6b4a36;
     const a = rng.range(0, TAU), ax = Math.cos(a), az = Math.sin(a);
@@ -2527,7 +2544,7 @@ class Ground implements WorldPart {
       th = rng.range(6.5, 9.5) * (date ? 0.52 : 1); tr = date ? 0.34 : 0.2; bark = date ? 0x8a7458 : 0xa08a6a;
       const h = rng.range(0, TAU), lean = rng.range(0.02, 0.11) * (date ? 0.3 : 1);
       xf(x, y, z, h, tr, th, tr, lean);
-      this.trunks.add(x, z, bark);
+      this.piece(this.trunks, x, z, this.trunks.add(x, z, bark));
       // The modelled trunk is 8 m tall (the date palm's 4 m) and stretched to this palm's height.
       xf(x, y, z, h, 1, th / (date ? 4 : 8), 1, lean);
       this.plant(date ? 'datetrunk' : 'palmtrunk', 0xffffff);
@@ -2535,7 +2552,7 @@ class Ground implements WorldPart {
       const top = th * Math.sin(lean);
       xf(x + Math.sin(h) * top, y + th * Math.cos(lean), z + Math.cos(h) * top, rng.range(0, TAU), k, k, k, lean);
       const hex = rng.pick(leaf);
-      this.palms.add(x, z, hex, rng.range(0.9, 1.05));
+      this.piece(this.palms, x, z, this.palms.add(x, z, hex, rng.range(0.9, 1.05)));
       this.plant(date ? 'datecrown' : 'palmcrown', hex, LEAF_GAIN);
     } else if (shape === 'pine' || shape === 'spruce') {
       const pine = shape === 'pine', hex = rng.pick(leaf);
@@ -2571,7 +2588,7 @@ class Ground implements WorldPart {
     if (sp !== 'palm') {
       // The trunk runs a little way into the canopy so no gap opens between them.
       xf(x, y, z, a, tr, th + 0.9, tr);
-      this.trunks.add(x, z, bark);
+      this.piece(this.trunks, x, z, this.trunks.add(x, z, bark));
       // The models are their species' own size; each stands a little off plumb, by where it is and not by the dice.
       const upright = shape === 'pine' || shape === 'spruce' || sp === 'cypress', sc = k0 * (sp === 'plane' ? 0.88 : 1);
       xf(x, y, z, a, sc, sc * (0.94 + 0.12 * spot(z, x)), sc, (upright ? 0.012 : 0.05) * spot(x + 3, z));
@@ -2878,6 +2895,7 @@ class Ground implements WorldPart {
       this.field.update(this.game.camera);
       floraEnv(env);
     }
+    this.live?.update(this.game.camera, env);
     this.props?.update(this.game.camera);
     const u = this.seaU;
     u.uTime.value += dt;

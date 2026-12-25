@@ -13,8 +13,9 @@
 
 import * as THREE from 'three';
 import type { Game } from './game';
+import { liveTrees } from '../world/liveTrees';
 
-export type RungKey = 'pixels' | 'shadows' | 'mirrors' | 'finish' | 'view';
+export type RungKey = 'pixels' | 'shadows' | 'mirrors' | 'finish' | 'view' | 'trees';
 export interface Rung {
   key: RungKey;
   /** As the menu says it. */
@@ -60,6 +61,10 @@ export class Extras {
   private mirrorWant = 0;
   private readonly done = new Set<RungKey>();
   private rehearsal: Rehearsal | null = null;
+  /** The rung it is for. */
+  private forKey: RungKey | '' = '';
+  /** What has been drawn ahead of time under the sun's shadows. */
+  private readonly metSun = new Set<string>();
 
   constructor(private readonly game: Game) {
     const q = game.quality;
@@ -87,6 +92,9 @@ export class Extras {
     }
     const next = q.name === 'low' ? 800 : 1100;
     for (let i = 1; i <= 2; i++) R.push({ key: 'view', name: 'a longer view', to: Math.round(this.dist0 + (next - this.dist0) * i / 2), cpu: 1.06, gpu: 1.05, mb: 4 });
+    // The last, as it has to be fetched: not where the player has asked the browser to save data.
+    const saver = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+    if (q.name === 'low' && !saver && new URLSearchParams(location.search).get('flora') !== '0') R.push({ key: 'trees', name: 'fuller trees', to: 1, cpu: 1.06, gpu: 1.35, mb: 24 });
   }
 
   /** What is on, in words, each once. */
@@ -104,13 +112,30 @@ export class Extras {
   prepare(level: number): boolean {
     const r = this.rungs[level];
     if (!r) return false;
-    if (this.done.has(r.key)) return true;
     const g = this.game;
+    // (Begun for another rung, before the picture stepped back: that one is not the next any more.)
+    if (this.rehearsal && this.forKey !== r.key) this.rest();
+    this.forKey = r.key;
+    // Shadows that are off again, or not on yet: what has come into the town since has not been met under them.
+    const again = r.key === 'shadows' && this.done.has(r.key) && !this.sunWant && !this.rehearsal && this.sunK === 0;
+    if (again) {
+      const late = sunlit(g.scene).filter((m) => unmet(m, this.metSun));
+      if (!late.length) return true;
+      this.done.delete(r.key);
+      this.rehearsal = new Rehearsal(g, true, late, this.metSun);
+    }
+    if (this.done.has(r.key)) return true;
     if (r.key === 'pixels' || r.key === 'view') { this.done.add(r.key); return true; }
+    if (r.key === 'trees' && !this.rehearsal) {
+      // (With the sun casting shadows: that rung is under this one.)
+      const t = liveTrees.it;
+      if (!t || !t.build()) return !!t?.failed;
+      this.rehearsal = new Rehearsal(g, true, t.meshes, new Set(), true);
+    }
     if (r.key === 'finish') { if (!g.post!.makeFine()) return false; this.done.add(r.key); return true; }
     if (!this.rehearsal) {
       const sun = r.key === 'shadows';
-      this.rehearsal = new Rehearsal(g, sun, sun ? sunlit(g.scene) : g.vehicles.mirrorTwins());
+      this.rehearsal = new Rehearsal(g, sun, sun ? sunlit(g.scene) : g.vehicles.mirrorTwins(), sun ? this.metSun : new Set());
     }
     if (!this.rehearsal.step()) return false;
     // Things that arrived while the others were being made.
@@ -124,7 +149,7 @@ export class Extras {
   }
 
   /** Nothing more is wanted: whatever was half made is put away. */
-  rest(): void { if (this.rehearsal) { this.rehearsal.dispose(); this.rehearsal = null; } }
+  rest(): void { if (this.rehearsal) { this.rehearsal.forget(); this.rehearsal.dispose(); this.rehearsal = null; } }
 
   /** Go to a level. Pixels change at once (the governor asks for a picture of that size next), the rest comes in or goes over the following frames. */
   to(level: number): void {
@@ -134,6 +159,7 @@ export class Extras {
     this.dist = last('view')?.to ?? this.dist0;
     this.mirrorWant = last('mirrors') ? 1 : 0;
     if (this.done.has('finish')) this.game.post?.setFine(!!last('finish'));
+    if (this.done.has('trees')) liveTrees.it?.show(!!last('trees'));
     const sun = last('shadows')?.to ?? 0;
     if (sun !== this.sunWant) {
       this.sunWant = sun;
@@ -190,6 +216,23 @@ const lit = (m: THREE.Material): boolean => {
   return !!(x.isMeshStandardMaterial || x.isMeshLambertMaterial || x.isMeshPhongMaterial || (x.isShaderMaterial && x.lights));
 };
 
+/** What tells the shaders of two things apart, near enough: the material, how the corners are laid out, and what kind of thing it is. */
+function layout(mesh: THREE.Mesh): string {
+  const g = mesh.geometry;
+  let lay = '';
+  for (const k in g.attributes) lay += k + g.attributes[k].itemSize + (g.attributes[k].normalized ? 'n' : '') + ',';
+  for (const k in g.morphAttributes) lay += k + g.morphAttributes[k]!.length;
+  return lay;
+}
+function keyOf(mesh: THREE.Mesh, m: THREE.Material, lay: string): string {
+  const inst = (mesh as THREE.InstancedMesh).isInstancedMesh;
+  return `${m.uuid}|${m.version > 0 && !m.transparent ? m.version : 0}|${lay}|${inst ? 1 : 0}${inst && (mesh as THREE.InstancedMesh).instanceColor ? 1 : 0}${(mesh as THREE.SkinnedMesh).isSkinnedMesh ? 1 : 0}${mesh.castShadow ? 1 : 0}`;
+}
+const unmet = (mesh: THREE.Mesh, met: Set<string>): boolean => {
+  const lay = layout(mesh);
+  return Array.isArray(mesh.material) ? mesh.material.some((m) => !met.has(keyOf(mesh, m, lay))) : !met.has(keyOf(mesh, mesh.material, lay));
+};
+
 interface Prog { isReady?: () => boolean }
 
 /**
@@ -201,13 +244,15 @@ class Rehearsal {
   private readonly scene = new THREE.Scene();
   private readonly cam = new THREE.PerspectiveCamera(60, 1, 0.4, 100);
   private readonly rt: THREE.WebGLRenderTarget | null;
-  private readonly keys = new Set<string>();
   private readonly list: THREE.Mesh[] = [];
   /** Sent off to be made, each with its own program: in the town the same material goes on with its old one meanwhile. */
   private readonly sent: { o: THREE.Mesh; at: number; p: Prog | undefined }[] = [];
   private lamp: THREE.DirectionalLight | null = null;
+  private readonly mine: string[] = [];
 
-  constructor(private readonly game: Game, private readonly sun: boolean, from: THREE.Mesh[]) {
+  constructor(private readonly game: Game, private readonly sun: boolean, from: THREE.Mesh[], private readonly keys: Set<string>,
+    /** Every shape is drawn, not one of each kind of shader: they go to the graphics card that way too. */
+    private readonly each = false) {
     const s = this.scene;
     // The town's own lights stand in by reference: how many of each there are is part of what tells shaders apart.
     game.scene.traverseVisible((o) => {
@@ -233,14 +278,12 @@ class Rehearsal {
   more(from: THREE.Mesh[]): boolean {
     let n = 0;
     for (const mesh of from) {
-      const g = mesh.geometry, inst = (mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh) : null;
-      let lay = '';
-      for (const k in g.attributes) lay += k + g.attributes[k].itemSize + (g.attributes[k].normalized ? 'n' : '') + ',';
-      for (const k in g.morphAttributes) lay += k + g.morphAttributes[k]!.length;
+      const inst = (mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh) : null, lay = layout(mesh) + (this.each ? mesh.geometry.id : '');
       for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-        const key = `${m.uuid}|${m.version > 0 && !m.transparent ? m.version : 0}|${lay}|${inst ? 1 : 0}${inst?.instanceColor ? 1 : 0}${(mesh as THREE.SkinnedMesh).isSkinnedMesh ? 1 : 0}${mesh.castShadow ? 1 : 0}`;
+        const key = keyOf(mesh, m, lay);
         if (this.keys.has(key)) continue;
         this.keys.add(key);
+        this.mine.push(key);
         // The object itself, seen from here: no copy of its bones or its instances, no parent, no children.
         const c = Object.create(mesh) as THREE.Mesh;
         c.material = m; c.children = []; c.visible = true; c.frustumCulled = false; c.layers = new THREE.Layers();
@@ -291,6 +334,9 @@ class Rehearsal {
   }
 
   private program(m: THREE.Material): Prog | undefined { return (this.game.renderer.properties.get(m) as { currentProgram?: Prog }).currentProgram; }
+
+  /** Left half done: what was on the list has not been met after all. */
+  forget(): void { for (const k of this.mine) this.keys.delete(k); }
 
   dispose(): void {
     this.rt?.dispose();

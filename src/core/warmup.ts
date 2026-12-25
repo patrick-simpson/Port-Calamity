@@ -213,7 +213,9 @@ export class ShaderWarmup {
     this.forms = this.shapes = forms;
     if (forms) watchShapes(r.getContext() as WebGL2RenderingContext);
     r.renderBufferDirect = (cam, scene, geo, mat, o, group): void => {
-      if (this.free) { draw.call(r, cam, scene, geo, mat, o, group); return; }
+      // (Shadows ahead of time too with the one shader the town will use for each form: three's own notes about its one shadow
+      // material do not say which side it was made for, so a two-sided wall could be drawn with the one-sided shader, and its own was not made.)
+      if (this.free) { draw.call(r, cam, scene, geo, this.forms && (mat as THREE.MeshDepthMaterial).isMeshDepthMaterial ? forDraw(r, mat, o) : mat, o, group); return; }
       const own = (mat as THREE.MeshDepthMaterial).isMeshDepthMaterial || (mat as THREE.ShaderMaterial).isShaderMaterial;
       if (on && !own && (passed[o.id] !== mat.id + 1 || (this.opening && this.changed(o, mat))) && !this.pass(o, mat)) return;
       const m = this.forms ? forDraw(r, mat, o) : mat;
