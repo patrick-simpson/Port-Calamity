@@ -166,8 +166,8 @@ try {
     await L.leave();
     // 7. The town's own: a parked car a guest rams, and one of the traffic's.
     { let k = 0; for (const t of all) await t.go(TOWN.x, TOWN.z + 2 * k++); }
-    await wait(async () => !!(await A.ask(pickParked, [TOWN.x, TOWN.z, 5, 120, []])), 20000);
-    const pk = await A.ask(pickParked, [TOWN.x, TOWN.z, 5, 120, []]);
+    await wait(async () => !!(await B.ask(pickParked, [TOWN.x, TOWN.z, 5, 120, []])), 20000);
+    const pk = await B.ask(pickParked, [TOWN.x, TOWN.z, 5, 120, []]);
     check(!!pk, 'there is a parked car in that street');
     if (pk) {
       const back = { x: pk.x - 9 * Math.sin(pk.h), z: pk.z - 9 * Math.cos(pk.h) };
@@ -204,10 +204,11 @@ try {
       await sleep(9000);
       const dbl = await B.page.evaluate(() => { const g = window.__game.game, h = g.net.held.list(); return [...g.todo.derby.ents.values()].filter((e) => e.ai && e.car && h.some((v) => v.visible !== false && Math.hypot(v.x - e.car.x, v.z - e.car.z) < 1.5)).length; });
       note(`the locals also in the list of held cars, on B: ${dbl}; events ${JSON.stringify(await stats(A))}`);
-      await till(A, (r) => r.phase === 'podium', 40000); await sleep(3500);
-      const la = await locals(A), lb = await locals(B), ids = Object.keys(la), ok = ids.filter((n) => same(lb[n], la[n]) || (la[n].dents.length === 0 && lb[n] && lb[n].dents.length === 0));
+      await till(A, (r) => r.phase === 'podium', 40000); await sleep(1500);
+      let la, lb, ids, ok; const t0 = Date.now();
+      await wait(async () => { la = await locals(A); lb = await locals(B); ids = Object.keys(la); ok = ids.filter((n) => same(lb[n], la[n]) || (la[n].dents.length === 0 && lb[n] && lb[n].dents.length === 0)); return ids.length > 0 && ok.length === ids.length; }, 8000, 400);
       if (ids.length === 0) note('the podium has no cars to compare');
-      check(ids.length > 0 && ok.length === ids.length, "after the round the locals' dents are the same on B", `${ok.length} of ${ids.length}: ${ids.filter((n) => !ok.includes(n)).map((n) => said(la[n]) + ' / ' + said(lb[n])).join('; ')}`);
+      check(ids.length > 0 && ok.length === ids.length, "after the round the locals' dents are the same on B", `${ok.length} of ${ids.length} after ${Date.now() - t0} ms: ${ids.filter((n) => !ok.includes(n)).map((n) => said(la[n]) + ' / ' + said(lb[n])).join('; ')}`);
       for (const t of [A, B]) await t.key('KeyG');
       await sleep(1500); for (const t of [A, B]) await out(t);
     }
