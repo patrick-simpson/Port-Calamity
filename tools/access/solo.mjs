@@ -124,9 +124,10 @@ for (const name of ['deut', 'trit', 'high', 'default']) {
   const want = PAL[name];
   check(r === 'ok' && a.pal === name && Object.keys(want).every((k) => a.c[k] === want[k]), `palette ${name}: the Settings button picks it`, r);
   const [g, j] = await Promise.all([rgb(want.goal), rgb(want.job)].map((c) => t.page.evaluate(findColour, c)));
-  // (The ping beats on the wall clock, about once a second: 18 px of plain colour at its smallest, 84 at its largest. Look all the way round.)
+  // (The ping beats on the wall clock, about once a second: 18 px of plain colour at its smallest, 84 at its largest. Look all the way round. The
+  // radar is only drawn again when something on it changes, so with the car at rest the ping stands still: ask for a new picture each time.)
   let p = 0;
-  for (let k = 0; k < 8; k++) { p = Math.max(p, await t.page.evaluate(findColour, rgb(want.peer))); await sleep(140); await t.step(1); }
+  for (let k = 0; k < 20 && p <= 20; k++) { await t.game((w) => { w.game.hud.nav.rev++; }); await t.step(3); p = Math.max(p, await t.page.evaluate(findColour, rgb(want.peer))); await sleep(130); }
   check(g > 20, `palette ${name}: the goal blip is drawn in ${want.goal}`, g + ' px');
   check(j > 20, `palette ${name}: the job blip is drawn in ${want.job}`, j + ' px');
   check(p > 20, `palette ${name}: the chat ping is drawn in ${want.peer}`, p + ' px');
@@ -182,11 +183,25 @@ check(r.seq.length >= 1 && r.seq.every((s) => s.who === 'Advert') && r.maxLines 
 await sleep(700);
 // two at once: police first, then the DJ, one at a time. (Asked for in one go, and looked at once both have begun: the shout
 // starts some 30 ms after the DJ, as sound travels, and a look between the two rightly finds the DJ alone.)
-await t.page.evaluate(`(() => { const X = window.__X, R = X.R.voice, c = X.core; R.busyUntil = 0; R.say(X.p, R.pack(X.p), 'link', c.now + 0.05); return ${copAt().replace('%K', 'mega')}; })()`);
+// The clips are named, not drawn at random: a short shout (2.8 s) and a long DJ line (6.6 s), so there is DJ left when the shout is done.
+const both = (dj, shout) => `(() => {
+  const X = window.__X, R = X.R.voice, V = X.V, c = X.core, pk = R.pack(X.p);
+  const only = (p, id) => { const k = p.clips.find((x) => x.id === id); p.get = () => [k]; };
+  only(pk, '${dj}'); only(V.police, '${shout}'); V.recent.length = 0; R.busyUntil = 0;
+  try { return [R.say(X.p, pk, 'link', c.now + 0.05), ${copAt().replace('%K', 'mega')}]; } finally { delete pk.get; delete V.police.get; }
+})()`;
+await t.page.evaluate(both('l2', 'm12'));
 await sleep(150);
 r = await sampleUntilQuiet(16000);
-const whos = r.seq.map((s) => s.who);
+let whos = r.seq.map((s) => s.who);
 check(whos[0] === 'Officer' && whos.includes('WDOOF 99.9'), 'two clips at once: the police shout first, then the DJ, one piece at a time', JSON.stringify(whos));
+await sleep(500);
+// the other way about: a shout (6.1 s) that outlasts the DJ (4.8 s) is all there is to read, and no old words come up after it
+await t.page.evaluate(both('l8', 'm04'));
+await sleep(150);
+r = await sampleUntilQuiet(16000);
+whos = r.seq.map((s) => s.who);
+check(whos.length >= 1 && whos.every((w) => w === 'Officer'), 'a shout that outlasts the DJ: no words left over from a line that has ended', JSON.stringify(whos));
 await sleep(500);
 // a shout while the DJ is already on the strip: it takes over within about a second and is not lost
 await t.page.evaluate(`(() => { const X = window.__X, R = X.R.voice, c = X.core; R.busyUntil = 0; R.say(X.p, R.pack(X.p), 'link', c.now + 0.05); })()`);
