@@ -19,6 +19,7 @@
 // word gets "· black ice" or "· wet" (ui/hud.ts reads `roads.cond`).
 
 import * as THREE from 'three';
+import { raggedRim } from './puddleEdge';
 import type { Game } from '../core/game';
 import type { WorldPart } from '../core/api';
 import { BRIDGE, groundAt, WATER_Y } from './plan';
@@ -230,7 +231,8 @@ export class RoadFx implements WorldPart {
       });
       mat.userData.noSnow = true;
       mat.customProgramCacheKey = (): string => 'roadcond-' + name;
-      const geo = new THREE.CircleGeometry(1, low ? 12 : 20);
+      raggedRim(mat);
+      const geo = new THREE.CircleGeometry(1.12, low ? 12 : 20);
       geo.rotateX(-Math.PI / 2);
       const m = new THREE.InstancedMesh(geo, mat, cap);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

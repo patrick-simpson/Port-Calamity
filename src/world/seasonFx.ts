@@ -28,6 +28,7 @@ import { groundAt, WATER_Y } from './plan';
 import { seaY } from './sea';
 import { season, type Phase } from './season';
 import { STREETS_NEW } from './streets';
+import { raggedRim } from './puddleEdge';
 import { LOOKOUT } from './dithersPond';
 import { ICE_SPOTS, PUMPKIN_SPOTS, VIEW_SPOTS, BOAT_RINGS, VISITOR_PAINT } from './seasonData';
 import type { VehicleKind } from '../ent/vehicleSpecs';
@@ -266,7 +267,8 @@ export class SeasonFx implements WorldPart {
     });
     mat.userData.noSnow = true;
     mat.customProgramCacheKey = (): string => 'seasonpuddle';
-    const geo = new THREE.CircleGeometry(1, low ? 10 : 16);
+    raggedRim(mat);
+    const geo = new THREE.CircleGeometry(1.12, low ? 10 : 16);
     geo.rotateX(-Math.PI / 2);
     this.pud = new THREE.InstancedMesh(geo, mat, PUD_CAP);
     this.pud.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

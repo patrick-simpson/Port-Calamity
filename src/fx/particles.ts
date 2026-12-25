@@ -1135,8 +1135,9 @@ export class Fx {
     for (let n = 0; n < nCol; n++) {
       const a = rnd() * 6.2832, s = rnd() * 1.5 * k, up = (6 + rnd() * 9) * Math.sqrt(k);
       const i = A.add(x + Math.cos(a) * rnd() * 1.2 * k, y + 0.1, z + Math.sin(a) * rnd() * 1.2 * k, Math.cos(a) * s, up, Math.sin(a) * s,
-        1.3 + rnd() * 0.8, 0.5 * k, (1.2 + rnd() * 0.9) * k, 0.86, 0.91, 0.94, 0.45);
-      A.grav[i] = 9.8; A.drag[i] = 0.5; A.wind[i] = 1; A.bounce[i] = DIE; A.floor[i] = y - 0.2; A.streak[i] = 0.08; A.erode[i] = 0.5; A.fadeK[i] = 1.5;
+        1.1 + rnd() * 0.7, 0.4 * k, (1.3 + rnd() * 1.1) * k, 0.86, 0.91, 0.94, 0.5);
+      // Torn thinner as it flies, or the column hangs in the air as see-through balls.
+      A.grav[i] = 9.8; A.drag[i] = 0.5; A.wind[i] = 1; A.bounce[i] = DIE; A.floor[i] = y - 0.2; A.streak[i] = 0.12; A.erode[i] = 0.92; A.fadeK[i] = 1.2;
     }
     for (let n = 0; n < nDrop; n++) {
       const a = rnd() * 6.2832, s = (1.5 + rnd() * 6) * k, up = (3 + rnd() * 9) * Math.sqrt(k);
@@ -1151,7 +1152,7 @@ export class Fx {
     for (let n = 0; n < nFoam; n++) {
       const a = rnd() * 6.2832, s = (1 + rnd() * 2) * k;
       const i = A.add(x + Math.cos(a) * k, y + 0.15, z + Math.sin(a) * k, Math.cos(a) * s, 0.3, Math.sin(a) * s, 1.6 + rnd(), 0.7 * k, 2.4 * k, 0.86, 0.9, 0.93, 0.3);
-      A.drag[i] = 1.2; A.erode[i] = 0.6; A.fin[i] = 0.1;
+      A.drag[i] = 1.2; A.erode[i] = 0.92; A.fin[i] = 0.1;
     }
   }
 
