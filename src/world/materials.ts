@@ -116,6 +116,8 @@ export class CityMaterials {
   /** Mud season greys the lawns and browns the ground; high summer deepens them. Sets the tints and re-applies the night's. */
   setSeasonTint(grass: THREE.Color, ground: THREE.Color): void {
     this.grassTint.copy(grass);
+    // Low's plain light and colours made a green of the lawns that no grass is.
+    if (!this.pbr) { this.grassTint.r *= 1.12; this.grassTint.g *= 0.84; this.grassTint.b *= 1.5; }
     if (this.terrain) {
       if (!this.terrainBase) this.terrainBase = this.terrain.color.clone();
       this.terrain.color.copy(this.terrainBase).multiply(ground);

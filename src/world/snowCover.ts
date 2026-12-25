@@ -54,6 +54,10 @@ if ( uSnow.x > 0.003 ) {
     sG = vec2( mix( h10 - h00, h11 - h01, sqf.y ), mix( h01 - h00, h11 - h10, sqf.x ) ) * sqd;
     sn = sn * 0.7 + 0.3 * sn2;
   }
+  #ifdef SNOW_ROAD
+    // Where the noise is not afforded the wheel tracks still wander and fray a little, for a few sines.
+    if ( uSnow.y < 0.5 ) sn = 0.5 + 0.13 * sin( ( sW.x + sW.z ) * 0.43 ) * sin( ( sW.x - sW.z ) * 0.31 ) + 0.1 * sin( sW.x * 3.1 + 2.0 * sin( sW.z * 1.9 ) ) * sin( sW.z * 3.7 + 2.0 * sin( sW.x * 2.3 ) );
+  #endif
   // Steeper faces hold snow only once it is deep; patchy at first, from the noise.
   float up = sN.y + ( sn - 0.5 ) * 0.5 * ( 1.2 - c );
   float above = step( -0.6, sW.y );
@@ -85,6 +89,8 @@ if ( uSnow.x > 0.003 ) {
     keep += grain * 0.5 * rough;
     float s = smoothstep( 0.0, 0.18, keep ) * smoothstep( 0.55, 0.8, sN.y ) * smoothstep( 0.0, 0.18, c ) * above;
     vec3 sCol = mix( vec3( 0.36, 0.36, 0.37 ), vec3( 0.80, 0.83, 0.88 ), smoothstep( 0.12, 0.62, keep ) );
+    // Without the noise's grit a bare track was a black stripe: there it is grey slush, tracked thin.
+    if ( uSnow.y < 0.5 ) { s = max( s, 0.42 * smoothstep( 0.0, 0.18, c ) * above * ( 0.6 + 0.8 * sn ) ); }
     // What shows between is wet.
     float melt = smoothstep( 0.02, 0.3, c ) * above;
     diffuseColor.rgb *= 1.0 - 0.38 * melt;
