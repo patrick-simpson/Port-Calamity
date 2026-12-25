@@ -154,11 +154,10 @@ try {
       await A.go(-300, 330); await B.go(-290, 330); await C.go(-300, 300); await sleep(4000);
       const cars = await C.ask((g) => { const o = []; g.net.cars.shared.eachShown((n, v) => { if (v.driver === 'ai' && !v.wreck && !/police|cruiser|bus|fire|engine|truck/.test(v.spec.kind)) o.push([n, Math.hypot(v.x - g.player.x, v.z - g.player.z)]); }); return o.sort((a, b) => a[1] - b[1]).map((q) => q[0]); });
       const known = await C.ask((g, ns) => { window.__took = new Map(ns.map((n) => [n, g.net.cars.shared.carOf(n)])); return ns.length; }, cars);
-      let took = null;
-      const home = await away(async () => { took = await C.ask((g) => { for (const [n, v] of window.__took) if (v && !v.removed && v.driver === 'ai') { g.player.enter(v, true); v.vx = v.vz = 0; v.ctl.accel = 0; return { n, kind: v.spec.kind, color: v.color }; } return null; }); await C.calm(); });
+      let took = null, town = null;
+      const home = await away(async () => { took = await C.ask((g) => { for (const [n, v] of window.__took) if (v && !v.removed && v.driver === 'ai') { g.player.enter(v, true); v.vx = v.vz = 0; v.ctl.accel = 0; return { n, kind: v.spec.kind, color: v.color }; } return null; }); await C.calm(); town = took ? await numbered(A, took.n) : null; });
       // (A driver thrown out of a car is a wanted star, and the Patrol arrests whoever sits still in it: C would wake up at the station, on foot.)
       await C.calm();
-      const town = took ? await numbered(A, took.n) : null;
       const at = took ? await C.car() : null;
       if (took && at && out) { await down(C); await C.go(at.x + 4, at.z + 4); await sleep(1000); }
       const last = took ? await numbered(A, took.n) : null;
