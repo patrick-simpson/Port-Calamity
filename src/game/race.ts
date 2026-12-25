@@ -109,7 +109,7 @@ export class Racing {
 
   constructor(private readonly game: Game, private readonly markers: Markers, private readonly races: () => RaceDef[],
     private readonly isFree: () => boolean, private readonly setBusy: (id: string | null) => void) {
-    this.ui = new RaceUi();
+    this.ui = new RaceUi(() => { this.podiumUntil = 0; });
     this.gfx = new RaceGfx(game.scene);
     this.rivals = new Rivals(game);
   }
@@ -749,10 +749,12 @@ class RaceUi {
   private readonly podEl: HTMLDivElement;
   private boardHtml = '';
 
-  constructor() {
+  /** shut: the results card was tapped (a phone has no G key). */
+  constructor(shut: () => void) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     const mk = (id: string): HTMLDivElement => { const d = document.createElement('div'); d.id = id; document.body.appendChild(d); return d; };
     this.lightsEl = mk('rc-lights'); this.boardEl = mk('rc-board'); this.podEl = mk('rc-pod');
+    this.podEl.addEventListener('click', (e) => { e.stopPropagation(); shut(); });
   }
 
   /** n: red lights lit (0..3), 4: all green; -1 hides. */
@@ -784,7 +786,7 @@ class RaceUi {
     const rows = c.rows.map((r) => `<tr class="${r.me ? 'me' : ''}"><td class="p${r.place}">${r.how === 1 ? ord(r.place) : 'DNF'}</td><td class="n">${esc(r.name)}${r.me ? ' (you)' : ''}</td><td>${r.how === 1 ? fmt(r.total) : 'out'}</td><td>${r.best ? 'lap ' + fmt(r.best) : ''}</td><td>${r.cash ? money(r.cash) : ''}</td></tr>`).join('');
     e.innerHTML = `<div class="chq"></div><h2>${c.solo ? 'TIME TRIAL' : 'RACE RESULTS'}</h2><div class="sub">${esc(c.title)} · par ${fmt(c.par)}</div><table>${rows}</table>`
       + c.notes.map((n) => `<div class="note">${esc(n)}</div>`).join('')
-      + `<div class="foot">${c.pay ? `You were paid ${money(c.pay)}. ` : ''}G to close.</div>`;
+      + `<div class="foot">${c.pay ? `You were paid ${money(c.pay)}. ` : ''}Tap or press G to close.</div>`;
     e.style.display = 'block';
   }
 }
