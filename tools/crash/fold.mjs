@@ -57,13 +57,14 @@ for (const q of pages) {
     // 5
     { clear(); const c = mk('sedan'); wall(c); c.vx = 16; c.asleep = false; while (!c.dmg) V.update(1 / 60); const mid = c.fold.on; V.repair(c); const a = c.seen; V.update(1 / 60); const b = c.seen; for (let i = 0; i < 120; i++) V.update(1 / 60); out.repair = { mid, a: a === null, b: b === null, left: V.folds.length, off: c.offX, waiting: V.loose.pools.some((p) => p.pieces.some((q) => q.live && q.wait)) }; }
     { clear(); const c = mk('sedan'); wall(c); c.vx = 20; c.asleep = false; while (!c.dmg) V.update(1 / 60); V.remove(c); V.update(1 / 60); out.gone = { left: V.folds.length, waiting: V.loose.pools.some((p) => p.pieces.some((q) => q.live && q.wait)) }; }
-    // 6: what net/remote.ts does with the bytes
-    { const { c: src } = crash('sedan', 45, 60); const buf = new DataView(new ArrayBuffer(8)); cd.pack(src.dmg, buf, 0); clear();
-      const rem = await import('/src/net/remote.ts'), P = rem.Remote.prototype.showCarDamage;
-      const tell = (fresh) => { const v = V.ghost('sedan', 0x8899aa); V.ghostPose(v, S.x, S.y, S.z, 1.5708, 0, 0, 0, 0, false, false, 1 / 60);
-        const me = { dmgTail: new Uint8Array(8), dmgShown: new Uint8Array(8), dmgCar: fresh ? null : v, dmgZones: new Float32Array(4) }; me.dmgTail.set(new Uint8Array(buf.buffer)); P.call(me, v, G);
-        const D = [], off = []; for (let i = 0; i < 90; i++) { V.update(1 / 60); D.push(+v.seen.z[0].toFixed(3)); off.push(v.offX); } const parts = V.loose.alive; V.unghost(v); V.loose.clear(); return { D: D.slice(0, 7), last: D[89], off: Math.max(...off), end: off[89], parts }; };
-      out.net = { told: tell(false), fresh: tell(true) }; }
+    // 6: what net/dents.ts does with the bytes: with the dents behind them, and without, as an older page sends them
+    { const { c: src } = crash('sedan', 45, 60); const dw = await import('/src/ent/dentWire.ts'), nd = await import('/src/net/dents.ts'), T = new nd.TownDents(G, {}, new Map(), { mode: '' }, {});
+      const all = new Uint8Array(8 + dw.DENTS_MAX_BYTES); cd.pack(src.dmg, new DataView(all.buffer), 0);
+      const real = all.slice(0, 8 + dw.writeDents(src.dmg, all, 8)), zones = new Uint8Array(11); zones.set(all.subarray(0, 8)); zones[8] = dw.DENTS_UNKNOWN; clear();
+      const tell = (fresh, bytes) => { const v = V.ghost('sedan', 0x8899aa); V.ghostPose(v, S.x, S.y, S.z, 1.5708, 0, 0, 0, 0, false, false, 1 / 60);
+        T.put(v, bytes, !fresh); const n = v.dmg.dents.n;
+        const D = [], off = []; for (let i = 0; i < 90; i++) { V.update(1 / 60); D.push(+v.seen.z[0].toFixed(3)); off.push(v.offX); } const parts = V.loose.alive; V.unghost(v); V.loose.clear(); return { D: D.slice(0, 7), last: D[89], off: Math.max(...off), end: off[89], parts, n }; };
+      out.net = { told: tell(false, real), old: tell(false, zones), fresh: tell(true, real) }; }
     // 7
     { clear(); g.freeze(true); g.step(5); const c = g.drive('sedan') && G.player.seated; c.x = S.x - 12; c.z = S.z; c.h = 1.5708; c.y = c.yF = c.yR = S.y; c.vx = c.vz = 0; g.step(2);
       const x = S.x + 12, b = G.col.addBox(x, S.z - 9, x + 1, S.z + 9, S.y + 3); dead.push(() => { b.y1 = -100; });
@@ -98,7 +99,10 @@ for (const q of pages) {
   check(r.rate.every((a) => a.every((v, i) => Math.abs(v - r.rate[0][i]) <= 0.03)), p('the same end at 20, 60 and 144 frames a second'));
   check(r.repair.mid && r.repair.a && r.repair.b && r.repair.left === 0 && r.repair.off === 0 && !r.repair.waiting, p('repaired in the middle of it: whole at once'), JSON.stringify(r.repair));
   check(r.gone.left === 0 && !r.gone.waiting, p('taken away in the middle of it: nothing left behind'), JSON.stringify(r.gone));
-  check(r.net.told.D[0] < r.net.told.last * 0.8 && r.net.told.D[6] === r.net.told.last && r.net.told.off > 0.1 && r.net.told.end === 0 && r.net.told.parts > 0, p("another player's new dent folds here too"), JSON.stringify(r.net.told));
+  for (const [k, what] of [['told', "another player's new dent folds here too"], ['old', 'and so does one of which an older page sends only the zones']]) {
+    const n = r.net[k];
+    check(n.D[0] < n.last * 0.8 && n.D[6] === n.last && n.off > 0.1 && n.end === 0 && n.parts > 0 && n.n === (k === 'told' ? 1 : 0), p(what), JSON.stringify(n));
+  }
   check(r.net.fresh.D[0] === r.net.fresh.last && r.net.fresh.off === 0 && r.net.fresh.parts === 0, p('one first seen hurt is just hurt'), JSON.stringify(r.net.fresh));
   const R = r.replay, before = R.seen.filter((s) => s[0] < R.wall - 0.05 && R.seen.indexOf(s) < R.seen.findIndex((e) => e[0] >= R.wall - 0.05)), mid = R.seen.filter((s, i) => s[1] > 0 && s[1] < R.seen[R.seen.length - 1][1] * 0.98);
   check(R.hurt && R.playing && before.length > 5 && before.every((s) => s[6] === 1 && s[5] === 0), p('replay: whole on the way in, nothing in the road'), `${before.length} pictures of ${R.n}; ${JSON.stringify(before.filter((s) => s[6] !== 1 || s[5] !== 0).slice(0, 4))}, wall at ${R.wall.toFixed(2)}`);

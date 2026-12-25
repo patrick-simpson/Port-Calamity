@@ -155,10 +155,15 @@ async function open(query, q = 'high') {
     const G2 = g.game, V = G2.vehicles, s = window.__m.spot, out = []; let n = 0; G2.on('tyreBurst', () => { n++; });
     const c = V.spawn('sedan', s.x, s.z + 80, 0); c.puppet = true;
     // (Only the part of a Remote that shows the damage: no player and no label is needed.)
-    const r = Object.create(rm.Remote.prototype); r.dmgTail = new Uint8Array(8); r.dmgShown = new Uint8Array(8); r.dmgCar = null;
-    const tell = (tyres, wheelOff) => { const d = new cd.CarDamage(); d.z[0] = 0.3 + out.length * 0.01; d.tyres = tyres; d.wheelOff = wheelOff; cd.pack(d, new DataView(r.dmgTail.buffer), 0); n = 0; r.showCarDamage(c, G2); out.push(n); };
+    const pr = await import('/src/net/protocol.ts'), nd = await import('/src/net/dents.ts'), had = rm.Remote.dents;
+    rm.Remote.dents = new nd.TownDents(G2, {}, new Map(), { mode: '' }, {});
+    const r = Object.create(rm.Remote.prototype); r.dmg = null; r.dmgNew = false; r.dmgDue = 0; r.dmgCar = null;
+    const tell = (tyres, wheelOff) => {
+      const d = new cd.CarDamage(), b = new Uint8Array(8), f = new ArrayBuffer(pr.DENT_AT); d.z[0] = 0.3 + out.length * 0.01; d.tyres = tyres; d.wheelOff = wheelOff; cd.pack(d, new DataView(b.buffer), 0);
+      pr.writeDmgTail(f, b); n = 0; r.hearDamage(f, out.length * 1000); r.showCarDamage(c, out.length * 1000 + 500); out.push(n);
+    };
     tell(1, 0); tell(1, 0); tell(3, 0); tell(8, 8);
-    V.remove(c); return out;
+    V.remove(c); rm.Remote.dents = had; return out;
   });
   check(far.join() === '0,0,1,0', 'a new flat on another player\'s car bangs once; an old flat and a lost wheel do not', far.join());
 

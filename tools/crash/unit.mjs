@@ -8,6 +8,8 @@
 //  3. On every car model as it is in public/models: the roof and the pillars move no more than 2 inches in a crash, and no
 //     part of the skin is pushed through another by six dents at once.
 //  4. Nonsense in never makes nonsense out, and a hit makes no garbage.
+//  6. As bytes for the other players (src/ent/dentWire.ts, src/net/protocol.ts): right to 3.5 inches, the same bytes when written
+//     again, short enough for the service, nonsense held to what a dent can be, and an older page's reader is not disturbed.
 //  5. The row number, paint finish and dust come back out of the one number they share; a car is never given another's row.
 // What drives a car is bench.mjs's: nothing here may touch it, and carDamage.ts is not loaded.
 
@@ -23,12 +25,12 @@ const check = (ok, what, detail = '') => { if (!ok) bad++; console.log(`${ok ? '
 const tmp = mkdtempSync(path.join(tmpdir(), 'pc-dents-'));
 const load = async (name) => {
   // (The table needs three only for the textures themselves.)
-  const text = readFileSync(path.join(ROOT, `src/ent/${name}.ts`), 'utf8').replace("import * as THREE from 'three';", 'const THREE = { DataTexture: class { constructor(d) { this.image = d; } } };').replace("'./dents'", "'./dents.mjs'");
-  const f = path.join(tmp, name + '.mjs');
+  const text = readFileSync(path.join(ROOT, `src/${name.includes('/') ? name : 'ent/' + name}.ts`), 'utf8').replace("import * as THREE from 'three';", 'const THREE = { DataTexture: class { constructor(d) { this.image = d; } } };').replace("'./dents'", "'./dents.mjs'");
+  const f = path.join(tmp, path.basename(name) + '.mjs');
   writeFileSync(f, transformSync(text, { loader: 'ts', format: 'esm' }).code);
   return import(pathToFileURL(f).href);
 };
-const D = await load('dents'), T = await load('dentTex');
+const D = await load('dents'), T = await load('dentTex'), W = await load('dentWire'), P = await load('net/protocol');
 rmSync(tmp, { recursive: true, force: true });
 const { Dents, fold, foldAt, foldZone, dentRow, dentPush, pushAt, ROW_N, ROW_HEAD, DENT_N, MAX_DENTS } = D;
 const MPH = 0.44704, IN = 0.0254, HL = 2.3, HW = 0.92;
@@ -163,6 +165,43 @@ function put(row, n, belt, p) {
   seen(); if (seen(B)) missed.push('another model'); if (seen(B, 1.1)) missed.push('another stretch'); if (seen(B, 1.1, true)) missed.push('burnt'); if (seen(B, 1.1, true, mk())) missed.push('repaired and hurt again');
   seen(); u.row(c2, 5, 1); if (seen()) missed.push('another car');
   check(!missed.length, 'a row is worked out again after every kind of change, and not otherwise', missed.join(', '));
+}
+
+// 6. the wire
+{
+  const hurt = () => ({ dents: new Dents(), ex: new Float32Array(2) }), m = shapeOf('sedan'), ra = new Float32Array(ROW_N), rb = new Float32Array(ROW_N), buf = new Uint8Array(W.DENTS_MAX_BYTES + 4), again = new Uint8Array(W.DENTS_MAX_BYTES + 4);
+  let worst = 0, unlike = 0, longest = 0, off = 0;
+  for (let k = 0; k < 3000; k++) {
+    const d = hurt(), e = hurt(); d.dents.own = true; d.ex[0] = rnd() * 0.5;
+    for (let i = 0; i < 1 + k % 8; i++) { const a = rnd() * 6.283; if (i & 1) foldAt(d.dents, (rnd() * 2 - 1) * HW, (rnd() * 2 - 1) * HL, HL, HW, 4 + rnd() * 25, 0.1 + rnd()); else fold(d.dents, Math.sin(a), Math.cos(a), (rnd() - 0.5) * 2, 0.1 + rnd() * 1.1, 4 + rnd() * 25, HL, HW); }
+    const n = W.writeDents(d, buf, 2); longest = Math.max(longest, n);
+    if (W.dentsLength(buf.subarray(0, 2 + n), 2) !== n) off++;
+    W.readDents(e, buf, 2);
+    if (W.writeDents(e, again, 2) !== n || again.subarray(2, 2 + n).some((v, i) => v !== buf[2 + i])) unlike++;
+    const na = dentRow(d.dents, m, 1, 1, ra), nb = dentRow(e.dents, m, 1, 1, rb);
+    // (Each dent alone: the plan's measure of how far the rounding moves a point.)
+    for (let j = 0; j < 6; j++) { const p = [(rnd() * 2 - 1) * HW, rnd() * 1.4, (rnd() * 2 - 1) * HL], i = Math.floor(rnd() * d.dents.n), one = (t) => { const q = hurt().dents; q.a.set(t.a.subarray(i * DENT_N, (i + 1) * DENT_N)); q.n = 1; return q; };
+      if (!d.dents.n) continue;
+      dentRow(one(d.dents), m, 1, 1, ra); dentRow(one(e.dents), m, 1, 1, rb); const a = put(ra, 1, m.belt, p), b = put(rb, 1, m.belt, p); worst = Math.max(worst, Math.hypot(a[0] - b[0], a[2] - b[2]) / IN); }
+    if (na !== nb) off++;
+  }
+  check(worst <= 3.5 && off === 0, 'sent and read, a dent moves no point by more than 3.5 inches', `${worst.toFixed(2)} in`);
+  check(unlike === 0, 'what was read is written as the same bytes again', `${unlike} not`);
+  let wrong = 0, taken = 0;
+  for (let k = 0; k < 20000; k++) {
+    const b = Uint8Array.from({ length: (rnd() * 45) | 0 }, () => rnd() * 256); if (b.length && rnd() < 0.8) b[0] = rnd() * 8;
+    const l = W.dentsLength(b, 0); if (!l) continue; taken++;
+    const e = hurt(); W.readDents(e, b, 0); dentRow(e.dents, m, 1, 1, rb);
+    const a = e.dents.a, n = e.dents.n;
+    if (l > b.length || n > MAX_DENTS || ![...a, ...rb, ...e.ex].every(Number.isFinite)) wrong++;
+    for (let i = 0; i < n; i++) { const o = i * DENT_N; if (Math.abs(Math.hypot(a[o + 2], a[o + 3]) - 1) > 1e-5 || a[o + 5] < 0 || a[o + 5] > 0.931 || a[o + 4] < 0.09 || a[o + 4] > 1.2001 || Math.abs(a[o]) > 6.36 || Math.abs(a[o + 1]) > 6.36) wrong++; }
+  }
+  check(wrong === 0 && taken > 2000, 'made-up bytes never give a dent that cannot be', `${taken} taken, ${wrong} wrong`);
+  const f = P.encodeDents(P.DentCar.Traffic, 200, true, new Uint8Array(8 + longest).fill(7), 8 + longest), g = P.decodeDents(f);
+  check(longest === W.DENTS_MAX_BYTES && f.byteLength <= P.MAX_PLAYER_FRAME_BYTES && P.DENT_FRAME_MAX === P.DENT_AT + 1 + longest && P.DENT_FRAME_MAX <= 87 && g.cls === 1 && g.car === 200 && g.news && g.bytes.length === 8 + longest, 'the longest messages fit', `${P.DENT_FRAME_MAX} bytes behind a state, ${f.byteLength} by themselves, of ${P.MAX_PLAYER_FRAME_BYTES}`);
+  const st = new ArrayBuffer(P.DENT_FRAME_MAX), eight = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]), out = new Uint8Array(8), s = P.blankPlayerState(); s.x = 12; s.mode = 2; s.vehicle = 3;
+  P.encodePlayerState(s, st); P.writeDmgTail(st, eight); new Uint8Array(st).fill(0xaa, P.DENT_AT + 1); new Uint8Array(st)[P.DENT_AT] = P.DENT_MARK;
+  check(P.readDmgTail(st, out) && out.join() === eight.join() && P.decodePlayerState(st).x === 12, 'an older page reads the same eight bytes from the longer frame');
 }
 
 console.log(bad ? `${bad} FAILED` : 'ALL PASS');
