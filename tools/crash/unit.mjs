@@ -8,16 +8,18 @@
 //  3. On every car model as it is in public/models: the roof and the pillars move no more than 2 inches in a crash, and no
 //     part of the skin is pushed through another by six dents at once.
 //  4. Nonsense in never makes nonsense out, and a hit makes no garbage.
-//  6. As bytes for the other players (src/ent/dentWire.ts, src/net/protocol.ts): right to 3.5 inches, the same bytes when written
+//  6. As bytes for the other players (src/ent/dentWire.ts, src/net/protocol.ts, src/net/dents.ts): right to 3.5 inches, the same bytes when written
 //     again, short enough for the service, nonsense held to what a dent can be, and an older page's reader is not disturbed.
+//  7. What takes them in behind another player's state frame (src/net/remote.ts, src/net/dents.ts), with made-up bytes: what is not
+//     dents is as if nothing had been sent, and the car shown never gets a dent that cannot be nor bytes too long to hand on.
 //  5. The row number, paint finish and dust come back out of the one number they share; a car is never given another's row.
-// What drives a car is bench.mjs's: nothing here may touch it, and carDamage.ts is not loaded.
+// What drives a car is bench.mjs's: nothing here may touch it.
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { transformSync } from 'esbuild';
+import { buildSync, transformSync } from 'esbuild';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let bad = 0;
@@ -31,7 +33,6 @@ const load = async (name) => {
   return import(pathToFileURL(f).href);
 };
 const D = await load('dents'), T = await load('dentTex'), W = await load('dentWire'), P = await load('net/protocol');
-rmSync(tmp, { recursive: true, force: true });
 const { Dents, fold, foldAt, foldZone, dentRow, dentPush, pushAt, ROW_N, ROW_HEAD, DENT_N, MAX_DENTS } = D;
 const MPH = 0.44704, IN = 0.0254, HL = 2.3, HW = 0.92;
 let seed = 7;
@@ -197,11 +198,47 @@ function put(row, n, belt, p) {
     for (let i = 0; i < n; i++) { const o = i * DENT_N; if (Math.abs(Math.hypot(a[o + 2], a[o + 3]) - 1) > 1e-5 || a[o + 5] < 0 || a[o + 5] > 0.931 || a[o + 4] < 0.09 || a[o + 4] > 1.2001 || Math.abs(a[o]) > 6.36 || Math.abs(a[o + 1]) > 6.36) wrong++; }
   }
   check(wrong === 0 && taken > 2000, 'made-up bytes never give a dent that cannot be', `${taken} taken, ${wrong} wrong`);
-  const f = P.encodeDents(P.DentCar.Traffic, 200, true, new Uint8Array(8 + longest).fill(7), 8 + longest), g = P.decodeDents(f);
-  check(longest === W.DENTS_MAX_BYTES && f.byteLength <= P.MAX_PLAYER_FRAME_BYTES && P.DENT_FRAME_MAX === P.DENT_AT + 1 + longest && P.DENT_FRAME_MAX <= 87 && g.cls === 1 && g.car === 200 && g.news && g.bytes.length === 8 + longest, 'the longest messages fit', `${P.DENT_FRAME_MAX} bytes behind a state, ${f.byteLength} by themselves, of ${P.MAX_PLAYER_FRAME_BYTES}`);
   const st = new ArrayBuffer(P.DENT_FRAME_MAX), eight = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]), out = new Uint8Array(8), s = P.blankPlayerState(); s.x = 12; s.mode = 2; s.vehicle = 3;
   P.encodePlayerState(s, st); P.writeDmgTail(st, eight); new Uint8Array(st).fill(0xaa, P.DENT_AT + 1); new Uint8Array(st)[P.DENT_AT] = P.DENT_MARK;
   check(P.readDmgTail(st, out) && out.join() === eight.join() && P.decodePlayerState(st).x === 12, 'an older page reads the same eight bytes from the longer frame');
+}
+
+// 7. taking them in (loaded only here: the garbage counted above must be the hits' own)
+const N = await (async () => {
+  const f = path.join(tmp, 'net.mjs');
+  buildSync({ stdin: { contents: "export { Remote } from './src/net/remote'; export { TownDents, DentCar, encodeDents, decodeDents } from './src/net/dents'; export { CarDamage } from './src/ent/carDamage';", resolveDir: ROOT, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: f, logLevel: 'error', define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' } });
+  globalThis.location ??= { search: '', hostname: '', href: 'http://localhost/' };
+  return import(pathToFileURL(f).href);
+})();
+rmSync(tmp, { recursive: true, force: true });
+{
+  const longest = W.writeDents(((d) => { d.dents.own = true; d.dents.n = MAX_DENTS; return d; })(new N.CarDamage()), new Uint8Array(99), 0), f = N.encodeDents(N.DentCar.Traffic, 200, true, new Uint8Array(8 + longest).fill(7), 8 + longest), g = N.decodeDents(f);
+  check(longest === W.DENTS_MAX_BYTES && f.byteLength <= P.MAX_PLAYER_FRAME_BYTES && P.DENT_FRAME_MAX === P.DENT_AT + 1 + longest && P.DENT_FRAME_MAX <= 87 && g.cls === 1 && g.car === 200 && g.news && g.bytes.length === 8 + longest, 'the longest messages fit', `${P.DENT_FRAME_MAX} bytes behind a state, ${f.byteLength} by themselves, of ${P.MAX_PLAYER_FRAME_BYTES}`);
+  const { Remote, TownDents, CarDamage } = N, all8 = [100, 0, 0, 0, 0, 0, 0, 0];
+  const heard = () => ({ dmg: null, dmgNew: false, dmgDue: 0, hear(tail, eight = all8) { const b = new Uint8Array(P.DENT_AT + tail.length); b[P.PLAYER_STATE_BYTES] = P.DMG_MARK; b.set(eight, P.PLAYER_STATE_BYTES + 1); b.set(tail, P.DENT_AT); Remote.prototype.hearDamage.call(this, b.buffer, 0); return this.dmg; } });
+  const M = P.DENT_MARK, dent = [10, 40, 0, 200, 100, 0], good = [M, 1, 0, 0, ...dent];
+  const h = heard(), is = (a, b) => !!a && a.join() === b.join();
+  check(is(h.hear([]), [...all8, 255, 0, 0]) && is(h.hear(good), [...all8, 1, 0, 0, ...dent]) && is(h.hear([], [90, 0, 0, 0, 0, 0, 0, 0]), [90, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, ...dent]) && is(h.hear([], [0, 0, 0, 0, 0, 0, 0, 0]), [0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0]), "a player's dents are kept from frame to frame until all is well again");
+  const lies = [[M, 200, 0, 0, ...dent], [M, 6, 255, 255, 9, 9], [M, 7, 0, 0, ...Array(42).fill(9)], [M], [M, 1], [M, 0, 0], [M + 1, 1, 0, 0, ...dent]], wrong = [];
+  for (const t of lies) { const q = heard(); if (!is(q.hear(t), [...all8, 255, 0, 0])) wrong.push(t.slice(0, 4).join()); q.hear(good); if (!is(q.hear(t), [...all8, 1, 0, 0, ...dent])) wrong.push('after good ones ' + t.slice(0, 4).join()); }
+  if (!is(heard().hear([...good, 1, 2, 3, 4, 5]), [...all8, 1, 0, 0, ...dent])) wrong.push('more behind them');
+  check(wrong.length === 0, 'what is not dents is as if none had been sent, and what is behind them is dropped', wrong.join(' | '));
+  const town = Object.create(TownDents.prototype); Object.assign(town, { stats: { put: 0 }, game: { vehicles: { brace() {}, showDamage() {} } } });
+  const fine = (c) => { const d = c.dmg; if (!d) return true; const n = W.writeDents(d, new Uint8Array(4000), 0); return d.dents.n <= MAX_DENTS && [...d.dents.a, ...d.ex, ...d.z].every(Number.isFinite) && n <= W.DENTS_MAX_BYTES; };
+  let off = 0, put = 0;
+  for (let k = 0; k < 20000; k++) {
+    const c = { dmg: null, hurtAt: 0, puppet: !!(k & 1) }, q = heard();
+    for (let j = 0; j < 3; j++) {
+      const t = Uint8Array.from({ length: (rnd() * 60) | 0 }, () => rnd() * 256); if (rnd() < 0.9) t[0] = M; if (rnd() < 0.7) t[1] = rnd() * 9;
+      const b = q.hear(t, Array.from({ length: 8 }, () => rnd() * 256)); if (b.length > 8 + W.DENTS_MAX_BYTES) off++;
+      town.put(c, b, !!(j & 1)); town.put(c, Uint8Array.from([...all8, ...t.subarray(1)]), false); if (c.dmg && c.dmg.dents.n) put++;
+      if (!fine(c)) off++;
+    }
+  }
+  const whole = { dmg: new CarDamage(), hurtAt: 0, puppet: true };
+  for (const t of lies) town.put(whole, Uint8Array.from([...all8, ...t.slice(1)]), false);
+  // (A count of 1 behind a wrong mark is dents all the same when it is handed over bare.)
+  check(off === 0 && put > 5000 && whole.dmg.dents.n <= 1, 'made-up bytes behind a state frame never put a dent on a car that cannot be, or more than can be sent on', `${put} put, ${off} wrong`);
 }
 
 console.log(bad ? `${bad} FAILED` : 'ALL PASS');

@@ -12,6 +12,15 @@ export const MAX_DENTS = 6, DENT_N = 6;
 export const WIDE = 1.2, NARROW = 0.35;
 const END_MAX = 0.9, SIDE_MAX = 0.38;
 
+/** As bytes for the others (dentWire.ts): the count that says none are known, the bytes before the dents, and the bytes of each. */
+export const DENTS_UNKNOWN = 0xff, DENTS_HEAD = 3, DENT_WIRE = 6;
+/** How many bytes the dents at `o` of `b` take; 0 when they are not well formed. */
+export function dentsLength(b: Uint8Array, o: number): number {
+  if (o + DENTS_HEAD > b.length) return 0;
+  const n = b[o] === DENTS_UNKNOWN ? 0 : b[o], l = DENTS_HEAD + n * DENT_WIRE;
+  return n > MAX_DENTS || o + l > b.length ? 0 : l;
+}
+
 export class Dents {
   readonly a = new Float32Array(MAX_DENTS * DENT_N);
   n = 0;

@@ -8,9 +8,10 @@
 // What was read and is written again gives the same bytes: that is how a page sees that it has a car's dents already.
 
 import type { CarDamage } from './carDamage';
-import { DENT_N, MAX_DENTS, WIDE } from './dents';
+import { DENTS_HEAD, DENTS_UNKNOWN, DENT_N, DENT_WIRE, MAX_DENTS, WIDE, dentsLength } from './dents';
 
-export const DENTS_UNKNOWN = 0xff, DENTS_HEAD = 3, DENT_WIRE = 6;
+// (That one is in dents.ts because every state frame that comes in is held to it, before this file has been fetched.)
+export { DENTS_UNKNOWN, dentsLength };
 /** The most writeDents() writes. */
 export const DENTS_MAX_BYTES = DENTS_HEAD + MAX_DENTS * DENT_WIRE;
 const STEP = 0.05, DEEP = 0.9, TURN = Math.PI * 2 / 256;
@@ -32,13 +33,6 @@ export function writeDents(d: CarDamage | null, out: Uint8Array, o: number): num
     out[p + 3] = Math.max(1, u8(a[k + 5] / DEEP * 255)); out[p + 4] = u8(a[k + 4] / WIDE * 255); out[p + 5] = 0;
   }
   return p - o;
-}
-
-/** How many bytes the dents at `o` of `b` take; 0 when they are not well formed. */
-export function dentsLength(b: Uint8Array, o: number): number {
-  if (o + DENTS_HEAD > b.length) return 0;
-  const n = b[o] === DENTS_UNKNOWN ? 0 : b[o], l = DENTS_HEAD + n * DENT_WIRE;
-  return n > MAX_DENTS || o + l > b.length ? 0 : l;
 }
 
 /** The dents at `o` of `b` (dentsLength() has passed them) into `d`, every number held to what a dent can be. */

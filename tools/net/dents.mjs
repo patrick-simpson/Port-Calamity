@@ -57,6 +57,7 @@ const said = (v) => v ? `${v.kind} zones ${v.zones.join('/')}, ${v.dents.length}
 const until = async (get, ok, ms = 12000) => { let v = null; const t0 = Date.now(); await wait(async () => ok(v = await get()), ms, 150); return { v, ok: ok(v), ms: Date.now() - t0 }; };
 const street = (t, p, r = 3) => () => D(t, 'return d.street(a[0], a[1], a[2]);', p.x, p.z, r);
 const ghost = (t, p, r = 6) => () => D(t, 'return d.ghost(a[0], a[1], a[2]);', p.x, p.z, r);
+const held = (t, p) => t.page.evaluate(([x, z]) => window.__d.show(window.__d.near(window.__game.game.net.held.list(), x, z, 6)), [p.x, p.z]);
 const mine = (t) => D(t, 'return d.mine();');
 const stats = async (t) => (await t.net()).dents;
 const shot = async (t, name, p) => {
@@ -162,8 +163,17 @@ try {
       const get = () => L.page.evaluate(([x, z]) => window.__d.show(window.__d.near(window.__game.game.net.held.list(), x, z, 6)), [j.x, j.z]);
       const r = await until(get, (v) => same(v, h)); check(r.ok, "and the job's van", said(r.v));
     }
-    await D(A, 'window.__held.held = false; ');
     await L.leave();
+    // The job takes that van away and stands a whole one of the same kind and color there: at once, and after a moment without any.
+    for (const gap of [0, 300, 1500]) {
+      const dented = await until(() => held(B, j), (v) => !!v && v.dents.length > 0);
+      if (gap === 0) await D(A, 'const o = window.__held, v = g.vehicles.spawn("van", a[0], a[1], 0, o.color); v.driver = null; v.held = true; o.held = false; g.vehicles.remove(o); window.__held = v;', j.x, j.z);
+      else { await D(A, 'const o = window.__held; o.held = false; g.vehicles.remove(o);'); await sleep(gap); await D(A, 'const v = g.vehicles.spawn("van", a[0], a[1], 0, a[2]); v.driver = null; v.held = true; window.__held = v;', j.x, j.z, await D(A, 'return window.__held.color;')); }
+      await sleep(1500);
+      for (const t of [B, C]) { const v = await held(t, j); check(dented.ok && !!v && v.clean, `a job stands a new van where its dented one was, ${gap ? `${gap} ms later` : 'at once'}: it is whole on ${t.tag}`, said(v)); }
+      await D(A, 'd.knock(window.__held, 9, 0, -window.__held.hw, 0.6);'); await sleep(1500);
+    }
+    await D(A, 'window.__held.held = false; ');
     // 7. The town's own: a parked car a guest rams, and one of the traffic's.
     { let k = 0; for (const t of all) await t.go(TOWN.x, TOWN.z + 2 * k++); }
     await wait(async () => !!(await B.ask(pickParked, [TOWN.x, TOWN.z, 5, 120, []])), 20000);
@@ -203,7 +213,9 @@ try {
       const locals = (t) => D(t, 'const o = {}; for (const e of g.todo.derby.ents.values()) if (e.ai && e.car) o[e.id] = d.show(e.car); return o;');
       await sleep(9000);
       const dbl = await B.page.evaluate(() => { const g = window.__game.game, h = g.net.held.list(); return [...g.todo.derby.ents.values()].filter((e) => e.ai && e.car && h.some((v) => v.visible !== false && Math.hypot(v.x - e.car.x, v.z - e.car.z) < 1.5)).length; });
-      note(`the locals also in the list of held cars, on B: ${dbl}; events ${JSON.stringify(await stats(A))}`);
+      check(dbl === 0, 'none of the locals is drawn twice on B', `${dbl}; events ${JSON.stringify(await stats(A))}`);
+      const past = await C.page.evaluate(() => window.__game.game.net.held.list().filter((v) => Math.hypot(v.x + 421, v.z + 70) < 40).map((v) => window.__d.show(v)));
+      check(past.length > 0 && past.every((v) => v.own && v.dents.length > 0), 'C, who only drives past, is shown them with their dents', `${past.filter((v) => v.dents.length > 0).length} of ${past.length}`);
       await till(A, (r) => r.phase === 'podium', 40000); await sleep(1500);
       let la, lb, ids, ok; const t0 = Date.now();
       await wait(async () => { la = await locals(A); lb = await locals(B); ids = Object.keys(la); ok = ids.filter((n) => same(lb[n], la[n]) || (la[n].dents.length === 0 && lb[n] && lb[n].dents.length === 0)); return ids.length > 0 && ok.length === ids.length; }, 8000, 400);

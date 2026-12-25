@@ -19,11 +19,31 @@ import type { Vehicle } from '../core/api';
 import { CarDamage, DAMAGE_BYTES, copyHurt, damageOf, pack, unpack } from '../ent/carDamage';
 import { DENTS_MAX_BYTES, DENTS_UNKNOWN, dentsLength, readDents, writeDents } from '../ent/dentWire';
 import { DENT_N, MAX_DENTS, foldZone } from '../ent/dents';
-import { DentCar, encodeDents, decodeDents, frameSender } from './protocol';
+import { FRAME_HEADER_BYTES, Frame, MAX_PLAYER_FRAME_BYTES, PlayerEvent, frameSender, makeFrame } from './protocol';
 import type { Connection } from './conn';
 import { INTERP_MS, type Remote } from './remote';
 import type { SharedTraffic } from './shared';
 import type { TownHeld } from './held';
+
+// The event (Dec 24), 6 + 8 + 3 to 39 bytes: the damage of a car nobody in town is driving, drawn and nothing else.
+//   0 kind  1 id  2 PlayerEvent.Dents  3 whose list u8 (DentCar; bit 7: it has happened just now, so show it happening)
+//   4 the car's number in that list u16  6 ent/carDamage.ts pack(), 8 bytes  14 ent/dentWire.ts, up to 39 bytes
+// A page that does not know code 30 hands it to the weapons code, which ignores codes it does not know: no new version.
+export const DentCar = { /** The host's, by their number in the traffic frames. */ Traffic: 1, /** The sender's held cars, by slot. */ Held: 2, /** The locals in the sender's derby: their number, and above it (times 256) one more than their slot among the held cars, 0 without one. */ Derby: 3 } as const;
+const DENT_CAR_HEAD = 6, DENT_NEWS = 0x80;
+export function encodeDents(cls: number, car: number, news: boolean, bytes: Uint8Array, n: number): ArrayBuffer {
+  const buf = makeFrame(Frame.Event, DENT_CAR_HEAD - FRAME_HEADER_BYTES + n), d = new DataView(buf);
+  d.setUint8(2, PlayerEvent.Dents); d.setUint8(3, cls | (news ? DENT_NEWS : 0)); d.setUint16(4, car, true);
+  new Uint8Array(buf, DENT_CAR_HEAD).set(bytes.subarray(0, n));
+  return buf;
+}
+/** `bytes` is a copy; whether they are well formed is the reader's to see (dentsLength). */
+export function decodeDents(buf: ArrayBuffer): { id: number; cls: number; news: boolean; car: number; bytes: Uint8Array } | null {
+  if (buf.byteLength <= DENT_CAR_HEAD || buf.byteLength > MAX_PLAYER_FRAME_BYTES) return null;
+  const d = new DataView(buf), c = d.getUint8(3), cls = c & ~DENT_NEWS;
+  if (d.getUint8(0) !== Frame.Event || d.getUint8(2) !== PlayerEvent.Dents || cls < 1 || cls > 3) return null;
+  return { id: d.getUint8(1), cls, news: c >= DENT_NEWS, car: d.getUint16(4, true), bytes: new Uint8Array(buf.slice(DENT_CAR_HEAD)) };
+}
 
 /** What of ent/vehicle.ts this needs. */
 interface Cars { brace(v: Vehicle): void; showDamage(v: Vehicle, dropped: number, burst: number, was: ArrayLike<number>, at: number): void }
@@ -45,11 +65,13 @@ const _b = new Uint8Array(MAX), _v = new DataView(_b.buffer), _z = new Float32Ar
 /** All of a car's damage as it goes to the others, into _b. Returns how many bytes. */
 function whole(d: CarDamage | null): number { pack(d, _v, 0); return DAMAGE_BYTES + writeDents(d, _b, DAMAGE_BYTES); }
 const differs = (a: Uint8Array, b: Uint8Array, n: number): boolean => { for (let i = 0; i < n; i++) if (a[i] !== b[i]) return true; return false; };
+/** Is it eight bytes and then dents, and nothing else? Whatever comes from another browser is asked this before it is read. */
+const formed = (b: Uint8Array): boolean => b.length > DAMAGE_BYTES && dentsLength(b, DAMAGE_BYTES) === b.length - DAMAGE_BYTES;
 /** Nothing wrong with it at all. */
 const spotless = (b: Uint8Array): boolean => { for (let i = 0; i < DAMAGE_BYTES + 3; i++) if (b[i] !== 0 && !(i === DAMAGE_BYTES && b[i] === DENTS_UNKNOWN)) return false; return true; };
 
-/** Whose, where in the list, and what was last said of one car. */
-interface Mine { v: Vehicle; cls: number; car: number; sent: Uint8Array; n: number; at: number; era: number; news: boolean; due: boolean; far: number; seen: number }
+/** Whose, where in the list, and what was last said of one car. `gone`: when it was last there, if it is not now. */
+interface Mine { gone: number; v: Vehicle; cls: number; car: number; sent: Uint8Array; n: number; at: number; era: number; news: boolean; due: boolean; far: number; seen: number }
 /** `v`: the car it is on, `last` the one it was on last. `due`: when to put it there, 0 once done. */
 interface Told { cls: number; from: number; car: number; b: Uint8Array; v: Vehicle | null; last: Vehicle | null; at: number; due: number; news: boolean }
 
@@ -61,6 +83,7 @@ export class TownDents {
   private era = 1;
   private readonly seen = new Set<number>();
   private seq = 0;
+  private readonly locals = new Set<Vehicle>();
   private readonly times = new Float64Array(EVENTS_PER_S).fill(-1e9);
   private lookAt = 0;
   // This player's own car.
@@ -105,7 +128,7 @@ export class TownDents {
    */
   put(v: Vehicle, b: Uint8Array, news: boolean): void {
     const c = v as Hurt;
-    if (!('dmg' in c)) return;
+    if (!('dmg' in c) || !formed(b)) return;
     let d = c.dmg;
     const bare = spotless(b), vs = this.game.vehicles as unknown as Cars;
     if (d === null ? bare : whole(d) === b.length && !differs(_b, b, b.length)) return;
@@ -138,23 +161,31 @@ export class TownDents {
 
   event(buf: ArrayBuffer, now: number): void {
     const m = decodeDents(buf), from = frameSender(buf);
-    if (!m || !this.remotes.has(from) || m.bytes.length < DAMAGE_BYTES || dentsLength(m.bytes, DAMAGE_BYTES) !== m.bytes.length - DAMAGE_BYTES) return;
+    if (!m || !this.remotes.has(from) || !formed(m.bytes)) return;
     // The town's cars from its host alone; the other two are looked up among the sender's own.
     if (m.cls === DentCar.Traffic && (from !== this.conn.host || this.shared.mode !== 'guest')) return;
     this.stats.got++; this.stats.bytesGot += buf.byteLength;
-    const key = `${m.cls}.${m.cls === DentCar.Traffic ? 0 : from}.${m.car}`, old = this.told.get(key);
+    const key = `${m.cls}.${m.cls === DentCar.Traffic ? 0 : from}.${m.cls === DentCar.Derby ? m.car & 255 : m.car}`, old = this.told.get(key);
     // (What has just happened is shown when the car is shown there: as far in the past as everything else.)
     const t: Told = { cls: m.cls, from, car: m.car, b: m.bytes, v: old?.v ?? null, last: old?.last ?? null, at: now, due: 0, news: m.news || (!!old && old.due > now && old.news) };
-    t.due = old && old.due > now ? old.due : t.news ? now + INTERP_MS : now;
-    // (Nobody saw it happen to a car that is not shown here yet.)
-    if (t.news && this.find(t) === null) t.news = false;
+    // (Nobody saw it happen to a car that is not shown here yet. A held one that is may be about to give its slot to another: held.ts
+    // shows its lists as late as that, and these are the dents of whichever is there by then.)
+    const here = this.find(t) !== null;
+    if (!here) t.news = false;
+    t.due = old && old.due > now ? old.due : t.news || (here && t.cls === DentCar.Held) ? now + INTERP_MS : now;
     this.told.set(key, t);
   }
 
   private find(t: Told): Vehicle | null {
     if (t.cls === DentCar.Traffic) return this.shared.carOf(t.car);
     if (t.cls === DentCar.Held) return this.held.shownAt(t.from, t.car);
-    return this.game.todo.derby.localCar(t.from, t.car);
+    // A derby's local: as the derby draws it for who is in it, and as a held car for who drives past.
+    return this.game.todo.derby.localCar(t.from, t.car & 255) ?? (t.car > 255 ? this.held.shownAt(t.from, (t.car >> 8) - 1) : null);
+  }
+  /** Is that held car of another player's a local in a derby this player is in, so drawn already (held.ts)? */
+  inDerby(id: number, slot: number): boolean {
+    for (const t of this.told.values()) if (t.cls === DentCar.Derby && t.from === id && t.car >> 8 === slot + 1 && this.game.todo.derby.localCar(id, t.car & 255)) return true;
+    return false;
   }
 
   private show(now: number): void {
@@ -166,7 +197,8 @@ export class TownDents {
       if (v === null) {
         // Gone, or not here yet.
         if (t.v !== null) { t.v = null; t.at = now; }
-        if (now - t.at > WAIT_MS) this.told.delete(k);
+        // (One of a player's own that has left the list: whatever stands in that slot next is told of afresh.)
+        if (now - t.at > WAIT_MS || (t.due === 0 && t.cls !== DentCar.Traffic)) this.told.delete(k);
         continue;
       }
       // The same car put here afresh (this player's own reset, a crew joined) is dented again; another one that has got its number is not.
@@ -179,14 +211,14 @@ export class TownDents {
   // ── The cars that are this browser's to speak for ───────────────────────────
 
   private readonly look = (cls: number, car: number, v: Vehicle): void => {
-    const d = damageOf(v), key = cls * 1000 + car;
+    const d = damageOf(v), key = cls * 65536 + (cls === DentCar.Derby ? car & 255 : car);
     let m = this.mine.get(key);
-    if (m && m.v !== v) {
-      // Another car under that number: the others must forget the last one's dents.
-      m.v = v; m.news = false; m.era = 0;
+    if (m && (m.v !== v || m.gone || m.car !== car)) {
+      // Another car under that number, or the same one back: the others must forget the last one's dents, or have forgotten them.
+      m.v = v; m.car = car; m.gone = 0; m.news = false; m.era = 0;
     } else if (!m) {
       if (d === null) return;
-      this.mine.set(key, m = { v, cls, car, sent: new Uint8Array(MAX), n: 0, at: -1e9, era: 0, news: this.game.time - (v as Hurt).hurtAt < JUST_S, due: false, far: 0, seen: 0 });
+      this.mine.set(key, m = { gone: 0, v, cls, car, sent: new Uint8Array(MAX), n: 0, at: -1e9, era: 0, news: this.game.time - (v as Hurt).hurtAt < JUST_S, due: false, far: 0, seen: 0 });
     }
     m.seen = this.seq;
     const n = whole(d), changed = n !== m.n || differs(_b, m.sent, n);
@@ -209,9 +241,16 @@ export class TownDents {
     for (const r of this.remotes.values()) if (r.seen && !seen.has(r.id)) { seen.add(r.id); this.era++; }
     for (const id of seen) if (!this.remotes.has(id)) seen.delete(id);
     if (this.shared.mode === 'host') this.shared.eachMine((car, v) => this.look(DentCar.Traffic, car, v));
-    if (this.shared.town) this.held.eachMine((car, v) => this.look(DentCar.Held, car, v));
-    this.game.todo.derby.eachLocal((car, v) => this.look(DentCar.Derby, car, v));
-    for (const [k, m] of this.mine) if (m.seen !== this.seq) this.mine.delete(k);
+    // (A derby's locals are held cars too: told of once, with their slot in that list.)
+    const inTown = this.shared.town, locals = this.locals;
+    locals.clear();
+    this.game.todo.derby.eachLocal((n, v) => { locals.add(v); this.look(DentCar.Derby, n | (inTown ? this.held.slotOf(v) + 1 & 255 : 0) << 8, v); });
+    if (inTown) this.held.eachMine((car, v) => { if (!locals.has(v)) this.look(DentCar.Held, car, v); });
+    for (const [k, m] of this.mine) if (m.seen !== this.seq) {
+      // A dented one of this player's own that has gone is kept in mind a while: a whole one in its slot is news to the others.
+      m.due = false; m.gone ||= now;
+      if (m.cls !== DentCar.Held || now - m.gone > 2 * WAIT_MS || spotless(m.sent)) this.mine.delete(k);
+    }
     while (now - times[0] >= 1000) {
       // What has just happened first, the one that has waited longest; then what somebody who has arrived must be told, the nearest first.
       let best: Mine | null = null, rank = Infinity;

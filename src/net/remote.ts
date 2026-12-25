@@ -28,9 +28,12 @@ import { DAMAGE_WRECK, DENT_AT, DENT_MARK, DMG_MARK, PLAYER_STATE_BYTES, POSES, 
 import { groundAt } from '../world/plan';
 import { charCar } from '../ent/weapons';
 import { damageOf, type CarDamage } from '../ent/carDamage';
+import { DENTS_UNKNOWN, dentsLength } from '../ent/dents';
 import type { TownDents } from './dents';
 import { SAYS, nameText } from './names';
 
+/** What stands for a car's dents when none have been told of (ent/dentWire.ts). */
+const NOT_KNOWN = Uint8Array.of(DENTS_UNKNOWN, 0, 0);
 /** How far in the past the others are shown, ms. A little over one send interval, so there is nearly always a frame on each side. */
 export const INTERP_MS = 130;
 /** The longest a late frame is covered for by carrying on along the last velocity, ms. (Was 150: shorter than one lost packet's stall.) */
@@ -222,16 +225,17 @@ export class Remote {
   /** A state frame's tail, if it has one. */
   hearDamage(buf: ArrayBuffer, now: number): void {
     if (buf.byteLength < DENT_AT) return;
-    const u = new Uint8Array(buf), o = PLAYER_STATE_BYTES + 1, was = this.dmg, more = u.length > DENT_AT && u[DENT_AT] === DENT_MARK;
+    const u = new Uint8Array(buf);
+    // (Bytes that are not dents are as if none had been sent; anything behind them is not kept.)
+    const o = PLAYER_STATE_BYTES + 1, was = this.dmg, from = DENT_AT + 1, long = u[DENT_AT] === DENT_MARK ? dentsLength(u, from) : 0, more = long > 0;
     if (u[o - 1] !== DMG_MARK) return;
     let same = was !== null, any = 0;
     for (let i = 0; i < 8; i++) { any |= u[o + i]; if (was && was[i] !== u[o + i]) same = false; }
     // (Dents come only now and then: without them those told of last still hold, unless all is well again.)
-    const from = more ? DENT_AT + 1 : 8, src = more ? u : was;
-    if (same && (!more || (u.length - from === was!.length - 8 && was!.every((b, i) => i < 8 || b === u[from + i - 8])))) return;
-    const n = src && (more || any) ? src.length - from : 3, b = this.dmg = new Uint8Array(8 + n);
-    b.set(u.subarray(o, o + 8));
-    if (src && (more || any)) b.set(src.subarray(from), 8); else b[8] = 0xff;
+    const src = more ? u.subarray(from, from + long) : was && any ? was.subarray(8) : NOT_KNOWN;
+    if (same && (!more || (long === was!.length - 8 && src.every((b, i) => b === was![8 + i])))) return;
+    const b = this.dmg = new Uint8Array(8 + src.length);
+    b.set(u.subarray(o, o + 8)); b.set(src, 8);
     // Shown when the crash is: as far in the past as they are.
     if (!this.dmgNew) this.dmgDue = now + INTERP_MS;
     this.dmgNew = true;

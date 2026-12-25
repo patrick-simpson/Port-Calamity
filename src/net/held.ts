@@ -31,7 +31,7 @@ import { angleDiff } from '../core/util';
 import { REAL_BIT, kindCode, kindFrom, type VehicleKind } from '../ent/vehicleSpecs';
 import { DAMAGE_WRECK, HELD_CAR_BYTES, HELD_HEADER_BYTES, HELD_MAX, SEND_HZ, blankHeldCar, damageNibble, decodeHeld, encodeHeld, type HeldCar } from './protocol';
 import type { Connection } from './conn';
-import { INTERP_MS, showDamage, type Remote } from './remote';
+import { INTERP_MS, Remote, showDamage } from './remote';
 import type { SharedTraffic } from './shared';
 import type { TownCars } from './cars';
 
@@ -207,6 +207,8 @@ export class TownHeld {
     this.hookedShown = 0;
     for (const [id, map] of this.theirs) for (const [slot, s] of map) {
       const v = s.v, w = s.want;
+      // One of the locals of a derby this player is in: the derby draws it (game/derby.ts), so this one is kept out of the way.
+      if (Remote.dents?.inDerby(id, slot)) { vs.ghostPose(v, 0, 0, -5000, 0, 0, 0, 0, 0, false, false, 0); s.placed = s.still = false; continue; }
       // As bent as its owner's browser says: that is what makes it steam, burn and stand as a wreck here.
       showDamage(v, w.damage);
       if (!v.wreck) v.color = w.color;
