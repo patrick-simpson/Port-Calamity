@@ -88,14 +88,14 @@ straight into the night still sends four large window pictures in one frame.
 
 ### The picture climbs while you play, and a test at every start: Dec 24, ET
 
-Files: `src/core/governor.ts` (when), `extras.ts` (what, new), `meter.ts` (what a frame costs, new), `post.ts`, `sky.ts`, `game.ts`, `warmup.ts`,
+Files: `src/core/governor.ts` (when), `extras.ts` (what, new), `meter.ts` (what a frame costs, new), `src/world/liveTrees.ts` (new), `post.ts`, `sky.ts`, `game.ts`, `warmup.ts`,
 `mirrorTwins()` and `mirrorsOn()` in `src/ent/vehicle.ts`, `src/ui/latePanels.ts` (new). No network message changed.
 - Opening test: 36 frames of the real town are timed behind the title card on every visit (a dozen when they agree with the kept note).
   The card can be lifted meanwhile, so nobody waits for it. A town too heavy for the device is eased before it is seen.
 - Room to spare is judged by cost, not by the frame rate: the processor by the clock, the graphics card by its own stopwatch
   (`EXT_disjoint_timer_query_webgl2`), or, where a browser has none (Safari), by waiting now and then for the frame to finish.
 - On plain Auto, at the full preset, one rung at a time after about twenty seconds with room (ten on a computer):
-  Low gets sharper pixels, sun shadows, sharper ones, a longer view. Medium gets pixels, the street in the car paint, finer edges
+  Low gets sharper pixels, sun shadows, sharper ones, a longer view, and last Medium's trees. Medium gets pixels, the street in the car paint, finer edges
   and glow, a longer view. High has nothing above it. A preset or an option picked in the menu gets nothing added.
 - A rung's shaders are compiled and drawn once out of sight, one a frame, before it is allowed on. Then it fades in.
 - Long frames take a rung back, or all at once when far too long; then it rests, twice as long each time. A rung lost twice
@@ -119,14 +119,23 @@ Measured on the laptop with the graphics turn held, the real town at the pier, t
   faster start above is in there). 2.21 MB before the start on Low in both.
 - The same preset without additions, main thread per frame against c979499: Low +0.2 ms (level), Medium -1.9, High -2.8.
 
+- Low's trees (`liveTrees.ts`): the models load quietly during play, are built 3 ms a frame, and each simple tree changes over only
+  when it is out of the picture or more than 240 m off. Going back works the same way, and hurries after 3 s if the device is late. Not with data saver
+  or `?flora=0`. They cost the card about 1 to 1.5 ms a frame here and the processor up to about 5 %.
+- What is known about a device (town, step, preset to try next) now stays when the opening benchmark is run again on a second visit.
+- When the card has time left and frames are late all the same, another program is the cause: pixels stay as they are.
+- A two-sided shadow shader was sometimes still made at the switch: three does not see that its one shared shadow material changed `side`.
+  `warmup.ts` now sets it up the way the drawing does, and what comes into the town after the rehearsal is rehearsed too.
+
 - Traps: three counts the lights that cast shadows after its shadow pass, so shadows need two frames with `autoUpdate` off when they first go on.
   Wait on the program you asked for, not on the material's `currentProgram`: another mesh may have changed it.
+  Making shaders ahead still costs a long frame now and then during play when the laptop is busy (up to 225 ms seen on a quiet one).
   Do not run anything else on the laptop during `--real`: a burst takes everything back, and the rest after it is three minutes or more.
 
 - `touch/overlap` does not get to its end on this laptop: the browser's page dies after 460 to 530 of its passes, no FAIL before that.
   c979499 does the same (463). The page's own memory stays level at about 470 MB, so the cause is still to be found.
 
-Owed (honest): no real phone was tried. Low does not get Medium's nearer car models, materials or finish in the same visit; the
+Owed (honest): no real phone was tried. Low does not get Medium's yards, nearer car models, materials or finish in the same visit; the
 numbers of cars and people do not change live. A screen steady at 120 a second gets something only if the frame fits in 8.3 ms.
 A phone that says it has 4 GB or less and starts on Medium gets nothing (memory). The shadows added to Low
 are drawn at 80 % (`SHADE`): at full strength its shaded streets came out darker than Medium's. In the evening and under cloud they still are, a little.

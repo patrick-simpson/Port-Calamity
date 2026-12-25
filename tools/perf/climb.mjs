@@ -53,7 +53,8 @@ const install = (t) => t.page.evaluate(() => {
   };
 });
 const sim = (t, secs, o) => t.page.evaluate(([secs, o]) => window.__sim.run(secs, { ...o, heat: o.heat ? new Function('s', 'level', 'return ' + o.heat) : null, others: o.others ? new Function('s', 'n', 'return ' + o.others) : null }), [secs, o]);
-const reset = (t) => t.page.evaluate(() => window.__sim.reset());
+// (Shaders are made in real time, and an hour here is a second: whatever came into the town since is made first.)
+const reset = (t) => t.page.evaluate(async () => { const S = window.__sim; S.reset(); for (let k = 0; k < 90; k++) { window.__game.game.gov.extras.update(0.1); await new Promise((r) => requestAnimationFrame(r)); } await S.ready(); S.reset(); });
 
 if (!REAL) {
   for (const [q, mobile] of [['medium', true], ['low', true], ['low', false]]) {
@@ -73,6 +74,24 @@ if (!REAL) {
       X.to(0); G.gov.apply(); return n;
     });
     check(progs.length === 1, `${who}: no shader is made at any switch`, `${made} made ahead, programs ${progs.join(' ')}`);
+    if (q === 'low') {
+      // The trees change over where nobody is looking: none that is near and in the middle of the picture, until the player turns round.
+      const tr = await t.page.evaluate(async () => {
+        const H = window.__game, G = H.game, X = G.gov.extras, L = (await import('/src/world/liveTrees.ts')).liveTrees.it, C = G.camera, n = L.on.length, m = L.plan.m;
+        const near = () => { const e = C.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, out = []; for (let i = 0; i < n; i++) { const x = m[i * 16 + 12] - e[12], z = m[i * 16 + 14] - e[14], d = Math.hypot(x, z); if (d < 200 && d > 20 && (-x * e[8] - z * e[10]) / l / d > 0.9) out.push(i); } return out; };
+        H.teleport(-100, -1500, 2); X.to(X.rungs.length - 1); G.gov.apply(); H.step(30);
+        const seen = near(); X.to(X.rungs.length); H.step(240);
+        const early = seen.filter((i) => L.on[i]).length, others = L.count;
+        H.teleport(-100, -1500, 2 + Math.PI); H.step(60); H.teleport(300, 300, 0); H.step(60);
+        const all = L.count, blank = [...L.was.keys()].every((q) => q.instanceMatrix.array.every((v) => v === 0));
+        const drawn = L.field.meshes.some((q) => q.visible);
+        X.to(0); L.wantAt = -1e9; H.step(240);
+        const back = L.count, same = [...L.was].every(([q, a]) => a.every((v, i) => q.instanceMatrix.array[i] === v));
+        return { n, seen: seen.length, early, others, all, blank, drawn, back, same, idle: L.field.idle };
+      });
+      check(tr.seen > 0 && tr.early === 0 && tr.others > 0, `${who}: no tree changes over in front of the player`, JSON.stringify(tr));
+      check(tr.all === tr.n && tr.drawn && tr.back === 0 && tr.same && tr.idle, `${who}: all of them change over, and all come back as they were`);
+    }
     await reset(t);
     let r = await sim(t, 600, { cpu: 3, gpu: 3 });
     check(r.level === r.of && r.changes === r.of, `${who}: with room to spare all ${r.of} are added, one at a time`, r.log);
