@@ -992,8 +992,9 @@ function sheen(mat: THREE.MeshStandardMaterial, sky: { value: THREE.Color }, key
       ${gloss > 0 ? `
       // What makes lacquer read as lacquer is a hard edge in its reflection. The environment map is a soft sky, so
       // the horizon is drawn in here: bright just above the line, cut off sharply below it.
-      vec3 sR = inverseTransformDirection(reflect(-normalize(vViewPosition), normalize(normal)), viewMatrix);
-      float sH = smoothstep(${soft ? '-0.12, 0.03' : '-0.035, 0.0'}, sR.y) * (1.0 - smoothstep(0.0, 0.42, sR.y));
+      // (From the lacquer's own smooth surface: through the flake under it the line was a band of loose dots.)
+      vec3 sR = inverseTransformDirection(reflect(-normalize(vViewPosition), normalize(${flake ? 'nonPerturbedNormal' : 'normal'})), viewMatrix);
+      float sH = smoothstep(${soft || lacquer ? '-0.12, 0.03' : '-0.035, 0.0'}, sR.y) * (1.0 - smoothstep(0.0, 0.42, sR.y));
       outgoingLight += uSky * sH * sAo * ${gloss.toFixed(3)} * (0.22 + 1.6 * sF * sF)${dirt ? ' * (1.0 - sDirt * 0.85) * (1.0 - sChar)' : ''};` : ''}
       ${pane ? `
       // Glass by Fresnel: four percent of what is in front of it comes back when you look through it squarely,
@@ -2504,8 +2505,9 @@ export class Vehicles implements VehiclesApi {
     const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: local ? 0.35 : 0.55, roughness: local ? 0.5 : 0.4, clearcoat: 1, clearcoatRoughness: local ? 0.04 : 0.025, envMapIntensity: 1.7 });
     if (maps) { m.aoMap = maps.ao; m.aoMapIntensity = 0.6; }
     // Flake is worked out per pixel and shows only within a few meters, so only the showroom level pays for it.
+    // (The drawn horizon is for a car with the bare sky to reflect. Over the town's picture, medium's, it lay on every bonnet as white as snow.)
     if (local) sheen(m, this.sky, flake ? 'coatf' : 'coat', 0, 0.06, 0.02, 0, 0.03, false, true, true, flake, true);
-    else sheen(m, this.sky, flake ? 'coatf' : 'coat', 0, 0.3 * this.sheenK, 0.1 * this.sheenK, 0, 0.55, false, true, true, flake);
+    else sheen(m, this.sky, flake ? 'coatf' : 'coat', 0, 0.3 * this.sheenK, 0.1 * this.sheenK, 0, this.sheenK < 1 ? 0.12 : 0.55, false, true, true, flake);
     return this.mirror(m, 1.6, true);
   }
 
