@@ -467,6 +467,9 @@ export class SharedTraffic {
     this.stats.hitsDone++;
   }
 
+  /** Host: every car in the traffic frames, with its number: the traffic's, the police's and the Fire Department's (dents.ts). */
+  eachMine(fn: (wid: number, v: Vehicle) => void): void { this.traffic?.eachShared(fn); this.police?.each(fn); this.fire?.each(fn); }
+
   /** Host: the car with this number in the traffic frames, the traffic's or the police's. */
   findCar(wid: number): Vehicle | null {
     let car: Vehicle | null = null;

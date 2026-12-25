@@ -1,8 +1,8 @@
 // The drawn dents of a car: up to six, each with a place, a direction, a width and a depth taken from what was hit.
 //
-// THE RULE (owner, Dec 22): these are a picture and nothing else. Health, power, grip, lost parts and the bytes sent to
-// other players come from CarDamage's zones, which are worked out exactly as before; nothing that drives a car may read
-// anything in this file. (tools/crash/bench.mjs proves the driving side, tools/crash/unit.mjs this one.)
+// THE RULE (owner, Dec 22): these are a picture and nothing else. Health, power, grip and lost parts come from CarDamage's
+// zones, which are worked out exactly as before; nothing that drives a car may read anything in this file. They are sent
+// to other players (dentWire.ts) to be drawn there too. (tools/crash/bench.mjs proves the driving side, unit.mjs this one.)
 //
 // Car frame: +x the car's left, +z forward, meters. The normal of a dent points INTO the car. No allocation per hit.
 

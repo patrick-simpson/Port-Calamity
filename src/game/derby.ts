@@ -333,6 +333,13 @@ export class Derby {
 
   // ── The network's ──────────────────────────────────────────────────────────
 
+  /** The locals this browser drives in a derby its player has called for, with somebody else in town: their dents are its to tell (net/dents.ts). */
+  eachLocal(fn: (n: number, v: Vehicle) => void): void {
+    if (this.amCaller && this.inRound && !this.watching) for (const e of this.ents.values()) if (e.ai && e.car) fn(e.id - AI_BASE, e.car);
+  }
+  /** One of them, as shown here in a derby that `from` called; null when there is none. */
+  localCar(from: number, n: number): Vehicle | null { return from === this.caller && !this.amCaller && this.phase !== 'idle' ? this.ents.get(AI_BASE + n)?.car ?? null : null; }
+
   got(from: number, m: DerbyWire): void {
     this.stats.got++;
     const now = this.clk;

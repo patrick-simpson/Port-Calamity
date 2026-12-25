@@ -402,6 +402,12 @@ export function readRagTail(buf: ArrayBuffer, s: PlayerState, out: Float32Array)
 //   34 mark u8 (DMG_MARK)  35..42 the damage
 export const DMG_MARK = 0xd4;
 export const DMG_TAIL_BYTES = 9;
+// Behind that (Dec 24), now and then: a mark and the dents themselves (ent/dentWire.ts), up to 39 bytes, so 83 in all. An older page
+// reads the nine and stops; whatever is added behind the dents one day, this page does not look at.
+//   43 mark u8 (DENT_MARK)  44.. the dents
+export const DENT_MARK = 0xd5;
+/** Where that mark stands in the frame, and the longest frame there is. */
+export const DENT_AT = PLAYER_STATE_BYTES + DMG_TAIL_BYTES, DENT_FRAME_MAX = DENT_AT + 40;
 
 /** Write the damage after a state frame already encoded in `buf` (PLAYER_STATE_BYTES + DMG_TAIL_BYTES long). */
 export function writeDmgTail(buf: ArrayBuffer, bytes: Uint8Array): void {
@@ -423,7 +429,27 @@ export function readDmgTail(buf: ArrayBuffer, out: Uint8Array): boolean {
 export const PLAYER_EVENT_BYTES = 4;
 // (Stage 3, step 3 adds longer events with the same first four bytes: see "Weapons between players" below. A page that
 // does not know a code ignores the event, so they needed no new version.)
-export const PlayerEvent = { Horn: 1, Wave: 2, Shout: 3, Fire: 4, Rocket: 5, Blast: 6, Vital: 7, Prop: 8, Held: 9, Crew: 10, Job: 11, Ride: 12, Seats: 13, Look: 14, Emote: 15, Race: 16, Pursuit: 17, Derby: 18, Fireworks: 19, Duck: 20, Chat: 21, Cab: 22, Built: 23, Coop: 24, Convoy: 25, Store: 26, Snow: 27, Splash: 28, Flame: 29 } as const;
+export const PlayerEvent = { Horn: 1, Wave: 2, Shout: 3, Fire: 4, Rocket: 5, Blast: 6, Vital: 7, Prop: 8, Held: 9, Crew: 10, Job: 11, Ride: 12, Seats: 13, Look: 14, Emote: 15, Race: 16, Pursuit: 17, Derby: 18, Fireworks: 19, Duck: 20, Chat: 21, Cab: 22, Built: 23, Coop: 24, Convoy: 25, Store: 26, Snow: 27, Splash: 28, Flame: 29, Dents: 30 } as const;
+// Dents (Dec 24; net/dents.ts), 6 + 8 + 3 to 39 bytes: the damage of a car nobody in town is driving, drawn and nothing else.
+//   0 kind  1 id  2 PlayerEvent.Dents  3 whose list u8 (DentCar; bit 7: it has happened just now, so show it happening)
+//   4 the car's number in that list u16  6 ent/carDamage.ts pack(), 8 bytes  14 ent/dentWire.ts, up to 39 bytes
+// A page that does not know code 30 hands it to the weapons code, which ignores codes it does not know: no new version.
+export const DentCar = { /** The host's, by their number in the traffic frames. */ Traffic: 1, /** The sender's held cars, by slot. */ Held: 2, /** The locals in the sender's derby. */ Derby: 3 } as const;
+const DENT_CAR_HEAD = 6, DENT_NEWS = 0x80;
+export function encodeDents(cls: number, car: number, news: boolean, bytes: Uint8Array, n: number): ArrayBuffer {
+  const buf = makeFrame(Frame.Event, DENT_CAR_HEAD - FRAME_HEADER_BYTES + n), d = new DataView(buf);
+  d.setUint8(2, PlayerEvent.Dents); d.setUint8(3, cls | (news ? DENT_NEWS : 0)); d.setUint16(4, car, true);
+  new Uint8Array(buf, DENT_CAR_HEAD).set(bytes.subarray(0, n));
+  return buf;
+}
+/** `bytes` is a copy; whether they are well formed is the reader's to see (dentsLength). */
+export function decodeDents(buf: ArrayBuffer): { id: number; cls: number; news: boolean; car: number; bytes: Uint8Array } | null {
+  if (buf.byteLength <= DENT_CAR_HEAD || buf.byteLength > MAX_PLAYER_FRAME_BYTES) return null;
+  const d = new DataView(buf), c = d.getUint8(3), cls = c & ~DENT_NEWS;
+  if (d.getUint8(0) !== Frame.Event || d.getUint8(2) !== PlayerEvent.Dents || cls < 1 || cls > 3) return null;
+  return { id: d.getUint8(1), cls, news: c >= DENT_NEWS, car: d.getUint16(4, true), bytes: new Uint8Array(buf.slice(DENT_CAR_HEAD)) };
+}
+
 // Emote (4 bytes): [kind, id, 15, emote id] (game/emotes.ts EMOTES; 0 = stopped). Sent when a player starts or stops one,
 // and again every few seconds while a looping one runs, for anybody who arrives. Relayed unread by the service; a page
 // that does not know code 15 hands it to the weapons code, which ignores codes it does not know: no new version.

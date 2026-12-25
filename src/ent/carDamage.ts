@@ -20,7 +20,8 @@
 // The shader paints the hole it leaves (a dark patch, the side glass gone); LooseParts below swings the part on its hinge
 // for a moment and then lets it fall as debris.
 //
-// Multiplayer: pack() and unpack() write eight bytes; src/net carries them as a tail on the player's state frame.
+// Multiplayer: pack() and unpack() write eight bytes; src/net carries them as a tail on the player's state frame, and the
+// dents behind them (dentWire.ts, net/dents.ts), also for cars nobody drives. What comes from the network is only drawn.
 
 import * as THREE from 'three';
 import { flip } from '../core/flip';
@@ -72,6 +73,12 @@ export class CarDamage {
   /** Bare metal along each flank, 0 to 1. */
   scrL = 0;
   scrR = 0;
+  /**
+   * Set on a car that got what is above, or some of it, from another browser (net/dents.ts): the zones and parts that
+   * count here, for driving it, for what the next hit breaks and for the repair bill. What was only shown costs nothing
+   * (owner, Dec 22: a crash costs what it always did). Null: they are one and the same.
+   */
+  drive: CarDamage | null = null;
 
   /** Packed for the shader: glass, lamps, bumpers. */
   bits(): number { return this.glass + this.lamps * 256 + this.bumpF * 4096 + this.bumpR * 16384 + (this.doorL | (this.doorR << 1) | (this.hood << 2)) * 65536; }
@@ -110,6 +117,24 @@ export class CarDamage {
 /** A car's damage, or null when it is clean (any Vehicle: the field lives on ent/vehicle.ts's Car). */
 export function damageOf(v: object): CarDamage | null {
   return (v as { dmg?: CarDamage | null }).dmg ?? null;
+}
+/** The damage that counts for driving `d`'s car and for its bill: its own, not what is only drawn. */
+export function countsOf(d: CarDamage): CarDamage { return d.drive ?? d; }
+/** The zones, glass and parts of `a` into `b`; the dents, landings and scrapes, which are only drawn, stay as they are. */
+export function copyHurt(a: CarDamage, b: CarDamage): void {
+  b.z.set(a.z); b.glass = a.glass; b.lamps = a.lamps; b.tyres = a.tyres; b.bumpF = a.bumpF; b.bumpR = a.bumpR;
+  b.doorL = a.doorL; b.doorR = a.doorR; b.hood = a.hood; b.wheelOff = a.wheelOff;
+}
+/** After a hit on `d.drive`: whatever it did is drawn too, on top of what was already. Out of `dropped`, what comes off now that was not off in the picture. */
+export function drawHurt(d: CarDamage, dropped: number): number {
+  const a = d.drive;
+  if (!a) return dropped;
+  const off = (d.bumpF === 2 ? 1 : 0) | (d.bumpR === 2 ? 2 : 0) | (d.doorL ? DROP_DOOR_L : 0) | (d.doorR ? DROP_DOOR_R : 0) | (d.hood ? DROP_HOOD : 0) | (d.wheelOff ? DROP_WHEEL * 15 : 0);
+  for (let i = 0; i < 4; i++) { d.z[i] = Math.max(d.z[i], a.z[i]); d.setPane(i, a.pane(i)); }
+  d.lamps |= a.lamps; d.bumpF = Math.max(d.bumpF, a.bumpF); d.bumpR = Math.max(d.bumpR, a.bumpR);
+  d.doorL |= a.doorL; d.doorR |= a.doorR; d.hood |= a.hood;
+  if (!d.wheelOff) { d.wheelOff = a.wheelOff; d.tyres = a.wheelOff || d.tyres | a.tyres; }
+  return dropped & ~off;
 }
 /** Panels, glass, lamps, bumpers and tyres made good (the repair shop). */
 export function repairDamage(v: object): void {

@@ -38,7 +38,7 @@ import type { Box, Prop } from '../world/collide';
 import { DentTable } from './dentTex';
 import { DENT_N, fold, foldAt, pushAt, ROW_N, WIDE, type CarShape } from './dents';
 import type { Crumple } from './crumple';
-import { CarDamage, LooseParts, damageShader, dent, landMark, partCaps, rowValues, scrape, FRONT, REAR, LEFT, RIGHT, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
+import { CarDamage, LooseParts, countsOf, drawHurt, damageShader, dent, landMark, partCaps, rowValues, scrape, FRONT, REAR, LEFT, RIGHT, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
 
 const STEP = 1 / 120;
 /** Heavier than real gravity: jumps land sooner and cars feel planted. */
@@ -264,6 +264,8 @@ class Car implements Vehicle {
   health = 100;
   /** Dents, glass, lamps, bumpers, tyres (carDamage.ts). Null until the first hit. */
   dmg: CarDamage | null = null;
+  /** Game time of the last hit that dented it here, s. */
+  hurtAt = -9;
   /** A crash of it being shown (crumple.ts); null but for a second or so after each. */
   fold: Crumple | null = null;
   /** Where the body is drawn, from (x, z), and its nod and lean on top of pitchV and rollV: from `fold`, or a replay's. Drawn only. */
@@ -1754,7 +1756,9 @@ export class Vehicles implements VehiclesApi {
       // The wheels spin on snow: a gentler pull away.
       along *= (1 - 0.4 * snow) * (0.45 + 0.55 * surf);
       // A crumpled front is a hurt engine and a bent frame: a little less pull (carDamage.ts).
-      if (c.dmg) along *= c.dmg.power();
+      // (Not one that is only drawn: countsOf.)
+      const hurt = c.dmg !== null ? countsOf(c.dmg) : null;
+      if (hurt !== null) along *= hurt.power();
       // Feet off: engine braking and drag bring it to rest in a block or so. A car nobody is in sits in gear.
       // Light at speed, so lifting through a bend is not half a brake; firmer near walking pace so it does stop.
       let drag = throttle === 0 ? (0.55 + 0.02 * absV) * (COAST[sp.kind] ?? 1) + (absV < 5 ? 1 - absV / 5 : 0) : 0.15;
@@ -1764,12 +1768,12 @@ export class Vehicles implements VehiclesApi {
       if (c.wade > 0) drag += c.wade * (0.3 + 2.4 * absV + 0.15 * absV * absV);
       if (c.soft) drag += (1.2 + 1.3 * mud) * clamp01(absV / 2);
       // A car with a wheel gone drags that corner on the road: it slows, and the hub throws sparks.
-      if (c.dmg !== null && c.dmg.wheelOff !== 0 && absV > 1) {
+      if (hurt !== null && hurt.wheelOff !== 0 && absV > 1) {
         drag += 1.1 * clamp01(absV / 4);
         c.sparkT -= dt;
         if (c.sparkT <= 0 && c.onGround && absV > 3) {
           c.sparkT = 0.05 + this.rand() * 0.06;
-          const wo = c.dmg.wheelOff;
+          const wo = hurt.wheelOff;
           this.sparkAt(c, (wo & 5) ? sp.track / 2 : -sp.track / 2, (wo & 3) ? sp.wheelbase / 2 : -sp.wheelbase / 2, 2 + (this.rand() * 3 | 0));
         }
       }
@@ -1788,7 +1792,7 @@ export class Vehicles implements VehiclesApi {
       // it had hit glue.
       // Only the cars with power to spare break the rear loose: nobody wants a bus that drifts by accident.
       const power = sp.drive === 'rwd' && throttle > 0.8 && Math.abs(c.steerPos) > 0.45 && vf > 1.5 && vf < 15 ? clamp01((sp.accel - 6) / 3) : 0;
-      let grip = gripBase * (c.dmg ? c.dmg.grip() : 1);
+      let grip = gripBase * (hurt !== null ? hurt.grip() : 1);
       if (hb) grip *= sp.drive === 'rwd' ? 0.2 : 0.25; else if (c.sliding || c.loose > 0) grip *= 0.5; else grip *= 1 - 0.5 * power;
       const cap = gripBase * 1.75 * (hb ? 0.5 : c.sliding ? 0.75 : 1) * dt;
       const avr = Math.abs(vr);
@@ -1803,7 +1807,7 @@ export class Vehicles implements VehiclesApi {
       if (c.onF) {
         let yawWish = -vf * tanS / sp.wheelbase;
         // A flat drags the car toward its side.
-        if (c.dmg && c.dmg.tyres) yawWish += c.dmg.pull() * 0.03 * vf / sp.wheelbase;
+        if (hurt !== null && hurt.tyres) yawWish += hurt.pull() * 0.03 * vf / sp.wheelbase;
         yawWish *= 1 + 0.5 * power;
         // A sliding car weathervanes: left alone, the nose swings back to the way it is going.
         // Not for a moment after the handbrake, and less the further round the car already is: a turn
@@ -2016,8 +2020,10 @@ export class Vehicles implements VehiclesApi {
     if (c.wreck || c.puppet || c.shared) return;
     const dx = x - c.x, dz = z - c.z, s = Math.sin(c.h), co = Math.cos(c.h);
     this.brace(c);
+    c.hurtAt = this.game.time;
     const d = c.dmg ?? (c.dmg = new CarDamage());
-    const r = dent(d, dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed, this.rnd, partCaps(c.spec.kind));
+    const r = dent(countsOf(d), dx * co - dz * s, dx * s + dz * co, c.hl, c.hw, speed, this.rnd, partCaps(c.spec.kind));
+    if (d.drive) r.dropped = drawHurt(d, r.dropped);
     this.fold(c, this.foldDent(c, x, z, speed, nx, nz), nx, nz, speed);
     this.debris(c, r.glass, r.lamps, r.dropped);
     if (r.tyre) this.tyreBurst(c, x, z);
@@ -2142,15 +2148,19 @@ export class Vehicles implements VehiclesApi {
   /**
    * What another browser (src/net) or the derby says has newly come off or burst on this car: the parts fall here too, and
    * a tyre goes with its bang. `burst`: the wheels, in the bits of CarDamage.tyres. `was`: the four zones before the news,
-   * if brace() was called then: the hardest hit of them folds here as it did there.
+   * if brace() was called then: the hardest hit of them folds here as it did there. `at`: its dent, when the dents
+   * came too (-1: they came, and none is new).
    */
-  showDamage(v: Vehicle, dropped: number, burst = 0, was?: ArrayLike<number>): void {
+  showDamage(v: Vehicle, dropped: number, burst = 0, was?: ArrayLike<number>, at = -2): void {
     const c = v as Car, m = this.shapeOf(c);
     if (was && c.dmg !== null && c.fold !== null && m !== null) {
       let zone = 0, more = 0;
       for (let i = 0; i < 4; i++) { const g = c.dmg.z[i] - was[i]; if (g > more) { more = g; zone = i; } }
       const v = more * 26 + 2.5;
-      if (more > 0.01) c.fold.hit(c.dmg, zone === LEFT ? -1 : zone === RIGHT ? 1 : 0, zone === FRONT ? -1 : zone === REAR ? 1 : 0, v, -2 - zone, m, c.hl, tallOf(c));
+      const a = c.dmg.dents.a, o = at * DENT_N;
+      if (at >= 0) c.fold.hit(c.dmg, a[o + 2], a[o + 3], more > 0.01 ? v : 5, at, m, c.hl, tallOf(c));
+      else if (at === -1) { if (more > 0.01) c.fold.hit(c.dmg, 0, 0, 0, -1, m, c.hl, tallOf(c)); }
+      else if (more > 0.01) c.fold.hit(c.dmg, zone === LEFT ? -1 : zone === RIGHT ? 1 : 0, zone === FRONT ? -1 : zone === REAR ? 1 : 0, v, -2 - zone, m, c.hl, tallOf(c));
     }
     if (dropped) this.debris(c, [], [], dropped);
     if (burst) {

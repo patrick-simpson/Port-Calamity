@@ -87,6 +87,10 @@ export class TownHeld {
   }
   /** This player's held car in a slot of its lists. */
   mineAt(slot: number): Vehicle | null { for (const [v, s] of this.slots) if (s === slot) return v; return null; }
+  /** Every one of this player's held cars in its lists, with its slot (dents.ts). */
+  eachMine(fn: (slot: number, v: Vehicle) => void): void { for (const [v, s] of this.slots) if (!v.removed) fn(s, v); }
+  /** A held car of another player's, as drawn here. */
+  shownAt(id: number, slot: number): Vehicle | null { return this.theirs.get(id)?.get(slot)?.v ?? null; }
   /** The slot of one of this player's held cars in its lists, or 255. */
   slotOf(v: Vehicle): number { return this.slots.get(v) ?? 255; }
 

@@ -32,9 +32,10 @@ import type { Game } from '../core/game';
 import { angleDiff } from '../core/util';
 import { REAL_BIT, isBoatKind, kindCode } from '../ent/vehicleSpecs';
 import { DAMAGE_BYTES, damageOf, pack } from '../ent/carDamage';
+import type { TownDents } from './dents';
 import {
   HELD_SHIFT, KEEPALIVE_FRAME, KEEPALIVE_MS, PERF_CANNOT_HOST_MS, PERF_INTERVAL_MS, PLAYER_STATE_BYTES, POSES, PlayerFlag, PlayerMode, SEND_HZ,
-  Frame, PlayerEvent, RAG_FLOATS, RAG_TAIL_BYTES, readRagTail, writeRagTail, DMG_TAIL_BYTES, readDmgTail, writeDmgTail, WorldKind, blankPlayerState, damageNibble, decodePlayerEvent, decodePlayerState, encodePlayerEvent, encodeLookEvent, decodeLookEvent, encodeMsg, encodePlayerState, frameKind,
+  Frame, PlayerEvent, RAG_FLOATS, RAG_TAIL_BYTES, readRagTail, writeRagTail, DENT_AT, DENT_FRAME_MAX, DENT_MARK, writeDmgTail, WorldKind, blankPlayerState, damageNibble, decodePlayerEvent, decodePlayerState, encodePlayerEvent, encodeLookEvent, decodeLookEvent, encodeMsg, encodePlayerState, frameKind,
   type PlayerEntry, type ServerMsg, type WelcomeMsg,
 } from './protocol';
 import { Connection, servicePlan, type NetStatus } from './conn';
@@ -357,6 +358,7 @@ export class Net {
     this.stores.clear();
     this.derby.clear();
     this.held.clear();
+    this.dents?.clear();
     this.chat.clear();
     this.showCount();
   }
@@ -433,6 +435,7 @@ export class Net {
       else if (e.code === PlayerEvent.Derby) this.derby.event(buf);
       else if (e.code === PlayerEvent.Fireworks || e.code === PlayerEvent.Duck) this.extras.event(buf);
       else if (e.code === PlayerEvent.Chat) this.chat.event(buf);
+      else if (e.code === PlayerEvent.Dents) { if (this.dents) this.dents.event(buf, performance.now()); else if (this.dentsAsked && this.dentsEarly.length < 64) this.dentsEarly.push(buf); }
       else if (e.code >= PlayerEvent.Fire) this.fight.event(e.code, buf, performance.now());
       else if (!this.chat.muted(e.id)) this.remotes.get(e.id)?.hear(e.code, e.arg, performance.now());
       return;
@@ -461,12 +464,26 @@ export class Net {
     if (!r) return;
     r.push(s, performance.now());
     if (readRagTail(buf, s, this.ragIn)) r.pushRag(this.ragIn, performance.now());
-    else if (readDmgTail(buf, r.dmgTail)) r.hasDmg = true;
+    else r.hearDamage(buf, performance.now());
   }
 
   // ── Car damage (Nov 23; ent/carDamage.ts, protocol.ts writeDmgTail) ─────────
 
-  private readonly outDmg = new ArrayBuffer(PLAYER_STATE_BYTES + DMG_TAIL_BYTES);
+  /** The dents (dents.ts): fetched when this player is playing and somebody else is in town. */
+  private dents: TownDents | null = null;
+  private dentsAsked = false;
+  /** What came while it was on its way. */
+  private readonly dentsEarly: ArrayBuffer[] = [];
+  private fetchDents(): void {
+    this.dentsAsked = true;
+    import('./dents').then((m) => {
+      const d = this.dents = Remote.dents = new m.TownDents(this.game, this.conn, this.remotes, this.shared, this.held);
+      for (const b of this.dentsEarly.splice(0)) d.event(b, performance.now());
+    }).catch((e: unknown) => console.warn('the others\' cars will be shown without their dents', e));
+  }
+
+  private readonly outDmg = new ArrayBuffer(DENT_FRAME_MAX);
+  private readonly outDmg8 = new Uint8Array(this.outDmg);
   private readonly dmgNow = new Uint8Array(DAMAGE_BYTES);
   private readonly dmgSent = new Uint8Array(DAMAGE_BYTES);
   private readonly dmgView = new DataView(this.dmgNow.buffer);
@@ -567,15 +584,18 @@ export class Net {
     const urgent = fell !== this.sentFell && now - this.stateAt >= URGENT_MS;
     if ((state === 'play' || state === 'paused') && (now - this.stateAt >= SEND_MS - 4 || urgent)) {
       this.gather(now);
-      const dmg = this.gatherDamage();
-      if (dmg && this.damageChanged()) this.force = true;
+      const dmg = this.gatherDamage(), dents = dmg ? this.dents : null, v = this.game.player.vehicle;
+      // (The dents behind it, when there is something to say of them: dents.ts.)
+      const more = dents ? dents.tail(v!, now, this.force, this.outDmg8, DENT_AT + 1) : 0;
+      if (dmg && (this.damageChanged() || (more > 0 && dents!.news))) this.force = true;
       if (this.force || urgent || this.changed() || this.game.people.rag.flying(this.game.player.person)) {
         const rag = this.game.people.rag.sample(this.game.player.person, this.ragOut);
         if (rag) { encodePlayerState(this.out, this.outRag); writeRagTail(this.outRag, this.out, this.ragOut); }
-        else if (dmg) { encodePlayerState(this.out, this.outDmg); writeDmgTail(this.outDmg, this.dmgNow); this.dmgSent.set(this.dmgNow); }
-        if (c.send(rag ? this.outRag : dmg ? this.outDmg : encodePlayerState(this.out, this.outBuf))) {
+        else if (dmg) { encodePlayerState(this.out, this.outDmg); writeDmgTail(this.outDmg, this.dmgNow); this.dmgSent.set(this.dmgNow); this.outDmg8[DENT_AT] = DENT_MARK; }
+        if (c.send(rag ? this.outRag : dmg ? this.outDmg8.subarray(0, more ? DENT_AT + 1 + more : DENT_AT) : encodePlayerState(this.out, this.outBuf))) {
           Object.assign(this.last, this.out);
           this.sentFell = fell;
+          if (more && !rag) dents!.tailSent(v!, now, this.outDmg8, DENT_AT + 1);
           this.force = false;
           this.stateAt = this.anyAt = now;
           this.statesSent++;
@@ -627,6 +647,8 @@ export class Net {
     this.police.update(now);
     this.props.update(now);
     this.town.update(now);
+    if (this.dents) this.dents.update(now, this.stateAt === now);
+    else if (!this.dentsAsked && this.remotes.size > 0 && (g.state === 'play' || this.isBot)) this.fetchDents();
     // Everything this frame said goes as one message (conn.ts: Frame.Bundle, when the service takes it).
     this.conn.flush();
   }
@@ -718,6 +740,8 @@ export class Net {
       town: this.town.info(),
       // held: the cars scripts hold for this player (`mine`) and the other players' as drawn here (`theirs`), and the lists sent and heard (held.ts).
       held: this.held.info(),
+      // dents: the damage of cars nobody drives, said and heard, and the dents behind this player's own state frames (dents.ts).
+      dents: this.dents?.info() ?? null,
       // crew: missions done together: the crew this player drafted, whose crew they are on and what they are shown (crew.ts).
       crew: this.crew.info(),
       // jobs: what this player's job shows the others, and theirs as shown here (jobs.ts). pause: this player's guard (index.ts).
