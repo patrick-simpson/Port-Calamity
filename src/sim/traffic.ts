@@ -134,8 +134,8 @@ export function spawnOk(g: Game, x: number, z: number, near: number, far: number
 
 const laneOff = (e: RoadEdge, lane: number): number => (e.lanes === 2 ? (lane === 0 ? 1.8 : 5.2) : 1.75);
 
-/** One of a town's standing cars as a browser that dropped out of the town last had it: its number, and where it stood. */
-export interface TownLeft { v: Vehicle; wid: number; x: number; z: number }
+/** One of a town's cars as a browser that dropped out of the town last had it: its number, and where it stood; moving: it was being driven (by the traffic). */
+export interface TownLeft { v: Vehicle; wid: number; x: number; z: number; moving?: boolean }
 
 export class Traffic {
   readonly drivers: Driver[] = [];
@@ -497,11 +497,13 @@ export class Traffic {
   /**
    * This browser has dropped out of a town (its network went, or it fell back to the backup) and carries on alone with
    * the town's cars. The ones standing with nobody in them are remembered: the town still has them, so if this browser
-   * comes back as a guest its own copies go (clearCars), or each would stand inside the one the host shows.
+   * comes back as a guest its own copies go (clearCars), or each would stand inside the one the host shows. So are the
+   * ones being driven: this player may take one, and the town's drives on without them.
    */
   outOfTown(): void {
     this.townLeft.clear();
     for (const v of this.orphans) this.townLeft.set(v, { v, wid: this.orphanWid.get(v) ?? 0, x: v.x, z: v.z });
+    for (const d of this.drivers) if (d.v && d.wid) this.townLeft.set(d.v, { v: d.v, wid: d.wid, x: d.v.x, z: d.v.z, moving: true });
   }
   private readonly townLeft = new Map<Vehicle, TownLeft>();
   /**
@@ -518,6 +520,8 @@ export class Traffic {
     this.taken.length = this.left.length = 0;
     for (const t of this.townLeft.values()) {
       const v = t.v, i = this.orphans.indexOf(v);
+      // (Still driven by the traffic here: it goes with the rest of it, below.)
+      if (this.byVeh.has(v) && v.driver === 'ai') continue;
       if (i >= 0) this.orphans.splice(i, 1);
       this.dropOrphan(v);
       if (v.removed) continue;

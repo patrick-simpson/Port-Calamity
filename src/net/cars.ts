@@ -30,7 +30,8 @@
 // cars, and may take one, or leave one. Back in town as a guest: the copy they are sitting in is the car, so the host is asked
 // to take the town's own off the street (a Take from somebody AT THE WHEEL of a car of that kind; an older host refuses, and
 // there are two, as before). The same goes for the car they were driving when they dropped out, which the host stood where it
-// last saw it. And a car they left in the street meanwhile is handed to the host like any other, once they are near it.
+// last saw it, and for one of the town's moving cars they took, which drives on there with its driver in it (found by the
+// number it had, its kind and its colour). And a car they left in the street meanwhile is handed to the host like any other, once they are near it.
 //
 // Stage 3, step 4. A car that burns out under its player (or beside them, once they have run) is handed over the
 // same way, as a wreck: the Leave says "burnt out" in the damage it always carried, and the host stands a wreck
@@ -99,8 +100,8 @@ const AWAY_REACH = 45, AWAY_MAX = 24;
 type Mode = 'local' | 'host' | 'guest';
 interface Pending { v: Vehicle; cls: number; n: number; at: number; refused: boolean }
 interface Handed { id: number; token: number; car: TrafficCar; health: number; color: number; wreck: boolean; at: number }
-/** A car of this player's that the town may have too: where the town has it, and its number or place once that is known (-1). */
-interface Copy { v: Vehicle; cls: number; n: number; kind: VehicleKind; color: number; x: number; z: number; reach: number; asks: number; at: number }
+/** A car of this player's that the town may have too: where the town has it, and its number or place once that is known (-1). was: the number it was driven under (0: it stood). */
+interface Copy { v: Vehicle; cls: number; n: number; was: number; kind: VehicleKind; color: number; x: number; z: number; reach: number; asks: number; at: number }
 interface Stray { id: number; kind: VehicleKind; color: number; x: number; z: number; h: number; at: number }
 
 export class TownCars {
@@ -282,7 +283,7 @@ export class TownCars {
   // ── Dropping out of the town, and coming back to it ──────────────────────────
 
   private copy(v: Vehicle, cls: number, n: number, x: number, z: number, speed: number): Copy {
-    return { v, cls, n, kind: v.spec.kind, color: v.color, x, z, reach: COPY_REACH + Math.abs(speed) * COPY_S, asks: 0, at: 0 };
+    return { v, cls, n, was: 0, kind: v.spec.kind, color: v.color, x, z, reach: COPY_REACH + Math.abs(speed) * COPY_S, asks: 0, at: 0 };
   }
 
   /** The town is gone. It may keep a car where it last saw this player drive, and one they had just got out of. */
@@ -301,7 +302,13 @@ export class TownCars {
     this.copyFrames = this.shared.stats.framesGot;
     // (As the host, this browser's streets are the town's: there is no other copy.)
     if (!guest) l.length = 0;
-    else if (tr) for (const t of tr.taken) if (!l.some((c) => c.v === t.v)) l.push(this.copy(t.v, CarClass.Traffic, t.wid || -1, t.x, t.z, 0));
+    else if (tr) for (const t of tr.taken) {
+      if (l.some((c) => c.v === t.v)) continue;
+      const c = this.copy(t.v, CarClass.Traffic, t.moving ? -1 : t.wid || -1, t.x, t.z, 0);
+      // (One that was moving is somewhere else by now, or its number is another car's: asked for only once it has been seen.)
+      if (t.moving) { c.was = t.wid; c.reach = 0; }
+      l.push(c);
+    }
     if (guest && tr) for (const v of tr.left) this.keepAway(v);
     if (tr) tr.taken.length = tr.left.length = 0;
     if (!guest) for (const v of away.splice(0)) this.exited(v);
@@ -317,9 +324,10 @@ export class TownCars {
 
   /** Guest: the host has a car this browser does not show. Is it the one this player has? Then it stays off this street. */
   private copyOf(r: TrafficCar, kind: VehicleKind, color: number): boolean {
-    if (this.copies.length === 0 || (r.flags & TrafficFlag.Driverless) === 0 || (r.flags >> TRAFFIC_DAMAGE_SHIFT) >= DAMAGE_WRECK) return false;
+    if (this.copies.length === 0 || (r.flags >> TRAFFIC_DAMAGE_SHIFT) >= DAMAGE_WRECK) return false;
+    const stands = (r.flags & TrafficFlag.Driverless) !== 0;
     const c = this.copies.find((q) => q.cls === CarClass.Traffic && q.kind === kind && q.color === color && !q.v.removed
-      && (q.n === r.id || Math.hypot(q.x - r.x, q.z - r.z) < q.reach));
+      && (q.was > 0 ? q.was === r.id : stands && (q.n === r.id || Math.hypot(q.x - r.x, q.z - r.z) < q.reach)));
     if (!c) return false;
     if (c.v.driver === 'player' || c.v.held) { c.n = r.id; c.reach = 0; return true; }
     // They have got out of it since: the town's is the car, and this one goes.
@@ -423,7 +431,8 @@ export class TownCars {
       if (r && r.seen && r.vehicle) {
         const s = a.cls === CarClass.Parked && !this.gone[a.car] ? this.spots[a.car] : undefined;
         const v = a.cls === CarClass.Traffic ? this.shared.findCar(a.car) : s && this.town(s) ? s.v : null;
-        const same = !!v && v.driver === null && !v.wreck && v.spec.kind === r.kind;
+        // (With a driver in it, it is one they took while away: the traffic's own, in the very colour of theirs.)
+        const same = !!v && !v.wreck && v.spec.kind === r.kind && (v.driver === null || (v.driver === 'ai' && a.cls === CarClass.Traffic && v.color === r.color && tr.find(a.car) === v));
         if (same && v) { if (s) this.lose(a.car, 0, 'taken'); else tr.give(v); vs.remove(v); this.stats.given++; } else { this.stats.refused++; this.stats.lastRefused = 'the asker is in another car'; }
         this.conn.send(encodeGrant(a.id, a.cls, a.car, same, 100));
         this.stats.answerBytes += GRANT_BYTES;
