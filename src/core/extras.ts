@@ -13,7 +13,7 @@
 
 import * as THREE from 'three';
 import type { Game } from './game';
-import { liveTrees } from '../world/liveTrees';
+import { liveTrees } from '../world/floraAssets';
 
 export type RungKey = 'pixels' | 'shadows' | 'mirrors' | 'finish' | 'view' | 'trees';
 export interface Rung {
@@ -129,7 +129,14 @@ export class Extras {
     if (r.key === 'trees' && !this.rehearsal) {
       // (With the sun casting shadows: that rung is under this one.)
       const t = liveTrees.it;
-      if (!t || !t.build()) return !!t?.failed;
+      if (!t) {
+        const load = liveTrees.load;
+        liveTrees.load = null;
+        load?.().catch((e: unknown) => { liveTrees.failed = true; console.warn('the fuller trees did not load', e); });
+        return liveTrees.failed;
+      }
+      if (!t.build()) return false;
+      if (t.failed) return true;
       this.rehearsal = new Rehearsal(g, true, t.meshes, new Set(), true);
     }
     if (r.key === 'finish') { if (!g.post!.makeFine()) return false; this.done.add(r.key); return true; }

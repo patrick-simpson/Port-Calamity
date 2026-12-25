@@ -896,3 +896,6 @@ export class Cover {
     return out;
   }
 }
+
+/** The town's fuller trees on Low, brought in while the game runs (liveTrees.ts). `load` fetches that script, once the woods are planted. */
+export const liveTrees: { it: import('./liveTrees').LiveTrees | null; load: (() => Promise<void>) | null; failed: boolean } = { it: null, load: null, failed: false };

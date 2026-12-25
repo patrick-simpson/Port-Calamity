@@ -77,7 +77,7 @@ if (!REAL) {
     if (q === 'low') {
       // The trees change over where nobody is looking: none that is near and in the middle of the picture, until the player turns round.
       const tr = await t.page.evaluate(async () => {
-        const H = window.__game, G = H.game, X = G.gov.extras, L = (await import('/src/world/liveTrees.ts')).liveTrees.it, C = G.camera, n = L.on.length, m = L.plan.m;
+        const H = window.__game, G = H.game, X = G.gov.extras, L = (await import('/src/world/floraAssets.ts')).liveTrees.it, C = G.camera, n = L.on.length, m = L.plan.m;
         const near = () => { const e = C.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, out = []; for (let i = 0; i < n; i++) { const x = m[i * 16 + 12] - e[12], z = m[i * 16 + 14] - e[14], d = Math.hypot(x, z); if (d < 200 && d > 20 && (-x * e[8] - z * e[10]) / l / d > 0.9) out.push(i); } return out; };
         H.teleport(-100, -1500, 2); X.to(X.rungs.length - 1); G.gov.apply(); H.step(30);
         const seen = near(); X.to(X.rungs.length); H.step(240);

@@ -19,8 +19,8 @@ import { Batch } from './batch';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MARKS, TILE_M } from './textures';
 import { signalState } from './signals';
-import { LiveTrees, liveTrees, type StandIn } from './liveTrees';
-import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, type FloraFile, type Planting, type Rect4 } from './floraAssets';
+import type { LiveTrees, StandIn } from './liveTrees';
+import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, liveTrees, type FloraFile, type Planting, type Rect4 } from './floraAssets';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RNG, TAU, clamp, hash2, noise2, smooth } from '../core/util';
 import { assets } from '../core/assets';
@@ -1112,8 +1112,8 @@ class Ground implements WorldPart {
 
   /** Low, with every tree planted: the models can be brought in from here on. */
   private growable(): void {
-    if (!this.pieces) return;
-    this.live = liveTrees.it = new LiveTrees(this.game, this.root, this.planted, this.pieces);
+    const pieces = this.pieces;
+    if (pieces) liveTrees.load = async () => { const m = await import('./liveTrees'); this.live = liveTrees.it = new m.LiveTrees(this.game, this.root, this.planted, pieces); };
   }
 
   /** One piece of the simple tree that is planted next, if anybody needs to know. */

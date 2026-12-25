@@ -2,6 +2,7 @@
 // with simple trees, blobs on a trunk, and never fetches the models at the start. When a device has shown room to spare for
 // a good while they are fetched, put together a little a frame, and then change places with the simple ones, tree by tree:
 // out of the picture, or so far off that nobody sees it. Going back is the same, only quicker.
+// This script itself is fetched then too: nobody waits for it at the start.
 
 import * as THREE from 'three';
 import type { Game } from '../core/game';
@@ -101,6 +102,3 @@ export class LiveTrees {
     return did > 0;
   }
 }
-
-/** The town's, once its woods are planted: Low only. */
-export const liveTrees: { it: LiveTrees | null } = { it: null };
