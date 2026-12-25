@@ -132,6 +132,44 @@ for (const [name, m] of Object.entries(M)) {
   check(south === N.PEOPLE_HEADER_BYTES + 6 * N.PED_BYTES, 'and people south of it cost what they did');
   if (haveOld) check(old.net.decodePeople(out.slice(0, len).buffer, { whole: false, n: 0, recs: [] }) !== false, 'an older page still reads the frame');
 }
+{
+  // The rest of the messages with a place in them (Dec 24): both sides of the line; as long as ever south of it; and an older page has what it had.
+  const heli = (z, lamp) => ({ ...N.blankHeli(), x: 5, y: 60, z, h: 1, lamp, who: 3, sx: 15, sz: z + 20 });
+  const beat = (A, z, lamp) => { const out = new Uint8Array(600); return out.slice(0, A.net.encodePoliceBeat(2, [{ officer: 230, x: 5, y: 9, z }, { officer: 231, x: 5, y: 1, z: 40 }], 2, out, heli(z, lamp))).buffer; };
+  const mark = (z) => ({ x: 5, z, r: 3, kind: 1, blip: true, target: false, tall: 8 }), thing = (z) => ({ step: 2, x: 5, z, yaw: 1, down: true }), hit = { target: 2, damage: 5, h: 1, flags: 1 };
+  const PLACES = {
+    bang: [(A, z) => A.net.encodeBang(5, z, 30), (A, b) => A.net.decodeBang(b)?.z],
+    'wanted level': [(A, z) => A.net.encodeHeat(3, 8, 5, z), (A, b) => A.net.decodeHeat(b)?.z],
+    crime: [(A, z) => A.net.encodePoliceCrime(2, 0, 1, 5, z), (A, b) => A.net.decodePoliceCrime(b)?.z],
+    rocket: [(A, z) => A.net.encodeRocket(5, 3, z, 1, 2, 3), (A, b) => A.net.decodeRocket(b)?.z],
+    bottle: [(A, z) => A.net.encodeSplash(5, 3, z, 1), (A, b) => A.net.decodeSplash(b)?.z],
+    flame: [(A, z) => A.net.encodeFlame(true, 5, 3, z), (A, b) => A.net.decodeFlame(b)?.z],
+    blast: [(A, z) => A.net.encodeBlast(5, 3, z, 8, 90, 2), (A, b) => A.net.decodeBlast(b)?.z],
+    'taxi rider': [(A, z) => A.net.encodeJob({ ...N.blankJob(), job: 1, state: 1, x: 5, z }), (A, b) => A.net.decodeJob(b)?.z],
+    firework: [(A, z) => A.net.encodeFirework({ type: 1, x: 5, y: 2, z, h: 50, c1: 1, c2: 2, scale: 1 }), (A, b) => A.net.decodeFirework(b)?.z],
+    rounds: [(A, z) => A.net.encodeFire(2, Array.from({ length: 7 }, (_, i) => ({ end: 1, x: 5, y: i * 40, z: i === 3 ? 10 : z })), 7, [hit, hit, hit], 3), (A, b) => { const m = A.net.decodeFire(b); return m && m.hits.length === 3 && Math.abs(m.shots[3].z - 10) < 0.03 && m.shots.every((q, i) => Math.abs(q.y - i * 40) < 0.02) ? m.shots[6].z : undefined; }],
+    'mission marks': [(A, z) => A.net.encodeCrewShow({ mission: 1, step: 2, what: 2, arg: 0, label: 0, mode: 0, urgent: false, value: 0, marks: Array.from({ length: 13 }, (_, i) => mark(i === 1 ? 10 : z)), rate: 1 }), (A, b) => { const m = A.net.decodeCrewShow(b)?.marks; return m && m.length >= 10 && Math.abs(m[1].z - 10) < 0.03 ? m[0].z : undefined; }],
+    'mission people': [(A, z) => A.net.encodeCrewThings(1, Array.from({ length: 8 }, () => thing(z)), 8), (A, b) => { const m = A.net.decodeCrewThings(b)?.things; return m?.length === 8 && m[7].down ? m[7].z : undefined; }],
+    "officer's round": [(A, z) => beat(A, z, 0), (A, b) => { const s = A.net.decodePoliceBeat(b)?.shots; return s && Math.abs(s[1].z - 40) < 0.03 && Math.abs(s[0].y - 9) < 0.02 ? s[0].z : undefined; }],
+  };
+  for (const lamp of [0, 1, 2]) PLACES[`helicopter, lamp ${lamp}`] = [(A, z) => beat(A, z, lamp), (A, b) => { const h = A.net.decodePoliceBeat(b)?.heli; return h && h.lamp === lamp && (lamp !== 1 || h.who === 3) && (lamp !== 2 || Math.abs(h.sz - h.z - 20) < 0.6) ? h.z : undefined; }];
+  const off = [], big = [], other = [], unread = [];
+  for (const [name, [put, get]] of Object.entries(PLACES)) for (const z of [-2914.9, -2602.35, -2400.05, -2400, -1905, 61.5, 870]) {
+    const b = put(now, z), g = get(now, b);
+    if (!(Math.abs(g - z) < 0.06)) off.push(`${name} at ${z}: ${g}`);
+    if (b.byteLength > (name.startsWith('heli') || name.startsWith('officer') ? N.MAX_HOST_FRAME_BYTES : N.MAX_PLAYER_FRAME_BYTES)) big.push(`${name} ${b.byteLength}`);
+    if (!haveOld) continue;
+    if (z >= -2400 && bytes(b) !== bytes(put(old, z))) other.push(`${name} at ${z}`);
+    // (Its helicopter is out of the sky up there, and an officer's round lands somewhere high over the sea; the rest is ON the line, as it was.)
+    if (z < -2400.1 && !/^heli|^officer/.test(name) && !(Math.abs(get(old, b) + 2400) < 0.03)) unread.push(`${name} at ${z}: ${get(old, b)}`);
+    if (z < -2400.1 && /^heli/.test(name)) { const m = old.net.decodePoliceBeat(b); if (!m || m.heli || m.shots.length !== 2) unread.push(`${name}: ${JSON.stringify(m?.heli)}`); }
+  }
+  check(!off.length, 'blasts, fires, rounds, searches, the helicopter, mission marks and a waiting rider are where they are, north of z -2400 too', off.slice(0, 4).join('; '));
+  check(!big.length, 'and never too long for the service', big.join('; '));
+  if (haveOld) { check(!other.length, 'south of it every one is sent byte for byte as before', other.slice(0, 4).join('; ')); check(!unread.length, 'and an older page reads them as it did', unread.slice(0, 4).join('; ')); }
+  const keys = [-2914.9, -2533.9, -2401, -2399, 61.5, 361.9, 870].filter((z) => { const k = N.propKey(-549.1, z); return Math.min(Math.abs(N.propKeyZ(k) - z), Math.abs(N.propKeyNorthZ(k) - z)) > 0.03 || N.propKeyZ(k) > 877; });
+  check(!keys.length, 'a hydrant or a bin has a number of its own up there', keys.join(', '));
+}
 check(N.PROTOCOL_VERSION === 6, 'the protocol version is still 6');
 {
   const code = (k) => C.kindCode(k), k = (b) => C.kindFrom(b & ~C.REAL_BIT, b >= C.REAL_BIT);

@@ -748,6 +748,13 @@ function getZY(d: DataView, o: number, oy: number, c: { y: number; z: number }):
   c.y = d.getInt16(oy, true) / 100;
   if (c.y > NORTH_ABOVE) { c.y -= NORTH_LIFT; c.z -= NORTH_SPAN; }
 }
+// Messages with places of another sort (a blast, a fire, a shot, a search, a mission's marks) say it behind themselves: z as an
+// older page reads it, ON the line, and how far north of the line it really is in 16 bits more. South of it not a byte is added.
+const northBytes = (z: number): number => z < TRAFFIC_Z0 - TRAFFIC_STEP / 2 ? 2 : 0;
+function putNorth(d: DataView, o: number, z: number): void { if (d.byteLength >= o + 2) d.setUint16(o, clampU16((TRAFFIC_Z0 - z) / TRAFFIC_STEP), true); }
+/** The z at `o`; `tail` is where the message ends when it is south of the line. */
+const placeZ = (d: DataView, o: number, tail: number): number =>
+  d.getUint16(o, true) * TRAFFIC_STEP + TRAFFIC_Z0 - (d.byteLength >= tail + 2 ? d.getUint16(tail, true) * TRAFFIC_STEP : 0);
 /** Bits of TrafficCar.flags. Driverless: left standing by a driver who got out. The high 4 bits are the damage. */
 export const TrafficFlag = { Braking: 1, Reversing: 2, Horn: 4, Driverless: 8 } as const;
 export const TRAFFIC_DAMAGE_SHIFT = 4;
@@ -1057,19 +1064,20 @@ export function decodePedHurt(buf: ArrayBuffer): PedHurt | null {
 }
 export interface Bang { id: number; x: number; z: number; r: number }
 export function encodeBang(x: number, z: number, r: number): ArrayBuffer {
-  const buf = makeFrame(Frame.ToHost, PED_ASK_BYTES - FRAME_HEADER_BYTES);
+  const buf = makeFrame(Frame.ToHost, PED_ASK_BYTES - FRAME_HEADER_BYTES + northBytes(z));
   const d = new DataView(buf);
   d.setUint8(2, ToHostKind.Bang);
   d.setUint16(3, clampU16((x - TRAFFIC_X0) / TRAFFIC_STEP), true);
   d.setUint16(5, clampU16((z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
   d.setUint8(7, Math.max(0, Math.min(255, Math.round(r))));
+  putNorth(d, PED_ASK_BYTES, z);
   return buf;
 }
 export function decodeBang(buf: ArrayBuffer): Bang | null {
   if (buf.byteLength < PED_ASK_BYTES) return null;
   const d = new DataView(buf);
   if (d.getUint8(0) !== Frame.ToHost || d.getUint8(2) !== ToHostKind.Bang) return null;
-  return { id: d.getUint8(1), x: d.getUint16(3, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(5, true) * TRAFFIC_STEP + TRAFFIC_Z0, r: d.getUint8(7) };
+  return { id: d.getUint8(1), x: d.getUint16(3, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, 5, PED_ASK_BYTES), r: d.getUint8(7) };
 }
 
 // ---- The same police for everyone (stage 3, step 2) ----
@@ -1097,12 +1105,13 @@ export const HEAT_REFRESH_MS = 3000;
 export const HeatFlag = { Seen: 8, Incognito: 16, Out: 32 } as const;
 export interface HeatMsg { id: number; level: number; flags: number; x: number; z: number }
 export function encodeHeat(level: number, flags: number, x: number, z: number): ArrayBuffer {
-  const buf = makeFrame(Frame.ToHost, HEAT_BYTES - FRAME_HEADER_BYTES);
+  const buf = makeFrame(Frame.ToHost, HEAT_BYTES - FRAME_HEADER_BYTES + northBytes(z));
   const d = new DataView(buf);
   d.setUint8(2, ToHostKind.Heat);
   d.setUint8(3, (level & 7) | (flags & 0xf8));
   d.setUint16(4, clampU16((x - TRAFFIC_X0) / TRAFFIC_STEP), true);
   d.setUint16(6, clampU16((z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
+  putNorth(d, HEAT_BYTES, z);
   return buf;
 }
 export function decodeHeat(buf: ArrayBuffer): HeatMsg | null {
@@ -1110,7 +1119,7 @@ export function decodeHeat(buf: ArrayBuffer): HeatMsg | null {
   const d = new DataView(buf);
   if (d.getUint8(0) !== Frame.ToHost || d.getUint8(2) !== ToHostKind.Heat) return null;
   const b = d.getUint8(3);
-  return { id: d.getUint8(1), level: Math.min(5, b & 7), flags: b & 0xf8, x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(6, true) * TRAFFIC_STEP + TRAFFIC_Z0 };
+  return { id: d.getUint8(1), level: Math.min(5, b & 7), flags: b & 0xf8, x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, 6, HEAT_BYTES) };
 }
 // What the host's police do to a player, told to that player alone (ToPlayer); their own browser applies it by the
 // single player rules.
@@ -1142,19 +1151,20 @@ export function encodePoliceBust(to: number): ArrayBuffer {
   return buf;
 }
 export function encodePoliceCrime(to: number, which: number, weight: number, x: number, z: number): ArrayBuffer {
-  const buf = makeFrame(Frame.ToPlayer, POLICE_CRIME_BYTES - FRAME_HEADER_BYTES, to);
+  const buf = makeFrame(Frame.ToPlayer, POLICE_CRIME_BYTES - FRAME_HEADER_BYTES + northBytes(z), to);
   const d = new DataView(buf);
   d.setUint8(2, ToPlayerKind.Crime); d.setUint8(3, which & 0xff);
   d.setUint8(4, Math.max(0, Math.min(255, Math.round(weight * 10))));
   d.setUint16(5, clampU16((x - TRAFFIC_X0) / TRAFFIC_STEP), true);
   d.setUint16(7, clampU16((z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
+  putNorth(d, POLICE_CRIME_BYTES, z);
   return buf;
 }
 export function decodePoliceCrime(buf: ArrayBuffer): { from: number; which: number; weight: number; x: number; z: number } | null {
   if (buf.byteLength < POLICE_CRIME_BYTES) return null;
   const d = new DataView(buf);
   if (d.getUint8(0) !== Frame.ToPlayer || d.getUint8(2) !== ToPlayerKind.Crime) return null;
-  return { from: d.getUint8(1), which: d.getUint8(3), weight: d.getUint8(4) / 10, x: d.getUint16(5, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(7, true) * TRAFFIC_STEP + TRAFFIC_Z0 };
+  return { from: d.getUint8(1), which: d.getUint8(3), weight: d.getUint8(4) / 10, x: d.getUint16(5, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, 7, POLICE_CRIME_BYTES) };
 }
 // The police beat (World): "this host runs the town's police", and the shots its officers have fired since the last.
 // Sent every POLICE_BEAT_MS, and at once when there is a shot to show.
@@ -1177,7 +1187,9 @@ export const POLICE_BEAT_HEADER_BYTES = 5;
 export const POLICE_SHOT_BYTES = 7;
 export const POLICE_MAX_SHOTS = 16;
 export const HELI_MS = 400;
-export const HELI_MAX_BYTES = 8;
+/** (Dec 24) North of TRAFFIC_Z0 three bytes more: how far north of it u16, and a 0. An older page takes 9 to 11 bytes for no helicopter. */
+const HELI_NORTH_BYTES = 3;
+export const HELI_MAX_BYTES = 8 + HELI_NORTH_BYTES;
 /** What the lamp is doing: off (in transit), on a player, or sweeping the ground. */
 export const HeliLamp = { Off: 0, Track: 1, Sweep: 2 } as const;
 export interface HeliRec { x: number; y: number; z: number; h: number; lamp: number; who: number; sx: number; sz: number }
@@ -1193,8 +1205,8 @@ export function encodePoliceBeat(units: number, shots: readonly PoliceShot[], n:
     const s = shots[i];
     d.setUint8(o, s.officer & 0xff);
     d.setUint16(o + 1, clampU16((s.x - TRAFFIC_X0) / TRAFFIC_STEP), true);
-    d.setUint16(o + 3, clampU16((s.z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
-    d.setInt16(o + 5, clampI16(s.y * 100), true);
+    d.setUint16(o + 3, wireZ(s.z), true);
+    d.setInt16(o + 5, clampI16((s.z < TRAFFIC_Z0 ? s.y + NORTH_LIFT : Math.min(s.y, NORTH_ABOVE)) * 100), true);
   }
   if (heli) {
     const qx = clampU16((heli.x - TRAFFIC_X0) / TRAFFIC_STEP), qz = clampU16((heli.z - TRAFFIC_Z0) / TRAFFIC_STEP);
@@ -1206,8 +1218,9 @@ export function encodePoliceBeat(units: number, shots: readonly PoliceShot[], n:
     else if (heli.lamp === HeliLamp.Sweep) {
       // (Measured from the place the guests will be told, so the rounding of the one is not added to the other.)
       d.setInt8(o++, clampI8(heli.sx - (qx * TRAFFIC_STEP + TRAFFIC_X0)));
-      d.setInt8(o++, clampI8(heli.sz - (qz * TRAFFIC_STEP + TRAFFIC_Z0)));
+      d.setInt8(o++, clampI8(heli.sz - (heli.z < TRAFFIC_Z0 ? heli.z : qz * TRAFFIC_STEP + TRAFFIC_Z0)));
     }
+    if (northBytes(heli.z)) { d.setUint16(o, clampU16((TRAFFIC_Z0 - heli.z) / TRAFFIC_STEP), true); d.setUint8(o + 2, 0); o += HELI_NORTH_BYTES; }
   }
   return o;
 }
@@ -1221,13 +1234,16 @@ export function decodePoliceBeat(buf: ArrayBuffer): { from: number; units: numbe
   const shots: PoliceShot[] = [];
   let o = POLICE_BEAT_HEADER_BYTES;
   for (let i = 0; i < n; i++, o += POLICE_SHOT_BYTES) {
-    shots.push({ officer: d.getUint8(o), x: d.getUint16(o + 1, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(o + 3, true) * TRAFFIC_STEP + TRAFFIC_Z0, y: d.getInt16(o + 5, true) / 100 });
+    const s = { officer: d.getUint8(o), x: d.getUint16(o + 1, true) * TRAFFIC_STEP + TRAFFIC_X0, y: 0, z: 0 };
+    getZY(d, o + 3, o + 5, s);
+    shots.push(s);
   }
   let heli: HeliRec | null = null;
-  const tail = len - o;
-  if (tail >= 6 && tail <= HELI_MAX_BYTES) {
+  let tail = len - o, north = 0;
+  if (tail > 8) { tail -= HELI_NORTH_BYTES; if (tail <= 8) north = d.getUint16(o + tail, true) * TRAFFIC_STEP; }
+  if (tail >= 6 && tail <= 8) {
     heli = blankHeli();
-    heli.x = d.getUint16(o, true) * TRAFFIC_STEP + TRAFFIC_X0; heli.z = d.getUint16(o + 2, true) * TRAFFIC_STEP + TRAFFIC_Z0;
+    heli.x = d.getUint16(o, true) * TRAFFIC_STEP + TRAFFIC_X0; heli.z = d.getUint16(o + 2, true) * TRAFFIC_STEP + TRAFFIC_Z0 - north;
     heli.y = d.getUint8(o + 4); heli.h = (d.getUint8(o + 5) / 256) * TAU;
     heli.sx = heli.x; heli.sz = heli.z;
     if (tail === 7) { heli.lamp = HeliLamp.Track; heli.who = d.getUint8(o + 6); }
@@ -1252,6 +1268,7 @@ export function decodePoliceBeat(buf: ArrayBuffer): { from: number; units: numbe
 //       where it went. Where it came from is not sent: the muzzle is wherever the others are shown the shooter.
 //   then per hit, 4 bytes: 0 the player it found (their id)  1 damage u8  2 the way the blow travelled u8 (1/256 turn)
 //       3 HitFlag (Fist: a punch. Car: it struck the car they are driving, not them)
+//   then, only when a round went north of TRAFFIC_Z0, 2 bytes per round: how far north of it (putNorth)
 // A hit is a CLAIM. The player named applies it on their own browser, within limits: the shooter is shown near enough
 // for that weapon to reach, and no more damage than that weapon can do in the time since their last claim.
 // Everybody else uses the event only to draw the flash, the line and the mark.
@@ -1269,7 +1286,10 @@ export interface FireHit { target: number; damage: number; h: number; flags: num
 export interface FireMsg { id: number; slot: number; shots: FireShot[]; hits: FireHit[] }
 export function encodeFire(slot: number, shots: readonly FireShot[], nShots: number, hits: readonly FireHit[], nHits: number): ArrayBuffer {
   const ns = Math.min(nShots, FIRE_MAX_SHOTS), nh = Math.min(nHits, FIRE_MAX_HITS);
-  const buf = makeFrame(Frame.Event, 2 + ns * FIRE_SHOT_BYTES + nh * FIRE_HIT_BYTES);
+  let north = false;
+  for (let i = 0; i < ns; i++) if (northBytes(shots[i].z)) north = true;
+  const end = FIRE_HEADER_BYTES + ns * FIRE_SHOT_BYTES + nh * FIRE_HIT_BYTES;
+  const buf = makeFrame(Frame.Event, end - FRAME_HEADER_BYTES + (north ? ns * 2 : 0));
   const d = new DataView(buf);
   d.setUint8(2, PlayerEvent.Fire);
   d.setUint8(3, (slot & 7) | (ns << 3) | (nh << 6));
@@ -1288,6 +1308,7 @@ export function encodeFire(slot: number, shots: readonly FireShot[], nShots: num
     d.setUint8(o + 2, Math.round((((h.h % TAU) + TAU) % TAU) / TAU * 256) & 255);
     d.setUint8(o + 3, h.flags & 0xff);
   }
+  if (north) for (let i = 0; i < ns; i++) putNorth(d, end + i * 2, shots[i].z);
   return buf;
 }
 export function decodeFire(buf: ArrayBuffer): FireMsg | null {
@@ -1297,10 +1318,10 @@ export function decodeFire(buf: ArrayBuffer): FireMsg | null {
   if (d.getUint8(0) !== Frame.Event || d.getUint8(2) !== PlayerEvent.Fire) return null;
   const b = d.getUint8(3), ns = (b >> 3) & 7, nh = b >> 6;
   if (FIRE_HEADER_BYTES + ns * FIRE_SHOT_BYTES + nh * FIRE_HIT_BYTES > len) return null;
-  const shots: FireShot[] = [], hits: FireHit[] = [];
+  const shots: FireShot[] = [], hits: FireHit[] = [], end = FIRE_HEADER_BYTES + ns * FIRE_SHOT_BYTES + nh * FIRE_HIT_BYTES;
   let o = FIRE_HEADER_BYTES;
   for (let i = 0; i < ns; i++, o += FIRE_SHOT_BYTES) {
-    shots.push({ end: d.getUint8(o), x: d.getUint16(o + 1, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(o + 3, true) * TRAFFIC_STEP + TRAFFIC_Z0, y: d.getInt16(o + 5, true) / 100 });
+    shots.push({ end: d.getUint8(o), x: d.getUint16(o + 1, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, o + 3, end + i * 2), y: d.getInt16(o + 5, true) / 100 });
   }
   for (let i = 0; i < nh; i++, o += FIRE_HIT_BYTES) {
     hits.push({ target: d.getUint8(o), damage: d.getUint8(o + 1), h: (d.getUint8(o + 2) / 256) * TAU, flags: d.getUint8(o + 3) });
@@ -1318,7 +1339,7 @@ export const ROCKET_BYTES = 16;
 export const ROCKET_BOTTLE = 1;
 export interface RocketMsg { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; what: number }
 export function encodeRocket(x: number, y: number, z: number, vx: number, vy: number, vz: number, what = 0): ArrayBuffer {
-  const buf = makeFrame(Frame.Event, ROCKET_BYTES - FRAME_HEADER_BYTES);
+  const buf = makeFrame(Frame.Event, ROCKET_BYTES - FRAME_HEADER_BYTES + northBytes(z));
   const d = new DataView(buf);
   d.setUint8(2, PlayerEvent.Rocket);
   d.setUint8(3, what & 0xff);
@@ -1326,6 +1347,7 @@ export function encodeRocket(x: number, y: number, z: number, vx: number, vy: nu
   d.setUint16(6, clampU16((z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
   d.setInt16(8, clampI16(y * 100), true);
   d.setInt16(10, clampI16(vx * 100), true); d.setInt16(12, clampI16(vy * 100), true); d.setInt16(14, clampI16(vz * 100), true);
+  putNorth(d, ROCKET_BYTES, z);
   return buf;
 }
 export function decodeRocket(buf: ArrayBuffer): RocketMsg | null {
@@ -1333,7 +1355,7 @@ export function decodeRocket(buf: ArrayBuffer): RocketMsg | null {
   const d = new DataView(buf);
   if (d.getUint8(0) !== Frame.Event || d.getUint8(2) !== PlayerEvent.Rocket) return null;
   return {
-    id: d.getUint8(1), x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(6, true) * TRAFFIC_STEP + TRAFFIC_Z0, y: d.getInt16(8, true) / 100,
+    id: d.getUint8(1), x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, 6, ROCKET_BYTES), y: d.getInt16(8, true) / 100,
     vx: d.getInt16(10, true) / 100, vy: d.getInt16(12, true) / 100, vz: d.getInt16(14, true) / 100, what: d.getUint8(3),
   };
 }
@@ -1347,20 +1369,21 @@ export function decodeRocket(buf: ArrayBuffer): RocketMsg | null {
 export const SPLASH_BYTES = 10;
 export interface SplashMsg { id: number; flags: number; x: number; y: number; z: number }
 export function encodeSplash(x: number, y: number, z: number, flags: number): ArrayBuffer {
-  const buf = makeFrame(Frame.Event, SPLASH_BYTES - FRAME_HEADER_BYTES);
+  const buf = makeFrame(Frame.Event, SPLASH_BYTES - FRAME_HEADER_BYTES + northBytes(z));
   const d = new DataView(buf);
   d.setUint8(2, PlayerEvent.Splash);
   d.setUint8(3, flags & 0xff);
   d.setUint16(4, clampU16((x - TRAFFIC_X0) / TRAFFIC_STEP), true);
   d.setUint16(6, clampU16((z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
   d.setInt16(8, clampI16(y * 100), true);
+  putNorth(d, SPLASH_BYTES, z);
   return buf;
 }
 export function decodeSplash(buf: ArrayBuffer): SplashMsg | null {
   if (buf.byteLength < SPLASH_BYTES) return null;
   const d = new DataView(buf);
   if (d.getUint8(0) !== Frame.Event || d.getUint8(2) !== PlayerEvent.Splash) return null;
-  return { id: d.getUint8(1), flags: d.getUint8(3), x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(6, true) * TRAFFIC_STEP + TRAFFIC_Z0, y: d.getInt16(8, true) / 100 };
+  return { id: d.getUint8(1), flags: d.getUint8(3), x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, 6, SPLASH_BYTES), y: d.getInt16(8, true) / 100 };
 }
 
 // Flame (Event), 10 bytes (Dec 9, fire part two unit 4): "my flamethrower's stream is on, aimed at this point" (or off).
@@ -1373,20 +1396,21 @@ export function decodeSplash(buf: ArrayBuffer): SplashMsg | null {
 export const FLAME_BYTES = 10;
 export interface FlameMsg { id: number; on: boolean; x: number; y: number; z: number }
 export function encodeFlame(on: boolean, x: number, y: number, z: number): ArrayBuffer {
-  const buf = makeFrame(Frame.Event, FLAME_BYTES - FRAME_HEADER_BYTES);
+  const buf = makeFrame(Frame.Event, FLAME_BYTES - FRAME_HEADER_BYTES + northBytes(z));
   const d = new DataView(buf);
   d.setUint8(2, PlayerEvent.Flame);
   d.setUint8(3, on ? 1 : 0);
   d.setUint16(4, clampU16((x - TRAFFIC_X0) / TRAFFIC_STEP), true);
   d.setUint16(6, clampU16((z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
   d.setInt16(8, clampI16(y * 100), true);
+  putNorth(d, FLAME_BYTES, z);
   return buf;
 }
 export function decodeFlame(buf: ArrayBuffer): FlameMsg | null {
   if (buf.byteLength < FLAME_BYTES) return null;
   const d = new DataView(buf);
   if (d.getUint8(0) !== Frame.Event || d.getUint8(2) !== PlayerEvent.Flame) return null;
-  return { id: d.getUint8(1), on: d.getUint8(3) === 1, x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(6, true) * TRAFFIC_STEP + TRAFFIC_Z0, y: d.getInt16(8, true) / 100 };
+  return { id: d.getUint8(1), on: d.getUint8(3) === 1, x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, 6, FLAME_BYTES), y: d.getInt16(8, true) / 100 };
 }
 
 // Blast (Event), 12 bytes: "something has blown up here" (this player's rocket, the car this player was burning in,
@@ -1400,7 +1424,7 @@ export function decodeFlame(buf: ArrayBuffer): FlameMsg | null {
 export const BLAST_BYTES = 12;
 export interface BlastMsg { id: number; by: number; x: number; y: number; z: number; radius: number; damage: number }
 export function encodeBlast(x: number, y: number, z: number, radius: number, damage: number, by = 0): ArrayBuffer {
-  const buf = makeFrame(Frame.Event, BLAST_BYTES - FRAME_HEADER_BYTES);
+  const buf = makeFrame(Frame.Event, BLAST_BYTES - FRAME_HEADER_BYTES + northBytes(z));
   const d = new DataView(buf);
   d.setUint8(2, PlayerEvent.Blast);
   d.setUint8(3, by & 0xff);
@@ -1409,13 +1433,14 @@ export function encodeBlast(x: number, y: number, z: number, radius: number, dam
   d.setInt16(8, clampI16(y * 100), true);
   d.setUint8(10, Math.max(0, Math.min(255, Math.round(radius * 4))));
   d.setUint8(11, Math.max(0, Math.min(255, Math.round(damage))));
+  putNorth(d, BLAST_BYTES, z);
   return buf;
 }
 export function decodeBlast(buf: ArrayBuffer): BlastMsg | null {
   if (buf.byteLength < BLAST_BYTES) return null;
   const d = new DataView(buf);
   if (d.getUint8(0) !== Frame.Event || d.getUint8(2) !== PlayerEvent.Blast) return null;
-  return { id: d.getUint8(1), by: d.getUint8(3), x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(6, true) * TRAFFIC_STEP + TRAFFIC_Z0, y: d.getInt16(8, true) / 100, radius: d.getUint8(10) / 4, damage: d.getUint8(11) };
+  return { id: d.getUint8(1), by: d.getUint8(3), x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, 6, BLAST_BYTES), y: d.getInt16(8, true) / 100, radius: d.getUint8(10) / 4, damage: d.getUint8(11) };
 }
 
 // Vital (Event), 5 bytes: "this is the health I have left". Sent only when another player's claim has just been
@@ -1488,12 +1513,16 @@ export const PROP_BYTES = 4;
 export const PROPS_HEADER_BYTES = 5;
 /** The most a town remembers (the newest): one World frame holds them all. */
 export const PROPS_MAX = 1000;
-/** A prop's place as the wire carries it: x in the high 16 bits, z in the low. */
+/**
+ * A prop's place as the wire carries it: x in the high 16 bits, z in the low. North of TRAFFIC_Z0 z goes round (NORTH_SPAN), so
+ * a place in the far south and one in the far north share a number: whoever reads it looks at both (propKeyNorthZ).
+ */
 export function propKey(x: number, z: number): number {
-  return (clampU16((x - TRAFFIC_X0) / TRAFFIC_STEP) << 16 | clampU16((z - TRAFFIC_Z0) / TRAFFIC_STEP)) >>> 0;
+  return (clampU16((x - TRAFFIC_X0) / TRAFFIC_STEP) << 16 | wireZ(z)) >>> 0;
 }
 export function propKeyX(k: number): number { return (k >>> 16) * TRAFFIC_STEP + TRAFFIC_X0; }
 export function propKeyZ(k: number): number { return (k & 0xffff) * TRAFFIC_STEP + TRAFFIC_Z0; }
+export function propKeyNorthZ(k: number): number { return propKeyZ(k) - NORTH_SPAN; }
 export interface PropMsg { id: number; vx: number; vz: number; keys: number[] }
 export function encodeProp(keys: readonly number[], n: number, vx: number, vz: number): ArrayBuffer {
   const m = Math.min(n, PROP_EVENT_MAX);
@@ -1657,6 +1686,8 @@ export const CREW_SHOW_BYTES = 14;
 export const CREW_MARK_BYTES = 6;
 /** (96 - 14) / 6: as many marks as one frame holds. */
 export const CREW_MARKS_MAX = 13;
+/** With one of them north of TRAFFIC_Z0 each takes 2 bytes more (putNorth): (96 - 14) / 8. */
+const CREW_MARKS_MAX_NORTH = 10;
 export const CREW_BACK_BYTES = 26;
 export interface CrewMarkRec { x: number; z: number; r: number; kind: number; blip: boolean; target: boolean; tall: number }
 export interface CrewShowRec { mission: number; step: number; what: number; arg: number; label: number; mode: number; urgent: boolean; value: number; marks: CrewMarkRec[]; rate: number }
@@ -1666,7 +1697,8 @@ export const CREW_THINGS_MAX = 8;
 export interface CrewThingRec { step: number; x: number; z: number; yaw: number; down: boolean }
 export function encodeCrewThings(mission: number, things: readonly CrewThingRec[], n: number): ArrayBuffer {
   n = Math.min(n, things.length, CREW_THINGS_MAX);
-  const [buf, d] = crewFrame(CrewKind.Things, 6 + n * CREW_THING_BYTES);
+  const end = 6 + n * CREW_THING_BYTES, north = things.slice(0, n).some((t) => northBytes(t.z) > 0);
+  const [buf, d] = crewFrame(CrewKind.Things, end + (north ? n * 2 : 0));
   d.setUint8(4, mission & 0xff); d.setUint8(5, n);
   for (let i = 0, o = 6; i < n; i++, o += CREW_THING_BYTES) {
     const t = things[i];
@@ -1675,6 +1707,7 @@ export function encodeCrewThings(mission: number, things: readonly CrewThingRec[
     d.setUint16(o + 3, clampU16((t.z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
     d.setUint8(o + 5, Math.round(((((t.yaw % TAU) + TAU) % TAU) / TAU) * 256) & 0xff);
     d.setUint8(o + 6, t.down ? 1 : 0);
+    if (north) putNorth(d, end + i * 2, t.z);
   }
   return buf;
 }
@@ -1685,7 +1718,7 @@ export function decodeCrewThings(buf: ArrayBuffer): { id: number; mission: numbe
   const things: CrewThingRec[] = [];
   for (let i = 0, o = 6; i < n; i++, o += CREW_THING_BYTES) {
     things.push({
-      step: d.getUint8(o), x: d.getUint16(o + 1, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(o + 3, true) * TRAFFIC_STEP + TRAFFIC_Z0,
+      step: d.getUint8(o), x: d.getUint16(o + 1, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, o + 3, 6 + n * CREW_THING_BYTES + i * 2),
       yaw: (d.getUint8(o + 5) / 256) * TAU, down: (d.getUint8(o + 6) & 1) === 1,
     });
   }
@@ -1721,8 +1754,8 @@ export function decodeCrewTeam(buf: ArrayBuffer): { id: number; mission: number;
   return { id: d.getUint8(1), mission: d.getUint8(4), ids };
 }
 export function encodeCrewShow(s: CrewShowRec): ArrayBuffer {
-  const n = Math.min(s.marks.length, CREW_MARKS_MAX);
-  const [buf, d] = crewFrame(CrewKind.Show, CREW_SHOW_BYTES + n * CREW_MARK_BYTES);
+  const north = s.marks.some((m) => northBytes(m.z) > 0), n = Math.min(s.marks.length, north ? CREW_MARKS_MAX_NORTH : CREW_MARKS_MAX);
+  const end = CREW_SHOW_BYTES + n * CREW_MARK_BYTES, [buf, d] = crewFrame(CrewKind.Show, end + (north ? n * 2 : 0));
   d.setUint8(4, s.mission & 0xff); d.setUint8(5, s.step & 0xff); d.setUint8(6, s.what & 0xff); d.setUint8(7, s.arg & 0xff);
   d.setUint8(8, s.label & 0xff); d.setUint8(9, s.mode & 0xff);
   const q = s.rate >= 0.995 ? 63 : Math.max(0, Math.min(62, Math.round(s.rate * 62)));
@@ -1734,6 +1767,7 @@ export function encodeCrewShow(s: CrewShowRec): ArrayBuffer {
     d.setUint16(o + 2, clampU16((m.z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
     d.setUint8(o + 4, Math.max(0, Math.min(255, Math.round(m.r * 2))));
     d.setUint8(o + 5, (m.kind & 3) | (m.blip ? 4 : 0) | (m.target ? 8 : 0) | (Math.max(0, Math.min(15, Math.round(m.tall / 4))) << 4));
+    if (north) putNorth(d, end + i * 2, m.z);
   }
   return buf;
 }
@@ -1745,7 +1779,7 @@ export function decodeCrewShow(buf: ArrayBuffer): (CrewShowRec & { id: number })
   for (let i = 0, o = CREW_SHOW_BYTES; i < n; i++, o += CREW_MARK_BYTES) {
     const l = d.getUint8(o + 5);
     marks.push({
-      x: d.getUint16(o, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(o + 2, true) * TRAFFIC_STEP + TRAFFIC_Z0,
+      x: d.getUint16(o, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, o + 2, CREW_SHOW_BYTES + n * CREW_MARK_BYTES + i * 2),
       r: d.getUint8(o + 4) / 2, kind: l & 3, blip: !!(l & 4), target: !!(l & 8), tall: (l >> 4) * 4,
     });
   }
@@ -1811,13 +1845,14 @@ export const JOB_BYTES = 14;
 export interface JobRec { job: number; state: number; x: number; z: number; yaw: number; look: number; slot: number; total: number }
 export function blankJob(): JobRec { return { job: 0, state: 0, x: 0, z: 0, yaw: 0, look: 0, slot: 255, total: 0 }; }
 export function encodeJob(r: JobRec): ArrayBuffer {
-  const buf = makeFrame(Frame.Event, JOB_BYTES - FRAME_HEADER_BYTES);
+  const buf = makeFrame(Frame.Event, JOB_BYTES - FRAME_HEADER_BYTES + northBytes(r.z));
   const d = new DataView(buf);
   d.setUint8(2, PlayerEvent.Job); d.setUint8(3, r.job & 0xff); d.setUint8(4, r.state & 0xff);
   d.setUint16(5, clampU16((r.x - TRAFFIC_X0) / TRAFFIC_STEP), true);
   d.setUint16(7, clampU16((r.z - TRAFFIC_Z0) / TRAFFIC_STEP), true);
   d.setUint8(9, Math.round(((((r.yaw % TAU) + TAU) % TAU) / TAU) * 256) & 0xff);
   d.setUint8(10, r.look & 0xff); d.setUint8(11, r.slot & 0xff); d.setUint8(12, r.total & 0xff);
+  putNorth(d, JOB_BYTES, r.z);
   return buf;
 }
 export function decodeJob(buf: ArrayBuffer): (JobRec & { id: number }) | null {
@@ -1825,7 +1860,7 @@ export function decodeJob(buf: ArrayBuffer): (JobRec & { id: number }) | null {
   const d = new DataView(buf);
   return {
     id: d.getUint8(1), job: d.getUint8(3), state: d.getUint8(4),
-    x: d.getUint16(5, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(7, true) * TRAFFIC_STEP + TRAFFIC_Z0,
+    x: d.getUint16(5, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, 7, JOB_BYTES),
     yaw: (d.getUint8(9) / 256) * TAU, look: d.getUint8(10), slot: d.getUint8(11), total: d.getUint8(12),
   };
 }
@@ -2385,7 +2420,7 @@ export function decodeDerby(buf: ArrayBuffer): DerbyMsg | null {
 export const FIREWORK_BYTES = 13;
 export interface FireworkMsg { id: number; type: number; x: number; y: number; z: number; h: number; c1: number; c2: number; scale: number }
 export function encodeFirework(m: Omit<FireworkMsg, 'id'>): ArrayBuffer {
-  const buf = makeFrame(Frame.Event, FIREWORK_BYTES - FRAME_HEADER_BYTES);
+  const buf = makeFrame(Frame.Event, FIREWORK_BYTES - FRAME_HEADER_BYTES + northBytes(m.z));
   const d = new DataView(buf);
   d.setUint8(2, PlayerEvent.Fireworks); d.setUint8(3, m.type & 0xff);
   d.setUint16(4, clampU16((m.x - TRAFFIC_X0) / TRAFFIC_STEP), true);
@@ -2394,6 +2429,7 @@ export function encodeFirework(m: Omit<FireworkMsg, 'id'>): ArrayBuffer {
   d.setUint8(10, Math.max(0, Math.min(255, Math.round(m.h))));
   d.setUint8(11, (m.c1 & 15) | ((m.c2 & 15) << 4));
   d.setUint8(12, Math.max(0, Math.min(255, Math.round(m.scale * 100))));
+  putNorth(d, FIREWORK_BYTES, m.z);
   return buf;
 }
 export function decodeFirework(buf: ArrayBuffer): FireworkMsg | null {
@@ -2402,7 +2438,7 @@ export function decodeFirework(buf: ArrayBuffer): FireworkMsg | null {
   if (d.getUint8(0) !== Frame.Event || d.getUint8(2) !== PlayerEvent.Fireworks) return null;
   const c = d.getUint8(11);
   return {
-    id: d.getUint8(1), type: d.getUint8(3), x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: d.getUint16(6, true) * TRAFFIC_STEP + TRAFFIC_Z0,
+    id: d.getUint8(1), type: d.getUint8(3), x: d.getUint16(4, true) * TRAFFIC_STEP + TRAFFIC_X0, z: placeZ(d, 6, FIREWORK_BYTES),
     y: d.getInt16(8, true) / 100, h: d.getUint8(10), c1: c & 15, c2: c >> 4, scale: d.getUint8(12) / 100,
   };
 }
