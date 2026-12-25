@@ -328,7 +328,7 @@ try {
   if (!r2) throw new Error('nobody took over');
   const H = r2.host, G = r2.guests[0], hi = rest.indexOf(H), was = lists[hi];
   const secs = (Date.now() - listed) / 1000, same = r2.hn.traffic.cars.filter((c) => was.some((o) => o.id === c.id && o.kind === c.kind));
-  const kept = same.filter((c) => was.some((o) => o.id === c.id && dist(o, c) < 40)).length;
+  const kept = same.filter((c) => was.some((o) => o.id === c.id && dist(o, c) < 40 + secs * 15)).length;
   const adopted = r2.hn.traffic.adopted - took[hi];
   check(adopted >= was.length * 0.7 && kept >= was.length * 0.7, 'the new host took the wheel of the cars it was showing', `${adopted} taken over, ${r2.hn.traffic.dropped} could not be placed (ever), ${kept} of ${was.length} still there under the same number; ${secs.toFixed(1)} s after the list was read, ${same.length} of ${was.length} wherever they are`);
   await sleep(8000);

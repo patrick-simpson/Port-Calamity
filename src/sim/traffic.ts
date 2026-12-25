@@ -132,6 +132,9 @@ export function spawnOk(g: Game, x: number, z: number, near: number, far: number
 
 const laneOff = (e: RoadEdge, lane: number): number => (e.lanes === 2 ? (lane === 0 ? 1.8 : 5.2) : 1.75);
 
+/** One of a town's standing cars as a browser that dropped out of the town last had it: its number, and where it stood. */
+export interface TownLeft { v: Vehicle; wid: number; x: number; z: number }
+
 export class Traffic {
   readonly drivers: Driver[] = [];
   /** Counters for the soak test: lights run, AI-on-AI knocks, cars given up on. */
@@ -494,24 +497,36 @@ export class Traffic {
    */
   outOfTown(): void {
     this.townLeft.clear();
-    for (const v of this.orphans) this.townLeft.add(v);
+    for (const v of this.orphans) this.townLeft.set(v, { v, wid: this.orphanWid.get(v) ?? 0, x: v.x, z: v.z });
   }
-  private readonly townLeft = new Set<Vehicle>();
+  private readonly townLeft = new Map<Vehicle, TownLeft>();
+  /**
+   * After clearCars(), for net/cars.ts to settle and empty. taken: cars of the town's that this player sits in, or a job of
+   * theirs holds, by where the town has them. left: cars this player left in the street meanwhile, which the town has not.
+   */
+  readonly taken: TownLeft[] = [];
+  readonly left: Vehicle[] = [];
   /** Back at the wheel (after resume() and the adopt()s): cars left standing here meanwhile get a number no other car has. */
   numberLeft(): void { for (const v of this.orphans) if (!this.orphanWid.has(v)) this.orphanWid.set(v, this.newWid()); }
 
   /** Stop driving and take every car off the street: the host's are about to be shown instead. */
   clearCars(): void {
-    // (Not one this player is sitting in, or that a job of theirs holds: it is theirs now, as a parked one is in net/cars.ts.)
-    for (const v of this.townLeft) {
-      const i = this.orphans.indexOf(v);
+    this.taken.length = this.left.length = 0;
+    for (const t of this.townLeft.values()) {
+      const v = t.v, i = this.orphans.indexOf(v);
       if (i >= 0) this.orphans.splice(i, 1);
       this.dropOrphan(v);
-      if (v.driver !== 'player' && !v.held && !v.removed) this.game.vehicles.remove(v);
+      if (v.removed) continue;
+      if (v.driver !== 'player' && !v.held) this.game.vehicles.remove(v); else this.taken.push(t);
     }
     this.townLeft.clear();
-    // (Any other left standing here stays, this browser's alone. Its number is the town's to give now.)
-    for (const v of this.orphans) { const w = this.orphanWid.get(v); if (w !== undefined) { this.widUsed[w] = 0; this.orphanWid.delete(v); } }
+    // (Of the others, one this player left here is for the town to have; one a driver ran from was the town's own traffic, and goes with it.)
+    for (const v of this.orphans.splice(0)) {
+      const own = this.kept.has(v);
+      this.dropOrphan(v);
+      if (v.removed || v.sunk || v.driver !== null || v.held) continue;
+      if (own) this.left.push(v); else this.game.vehicles.remove(v);
+    }
     for (const d of this.drivers) {
       const v = d.v;
       if (!v) continue;

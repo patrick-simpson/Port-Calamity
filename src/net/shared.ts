@@ -33,7 +33,7 @@
 import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import { angleDiff } from '../core/util';
-import { SPECS, fromWire, paintFromWire, wireKind } from '../ent/vehicleSpecs';
+import { SPECS, fromWire, paintFromWire, wireKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { paintOf } from '../ent/weapons';
 import { Ambient } from '../sim/ambient';
 import type { Anchor, RoadPed, Traffic } from '../sim/traffic';
@@ -174,6 +174,8 @@ export class SharedTraffic {
   onAsk: ((buf: ArrayBuffer, now: number) => void) | null = null;
   /** Guest: this browser's car has struck a shared car that is not in the traffic frames. */
   onOtherHit: ((b: Vehicle, cvx: number, cvz: number, rx: number, rz: number) => void) | null = null;
+  /** Guest: is this record the town's copy of a car this player is sitting in (cars.ts)? Then it is not put on this street. */
+  onRecord: ((c: TrafficCar, kind: VehicleKind, color: number) => boolean) | null = null;
   /** The police's cars (police.ts). */
   police: CarOwner | null = null;
   /** The Fire Department's engines (sim/fire.ts): the same kind of owner, after the police. */
@@ -233,6 +235,9 @@ export class SharedTraffic {
   get sim(): Traffic | null { return this.traffic; }
 
   // ── Stage 2, step 3: one car changing between the host's and a player's (cars.ts) ──
+
+  /** Guest: when the host's last traffic frame came, performance.now(); -1 for none yet. */
+  get heardAt(): number { return this.lastArrive; }
 
   /** Guest: the number a shown car has in the traffic frames, or 0 when it is not one of them. */
   widOf(v: Vehicle): number { return this.byVeh.get(v)?.wid ?? 0; }
@@ -576,8 +581,9 @@ export class SharedTraffic {
       // (Or the car shown is burnt out and this one is not: nothing mends a wreck.)
       if (s && s.v.wreck && (c.flags >> TRAFFIC_DAMAGE_SHIFT) < DAMAGE_WRECK) { this.unshow(s); s = undefined; }
       if (!s) {
-        const own = this.paintsFrom === from ? this.paints.get(c.id) : undefined;
-        const v = g.vehicles.spawn(kind, c.x, c.z, c.yaw, own ?? listColor(c.kind, c.paint));
+        const color = (this.paintsFrom === from ? this.paints.get(c.id) : undefined) ?? listColor(c.kind, c.paint);
+        if (this.onRecord?.(c, kind, color)) continue;
+        const v = g.vehicles.spawn(kind, c.x, c.z, c.yaw, color);
         g.vehicles.setShared(v, true);
         s = this.show(c.id, c.kind, c.paint, v);
         this.place(s, c, 0);
