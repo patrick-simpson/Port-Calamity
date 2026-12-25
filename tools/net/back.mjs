@@ -154,14 +154,14 @@ try {
       await A.go(-300, 330); await B.go(-290, 330); await C.go(-300, 300); await sleep(4000);
       const cars = await C.ask((g) => { const o = []; g.net.cars.shared.eachShown((n, v) => { if (v.driver === 'ai' && !v.wreck && !/police|cruiser|bus|fire|engine|truck/.test(v.spec.kind)) o.push([n, Math.hypot(v.x - g.player.x, v.z - g.player.z)]); }); return o.sort((a, b) => a[1] - b[1]).map((q) => q[0]); });
       const known = await C.ask((g, ns) => { window.__took = new Map(ns.map((n) => [n, g.net.cars.shared.carOf(n)])); return ns.length; }, cars);
-      let took = null;
-      const home = await away(async () => { took = await C.ask((g) => { for (const [n, v] of window.__took) if (v && !v.removed && v.driver === 'ai') { g.player.enter(v, true); v.vx = v.vz = 0; v.ctl.accel = 0; return { n, kind: v.spec.kind, color: v.color }; } return null; }); await C.calm(); });
+      let took = null, town = null;
+      const home = await away(async () => { took = await C.ask((g) => { for (const [n, v] of window.__took) if (v && !v.removed && v.driver === 'ai') { g.player.enter(v, true); v.vx = v.vz = 0; v.ctl.accel = 0; return { n, kind: v.spec.kind, color: v.color }; } return null; }); await C.calm(); town = took ? await numbered(A, took.n) : null; });
       // (A driver thrown out of a car is a wanted star, and the Patrol arrests whoever sits still in it: C would wake up at the station, on foot.)
       await C.calm();
-      const town = took ? await numbered(A, took.n) : null;
       const at = took ? await C.car() : null;
       if (took && at && out) { await down(C); await C.go(at.x + 4, at.z + 4); await sleep(1000); }
       const last = took ? await numbered(A, took.n) : null;
+      const asked = (await C.net()).cars.copiesGone;
       await home(); await sleep(1500);
       if (!took || !at || !town || (!last && !out) || town.driver !== 'ai' || town.kind !== took.kind || town.color !== took.color) { why = `${known} moving cars; took ${JSON.stringify(took)}, the town had ${JSON.stringify(last)}`; await onFoot(C); continue; }
       if (!out) {
@@ -169,6 +169,9 @@ try {
         await wait(async () => { ls = await Promise.all(all.map((t) => numbered(t, took.n))); return ls.every((v) => !v); }, 15000, 500);
         await sleep(2500); ls = await Promise.all(all.map((t) => numbered(t, took.n)));
         // (Out of the traffic, which would push it along while it is looked for.)
+        // (Gone because the host was asked, not because it gave the car up by itself, as it does with one nobody can see.)
+        const byAsking = (await C.net()).cars.copiesGone > asked;
+        if (!byAsking && ls.every((v) => !v)) { why = 'the host never took the town\'s own away for C, or gave it up first'; console.log(`NOTE  ${why}`); await down(C); continue; }
         const mine = await C.ask((g) => { const v = g.player.vehicle; if (!v) return null; v.x = -334; v.z = 338; v.vx = v.vz = 0; g.vehicles.wake(v); return { kind: v.spec.kind, x: v.x, z: v.z }; });
         check(ls.every((v) => !v) && mine?.kind === took.kind, 'C takes a moving car while away and comes back in it: the town no longer has one as well', `the town's drove at ${town.x},${town.z}; C came back in the ${mine?.kind ?? 'nothing'} at ${mine?.x.toFixed(1)},${mine?.z.toFixed(1)}; still the town's: ${all.map((t, i) => `${t.tag} ${ls[i] ? JSON.stringify(ls[i]) : 'no'}`).join(', ')}`);
         await once(all, mine ?? at, 5, took.kind, took.color, 'and C\'s is there once for everybody');
