@@ -9,10 +9,12 @@
 //  3. A phone that warms up: what was added goes first, then pixels; when it cools it comes back; an hour has few changes.
 //  4. Something that costs more than it should is tried, taken back, and left alone.
 //     A processor that cannot keep up is not answered with a softer picture, over and over.
+//     A busy computer, whose other programs make frames late while the game needs little of them, still gets more, and nothing is softened.
+//     A graphics card far over its time goes on being eased: four steps that seem to buy nothing are not the end of it.
 //  5. A fast display keeps its pace: 120 frames a second are never traded for more.
 //  6. A preset picked in the menu gets nothing added, and what was added goes at once. The same for an option turned down.
 //  7. A phone with little memory gets less; one whose graphics card was taken away gets nothing more.
-//  8. The next visit starts from what this one settled on.
+//  8. The next visit starts from what this one settled on: on the second visit already, when the short measurement is taken once more.
 // Prints PASS or FAIL per check; exits 1 on a FAIL.
 
 import { boot } from '../pw.mjs';
@@ -39,7 +41,7 @@ const install = (t) => t.page.evaluate(() => {
         for (let i = 0; i < X.level; i++) { c *= X.rungs[i].cpu; g *= X.rungs[i].gpu * (o.liar === X.rungs[i].key ? 1.6 : 1); }
         if (o.jag && n % 5 < 2) c *= o.jag; const s = V.steps[V.step]; g *= 0.3 + 0.7 * s.scale ** 2;
         const h = o.heat ? o.heat((now - t0) / 1000, X.level) : 1; c *= h; g *= h;
-        const wob = 1 + 0.06 * Math.sin(n * 0.7) + (n % 97 === 0 ? 0.3 : 0), dt = Math.max(1, Math.ceil(Math.max(c, g) * wob / beat - 1e-6)) * beat;
+        const wob = 1 + 0.06 * Math.sin(n * 0.7) + (n % 97 === 0 ? 0.3 : 0), dt = Math.max(1, Math.ceil(Math.max(c, g) * wob / beat - 1e-6)) * beat + (o.others ? o.others((now - t0) / 1000, n) * beat : 0);
         now += dt; n++; if (dt > beat * 1.5) long++;
         M.cpus.add(c * wob); if (n % 4 === 0) M.gpus.add(g * wob);
         frame(now); top = Math.max(top, X.level); low = Math.max(low, V.step);
@@ -50,7 +52,7 @@ const install = (t) => t.page.evaluate(() => {
     },
   };
 });
-const sim = (t, secs, o) => t.page.evaluate(([secs, o]) => window.__sim.run(secs, { ...o, heat: o.heat ? new Function('s', 'level', 'return ' + o.heat) : null }), [secs, o]);
+const sim = (t, secs, o) => t.page.evaluate(([secs, o]) => window.__sim.run(secs, { ...o, heat: o.heat ? new Function('s', 'level', 'return ' + o.heat) : null, others: o.others ? new Function('s', 'n', 'return ' + o.others) : null }), [secs, o]);
 const reset = (t) => t.page.evaluate(() => window.__sim.reset());
 
 if (!REAL) {
@@ -113,6 +115,16 @@ if (!REAL) {
     }
     await t.page.evaluate(() => { const M = window.__game.game.gov.meter; M.ext = M.was; });
 
+    // Other programs: one frame in ten late all the time, and now and then two seconds in which most are.
+    const others = '(n % 10 === 3 ? 1 : 0) + (s % 90 > 88 && n % 3 ? 1.5 : 0)';
+    await t.page.evaluate(() => { const M = window.__game.game.gov.meter; M.was ??= M.ext; M.ext = M.was ?? {}; });
+    await reset(t);
+    r = await sim(t, 1500, { cpu: 4, gpu: 2, others });
+    check(r.level > 0 && r.low === 0 && r.turns <= 6, `${who}: other programs making frames late do not keep the picture plain, nor soften it`, `${r.level} of ${r.of}, step ${r.low}; ${r.log}; ${r.reason}`);
+    await reset(t);
+    r = await sim(t, 12, { cpu: 4, gpu: 45, others: 's * 0.2' });
+    check(r.low > 4 && !/not the picture/.test(r.reason), `${who}: a graphics card far over its time is eased on past four steps`, `${r.log}; ${r.reason}`);
+
     await reset(t);
     const liar = q === 'low' ? 'shadows' : 'mirrors';
     r = await sim(t, 3600, { cpu: 4, gpu: q === 'low' ? 6.6 : 5.6, liar });
@@ -157,6 +169,26 @@ if (!REAL) {
   check(key && st[0] === 2, 'a visit starts at the steps the last one settled on', String(st));
   check(!t.errors.length, 'no page errors', t.errors.join(' | ').slice(0, 300));
   await t.close();
+  // The second visit, when the measurement may be taken once more: what the first found out in the town must not be lost.
+  for (const [who, mobile, n, score, town, more, want] of [
+    ['a phone\'s second visit starts one preset higher', true, 2, 40, { q: 'low', step: 0, gain: 4 }, { up: 'medium' }, { q: 'medium', raised: true }],
+    ['a computer\'s second visit starts one preset higher', false, 1, 10, { q: 'medium', step: 0, gain: 4 }, { up: 'high' }, { q: 'high', raised: true }],
+    ['a phone\'s second visit keeps what the first held, and the bar', true, 2, 60, { q: 'low', step: 0, gain: 4 }, { upBar: 1 }, { known: 4, upBar: true }],
+    ['a computer\'s second visit keeps what the first held, and the bar', false, 1, 10, { q: 'medium', step: 0, gain: 3 }, { upBar: 1 }, { known: 3, upBar: true }],
+    ['a visit that held the full picture is not begun softer', false, 5, 12, { q: 'medium', step: 0, gain: 2 }, {}, { q: 'medium', notch: 0 }],
+  ]) {
+    const v = await boot({ query: 'net=0', mobile, start: false });
+    await v.page.evaluate(async ([n, score, town, more]) => {
+      const s = await import('/src/game/save.ts'), V = window.__game.game.gov; V.enabled = false; V.test = null;
+      s.writeGfx({ gpu: V.gpu, score, n, when: Date.now(), town: { cpu: 5, gpu: 5, px: 1, ...town }, ...more, ...(more.upBar ? { upBar: Date.now() } : {}) });
+    }, [n, score, town, more]);
+    await v.page.goto(v.url); await ready(v);
+    const got = await v.page.evaluate(async () => { const s = await import('/src/game/save.ts'), V = window.__game.game.gov, n = s.readGfx(); return { q: window.__game.game.quality.name, raised: !!V.choice.raised, known: V.known, notch: V.choice.notch, upBar: !!n?.upBar, n: n?.n, why: V.choice.why }; });
+    // (The new measurement may itself come out better: then it is another preset, and what was held on the one below does not count.)
+    const ok = Object.entries(want).every(([k, w]) => got[k] === w || (k === 'known' && got.q !== town.q));
+    check(ok, who, JSON.stringify(got));
+    await v.close();
+  }
 } else await real();
 
 async function real() {
@@ -193,7 +225,7 @@ async function real() {
     }, name);
     const wait = (s) => t.page.waitForTimeout(s * 1000);
     console.log(`== ${q}, ${mobile ? 'phone' : 'computer'}`);
-    await wait(4);
+    await t.page.waitForFunction(() => window.__game.game.gov.looked, null, { timeout: 20000 }).catch(() => undefined);
     console.log('   opening test: ' + JSON.stringify(await t.page.evaluate(() => window.__game.game.gov.looked)));
     await t.page.evaluate(() => { window.__game.start(); window.__game.setTime(13); window.__game.teleport(0, 655, 0); }); // the end of the pier: a quiet place, so that this laptop has room to spare
     await wait(mobile ? 260 : 130); let r = await report('left alone'); console.log(r.text); const top = r.level;

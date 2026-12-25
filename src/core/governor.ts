@@ -456,6 +456,12 @@ export function pickQuality(): QualityChoice {
     const best = b && old && old.score !== null ? Math.min(old.score, b.score) : b ? b.score : old ? old.score : null;
     const n: GfxNote = { gpu: b?.gpu || old?.gpu || '', score: best === null ? null : +best.toFixed(2), n: (old?.n ?? 0) + 1, when: Date.now() };
     if (old?.cap) { n.cap = old.cap; if (old.capAt) n.capAt = old.capAt; }
+    // What the last visit found out in the town itself is worth more than this, and stays (unless it was another graphics card).
+    if (old && (!old.gpu || !n.gpu || old.gpu === n.gpu)) {
+      if (old.town) n.town = old.town;
+      if (old.up) n.up = old.up;
+      if (old.upBar) n.upBar = old.upBar;
+    }
     writeGfx(n);
     return n;
   };
@@ -474,8 +480,8 @@ export function pickQuality(): QualityChoice {
   }
   // A first measurement that kept the machine off `high` (a phone: off medium) is taken once more on the next visit
   // and the better kept: one busy moment must not mark a machine for good. Never again after that (a phone held at low
-  // was measured twice on its first visit, so its second visit is its third and last).
-  if (note && benchMs === 0 && (phone ? note.n <= 2 : note.n === 1) && note.score !== null && !note.cap && (phone ? d.byScore : d.name !== 'high')) {
+  // was measured twice on its first visit, so its second visit is its third and last), nor where the last visit has shown there is room for more.
+  if (note && benchMs === 0 && (phone ? note.n <= 2 : note.n === 1) && note.score !== null && !note.cap && !note.up && (phone ? d.byScore : d.name !== 'high')) {
     note = measure(note);
     d = decide(hints, note.gpu, note.score, note.cap);
   }
@@ -483,7 +489,10 @@ export function pickQuality(): QualityChoice {
   if (note?.up && !note.cap && ORDER.indexOf(note.up) > ORDER.indexOf(d.name) && ORDER.indexOf(ceiling(hints, note.gpu)) >= ORDER.indexOf(note.up)) {
     d = { name: note.up, notch: 0, why: `the last visit had all there is above ${d.name}, with room to spare` };
     raised = true;
-  } else if (note?.town?.q === d.name && note.town.step) d = { ...d, notch: note.town.step, why: `${d.why}; the last visit settled ${note.town.step} steps down` };
+  } else if (note?.town?.q === d.name && note.town.step !== d.notch) {
+    // Where the last visit settled, softer or sharper than the measurement would have it.
+    d = { ...d, notch: note.town.step, why: `${d.why}; the last visit settled ${note.town.step ? `${note.town.step} steps down` : 'on all of it'}` };
+  }
   // `?q=auto&from=low|medium|high`: Auto, begun at that preset (tests, and looking at a rung on a machine that would not need it).
   const from = params?.get('from');
   if (asked === 'auto' && (from === 'low' || from === 'medium' || from === 'high')) d = { name: from, notch: 0, why: 'the address asks for it (from=)' };
@@ -499,6 +508,8 @@ export interface GovChange { t: number; from: number; to: number; why: string; m
 const SLOW = 1.1, FINE = 1.03, ROOMY = 0.8;
 /** A frame is long past this share of the budget; a slow bucket has this share of them, a fine one no more than the second. */
 const LONG = 1.3, LONG_SLOW = 0.3, LONG_FINE = 0.15;
+/** The same where the clocks show the picture's own work to be small: another program is what makes frames late. */
+const CALM = 1.25, CALM_LONG = 0.34, CALM_NEED = 4;
 /** Smooth seconds before trying a step up with no proof of room; doubled each time the try fails, to the limit. */
 const UP_WAIT = 8, UP_WAIT_MAX = 300;
 /** Seconds between a change and the next one down, and the next one up, whatever the frames say. */
@@ -511,8 +522,8 @@ const ROOM = 0.72, ROOM_HAND = 0.62, TRY = 0.92;
 const ADD_WAIT = 10, KNOWN_WAIT = 2.5, TRY_WAIT = 60;
 /** After taking one back: seconds before the next is added, doubled each time, to the limit; a phone's are the time it takes to cool. */
 const REST = 45, REST_HAND = 180, REST_MAX = 900;
-/** The opening test's frames: when they agree with what was kept, and when not; and its longest, ms. */
-const LOOK_SHORT = 12, LOOK_FULL = 36, LOOK_MS = 3000;
+/** The opening test's frames: when they agree with what was kept, and when not; its length, ms, and the longest it may take where so few frames come that they say nothing yet. */
+const LOOK_SHORT = 12, LOOK_FULL = 36, LOOK_MS = 3000, LOOK_MOST = 10000;
 export interface LookResult { frames: number; ms: number; cpu: number; gpu: number; agreed: boolean; full: boolean; did: string }
 
 /** `?extras=0`: nothing is ever added, for comparing. */
@@ -585,6 +596,7 @@ export class Governor {
   private known = 0;
   private wanting = false;
   private ready = false;
+  private readyAt = 0;
   private tried = false;
   private keptAt = 0;
   /** The player's own pick is Auto: only then is anything added. */
@@ -660,7 +672,7 @@ export class Governor {
     const t = this.test, m = this.meter, g = this.game;
     if (!t) return;
     t.frames++;
-    const over = now - t.t0 > LOOK_MS, left = g.state !== 'title' || g.frozen || document.hidden;
+    const ms = now - t.t0, over = ms > (m.gpuN >= 3 ? LOOK_MS : LOOK_MOST), left = g.state !== 'title' || g.frozen || document.hidden;
     if (!left && !over && (t.frames < t.want || m.gpuN < Math.min(t.want / 4, 8))) return;
     const note = readGfx(), kept = note?.town?.q === g.quality.name ? note.town : null, cpu = +m.cpu.toFixed(2), gpu = +m.gpu.toFixed(2), px = g.renderRatio;
     const as = (v: number, was: number): boolean => v < was * 1.35 + 1 && v > was * 0.6 - 1;
@@ -678,7 +690,7 @@ export class Governor {
       if (s !== this.step) { did = `eased to ${this.steps[s].name}`; this.set(s, now, this.ms, `the opening test: ${gpu.toFixed(1)} ms a frame for the graphics card`); }
       // Not what it was: what the last visit had room for has to be found again.
       if (kept && !agreed && Math.max(cpu / Math.max(1, kept.cpu), gpu / Math.max(1, kept.gpu)) > 1.35) this.known = 0;
-      if (note) writeGfx({ ...note, town: { q: g.quality.name, step: kept?.step ?? 0, gain: kept?.gain ?? 0, cpu, gpu, px: +px.toFixed(3) } });
+      if (note && this.own) writeGfx({ ...note, town: { q: g.quality.name, step: kept?.step ?? Math.min(this.step, this.pixelSteps), gain: kept?.gain ?? 0, cpu, gpu, px: +px.toFixed(3) } });
     }
     this.looked = { frames: t.frames, ms: Math.round(now - t.t0), cpu, gpu, agreed, full: t.want === LOOK_FULL, did };
   }
@@ -701,7 +713,7 @@ export class Governor {
     if (this.n < this.buf.length) this.buf[this.n++] = dt;
     if (now - this.bucketAt >= BUCKET * 1000 && this.n >= 6) this.judge(now);
     // What the next rung needs is made a little every frame, while the frames have room for it.
-    if (this.wanting && !this.ready && dt < this.pace * 1.6) this.ready = this.extras.prepare(this.extras.level);
+    if (this.wanting && !this.ready && dt < this.pace * 1.6 && (this.ready = this.extras.prepare(this.extras.level))) this.readyAt = now;
     return true;
   }
 
@@ -715,7 +727,7 @@ export class Governor {
     let long = 0;
     // With something added, the display's own pace is what must be kept: adding may not turn 120 frames a second into 60.
     // (Late frames whose own work is small are not the picture's doing: taking it away would not help, unless they are very late.)
-    const calm = this.extras.level > 0 && this.light, b = this.extras.level > 0 && !calm ? this.pace : this.budget;
+    const calm = this.light && (this.extras.level > 0 || this.meter.exact), b = this.extras.level > 0 && !calm ? this.pace : this.budget;
     for (let i = 0; i < n; i++) if (a[i] > b * LONG) long++;
     if (this.extras.level === 0 && this.step === 0) {
       this.paces.push(Math.min(BUDGET, Math.max(BUDGET / 2, a[n >> 1])));
@@ -736,7 +748,8 @@ export class Governor {
     // (Until its time is up only a frame half as long again counts against it: it used to go down and back every ten seconds.)
     const held = this.capped && this.extras.level === 0, share = held ? Math.max(this.longSlow, this.capLong) : this.longSlow;
     const slow = calm ? mean > b * 1.35 || long / n > 0.5 : held && now < this.capUntil ? mean > b * 1.5 : mean > b * SLOW || long / n > share;
-    const fine = !slow && mean <= b * FINE && long / n <= LONG_FINE;
+    // (A busy computer drops a frame here and there whatever is drawn: with the picture's own work so small, that is as smooth as it gets.)
+    const fine = !slow && (calm ? mean <= b * CALM && long / n <= CALM_LONG : mean <= b * FINE && long / n <= LONG_FINE);
     if (slow) { this.slowRun += BUCKET; this.okRun = 0; this.roomRun = 0; }
     else {
       this.slowRun = 0;
@@ -759,8 +772,8 @@ export class Governor {
     }
     if (now - this.changedAt < DWELL * 1000) return;
 
-    this.add(now, mean, !slow && long / n <= 0.05);
-    if (this.slowRun >= (mean > b * 1.6 ? 1 : this.slowNeed)) this.down(now, mean);
+    this.add(now, mean, !slow && (calm ? long / n <= CALM_LONG : long / n <= 0.05));
+    if (this.slowRun >= (calm ? CALM_NEED : mean > b * 1.6 ? 1 : this.slowNeed)) this.down(now, mean);
     else if (this.step > 0 && now - this.changedAt >= DWELL_UP * 1000 && (this.roomRun >= Math.max(this.handheld ? 8 : 5, this.upWait[this.step] / 4) || this.okRun >= this.upWait[this.step])) {
       const room = this.okRun < this.upWait[this.step];
       this.climbedAt = now; this.climbedFrom = this.step;
@@ -802,6 +815,8 @@ export class Governor {
     const wait = room ? (known ? KNOWN_WAIT : this.handheld ? ADD_WAIT * 2 : ADD_WAIT) : load <= TRY && !((this.fails[i] ?? 0) >= 1) ? TRY_WAIT * (this.handheld ? 1.5 : 1) * (this.known ? 2 : 1) : Infinity;
     if (this.okRun < wait * 0.6) return;
     this.wanting = true;
+    // (What came into the town since it was made ready is seen to as well.)
+    if (this.ready && now - this.readyAt > 3000) this.ready = false;
     if (!this.ready || this.okRun < wait || !x.still || now - this.raisedAt < DWELL_UP * 1000) return;
     this.tried = !room;
     this.lay(i + 1, now, `${room ? 'room to spare' : 'a try'}: ${m.cpu.toFixed(1)} ms of the processor and ${m.gpu.toFixed(1)} ms of the graphics card in ${this.pace.toFixed(1)}`, mean);
@@ -853,7 +868,9 @@ export class Governor {
     const n: GfxNote = { ...note, town: { cpu: 0, gpu: 0, px: 1, ...(note.town?.q === q ? note.town : {}), q, step: Math.min(this.step, this.pixelSteps), gain: x.level } };
     const next = ORDER[ORDER.indexOf(q) + 1] as 'medium' | 'high' | undefined;
     const saver = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-    if (next && x.rungs.length && x.level === x.rungs.length && Math.max(m.cpu, m.gpu) < this.pace * 0.7 && !saver && !note.cap && !(note.upBar && Date.now() - note.upBar < 28 * 864e5)
+    // (The trees are the next preset's own, and may be more than this one is let carry: all but them is enough.)
+    const all = x.level === x.rungs.length || x.rungs[x.level].key === 'trees';
+    if (next && x.rungs.length && all && Math.max(m.cpu, m.gpu) < this.pace * 0.7 && !saver && !note.cap && !(note.upBar && Date.now() - note.upBar < 28 * 864e5)
       && ORDER.indexOf(ceiling(this.choice.hints, note.gpu)) >= ORDER.indexOf(next)) n.up = next;
     writeGfx(n);
   }
@@ -861,6 +878,14 @@ export class Governor {
   private down(now: number, mean: number): void {
     if (this.extras.level > 0) { this.back(now, mean); return; }
     const d = this.descent, m = this.meter;
+    // By the clocks the game needs little of the frame, and frames run long all the same: something else on the machine is what is
+    // slow, and a softer picture would not make it quicker. Nothing is given up, and what is there is kept.
+    if (!this.capped && m.exact && this.light) {
+      d.length = 0;
+      this.slowRun = 0;
+      this.reason = `${mean.toFixed(1)} ms a frame, of which the game is ${Math.max(m.cpu, m.gpu).toFixed(1)}: something else is keeping the machine busy`;
+      return;
+    }
     // The card's own stopwatch says it has half the frame to itself, and the processor's work is far longer: nothing on this ladder would help.
     if (!this.capped && this.busy) {
       d.length = 0;
@@ -870,7 +895,8 @@ export class Governor {
       return;
     }
     // Four steps down (a fifth of the edge, a third of the pixels) and the frame is no shorter: quality is not what is slow.
-    if (d.length >= 4 && mean >= d[d.length - 4].ms * 0.95) {
+    // (Unless the card's own stopwatch says it is still the card: then there is more to give up.)
+    if (d.length >= 4 && mean >= d[d.length - 4].ms * 0.95 && !(m.exact && m.gpuN >= 6 && m.gpu > BUDGET)) {
       const back = d[0].from;
       d.length = 0;
       this.cap(now, mean);
