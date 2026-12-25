@@ -48,7 +48,8 @@ const DRIVERS: { name: string; style: Style; kind: VehicleKind; color: number }[
 /**
  * Per style: share of top speed, how far down the throttle goes, corner speed factor, share of the brakes used, how close behind
  * a car it brakes, lane offset. (Dec 24: they no longer lose half a minute a race in walls and lamp posts, so they are asked
- * for a little less: a race is about as hard to win as it was.)
+ * for a little less. The other routes are about as hard to win as they were; Downtown, where they used to crash most, is
+ * clearly harder: the best rival is home in about 87-117 s, par 105, where it used to need 116-211. Too hard? Lower `top`.)
  */
 const STYLE: Record<Style, { top: number; go: number; corner: number; brake: number; follow: number; lane: number }> = {
   cautious: { top: 0.76, go: 0.66, corner: 0.86, brake: 0.5, follow: 16, lane: 2.2 },
