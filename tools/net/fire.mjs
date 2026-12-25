@@ -564,7 +564,9 @@ try {
       const goneG = await G.when((g, [x, z]) => g.vehicles.list.some((v) => v.wreck && Math.hypot(v.x - x, v.z - z) < 140) ? null : true, [SPOT.x, SPOT.z], 20000);
       if (!gone && (await roles([A, B]))?.host !== H) { detail = 'the host changed'; continue; }
       done = true;
-      check(kept.length === before.length && keptG.length === before.length, 'with the host far away and a guest still near, the wrecks stay', `${before.length} wreck(s) near the spot; 8 s after the host left: host ${kept.length}, guest ${keptG.length}`);
+      // (Every one of them, by its place. The number may grow: since Dec 24 a burning car sets light to the one parked behind it.)
+      const still = (l) => before.filter((o) => l.some((k) => Math.hypot(k.x - o.x, k.z - o.z) < 3)).length;
+      check(still(kept) === before.length && still(keptG) === before.length && kept.length === keptG.length, 'with the host far away and a guest still near, the wrecks stay', `${before.length} wreck(s) near the spot; 8 s after the host left: host ${still(kept)} of them, guest ${still(keptG)}; wrecks there now: host ${kept.length}, guest ${keptG.length}`);
       check(gone === true && goneG === true, 'once nobody is near they are tidied away, on both screens', `host: ${gone === true ? 'gone' : JSON.stringify(await H.ask(wrecksNear, [SPOT.x, SPOT.z, 140]))}; guest: ${goneG === true ? 'gone' : JSON.stringify(await G.ask(wrecksNear, [SPOT.x, SPOT.z, 140]))}`);
     }
     if (!done) check(false, 'a wreck is tidied away once nobody is near', `the last: ${detail}`);

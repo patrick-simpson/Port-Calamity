@@ -41,7 +41,8 @@ const health = (t) => t.page.evaluate(() => window.__game.game.player.health);
 const armOf = (n, id) => n.fight.arms.find((a) => a.id === id);
 const remoteOf = (t, id) => t.page.evaluate((id) => { const r = window.__game.game.net.remotes.get(id); return r ? { paused: r.paused, job: r.job, seen: r.seen, x: r.x, z: r.z } : null; }, id);
 /** Kinds a page put on the wire that a backup must never carry: anything for or from a host, props, held cars, crew, jobs. */
-const forbidden = (t) => Object.keys(t.out.n).filter((k) => k.startsWith('2.') || k.startsWith('4.') || k.startsWith('5.') || ['3.8', '3.9', '3.10', '3.11'].includes(k));
+// (4.200 is an offer to the town's leaderboard, net/leaderboard.ts: for the service, not for a host. Anything else to a host counts.)
+const forbidden = (t) => Object.keys(t.out.n).filter((k) => k.startsWith('2.') || (k.startsWith('4.') && k !== '4.200') || k.startsWith('5.') || ['3.8', '3.9', '3.10', '3.11'].includes(k));
 
 S.startBackup();
 try {
