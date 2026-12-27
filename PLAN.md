@@ -44,7 +44,7 @@ pause card shows it already).
 ### What gives the picture away, preset by preset: Dec 25, ET
 
 Files: `src/world/leafBlob.ts`, `puddleEdge.ts` (new), `ground.ts`, `places.ts`, `sky.ts` (`shadeK`), `snowCover.ts`, `materials.ts`, `floraAssets.ts`,
-`casino.ts`, `roadCond.ts`, `seasonFx.ts`, `src/fx/particles.ts`, `sheen()` and `coat()` in `src/ent/vehicle.ts`, `src/game/civic.ts`. Twelve places looked at
+`casino.ts`, `roadCond.ts`, `seasonFx.ts`, `buildings.ts`, `speedscanHQ.ts`, `urbanDetail.ts`, `src/fx/particles.ts`, `sheen()` and `coat()` in `src/ent/vehicle.ts`, `src/game/civic.ts`. Twelve places looked at
 by day, at night, in rain and in snow.
 - **Low**: trees were smooth lumps, green in the snow, with nothing under them; lawns neon; flower beds were boxes; wheel tracks in snow black
   stripes. Now each lump has a painted coat of leaves (nothing is downloaded), stands bare in winter and has a soft patch of shade. The loose sprays are
@@ -53,8 +53,11 @@ by day, at night, in rain and in snow.
 - **Medium**: car paint had a stippled edge where the painted horizon met the flake, and bonnets went white in the sun.
 - **High, and the others**: puddles were neat ovals (`raggedRim`), Quorum Square's lawn a flat colour, the Lodge's lot flat navy, splashes hung as round
   balls, leaves and lawns were too pure a green.
+- **All three, Dec 27**: the SpeedScan tower's foot was one blank wall (now concrete panels, `towerMaterial`); plank houses were painted over tan wood,
+  so cream came out brown (`siding()` mixes the paint for it, `PAINTED`, and the boards are half as wide); the roads had mossy green blotches from the
+  picture's compression (`ROAD_GREY` in `urbanDetail.ts`: a road is grey but for its yellow paint); lawns and grass tufts are a drier green.
 - The civic rooms' script is fetched after the start, which pays for the new code: the start-up script is 4 kB smaller than before this job.
-- Still giving it away: big blank walls downtown; on Low the box hedges, the palms' plain crowns, plain walls and number plates without letters.
+- Still giving it away: the plain sides of other big buildings; on Low the box hedges, the palms' plain crowns, plain walls and number plates without letters.
   Nobody has tried any of this on a real phone.
 
 ### Faster start, less rubbish per frame, no first-look stops: Dec 24, ET
