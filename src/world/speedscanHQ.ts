@@ -163,6 +163,21 @@ function towerMaterial(level: number): THREE.MeshStandardMaterial {
           float r = ssHash(ssCell + 0.37);
           diffuseColor.rgb *= mix(1.0, mix(0.82, 1.14, r), ssWin);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.095, 0.105), ssMull);
+          float ssFar = distance(vSsP, cameraPosition);
+          if (side * (1.0 - ssWin) * (1.0 - ssLobby) * (1.0 - ssLamp) > 0.5 && ssFar < 160.0) {
+            // The bare walls: concrete cast in panels, no two of one tone, with a joint round each, the holes of the
+            // form's ties, rain marks below the joints and splashes at the foot.
+            vec2 q = vec2(along / 3.0, (vSsP.y - 0.2) / 1.9), qc = floor(q), qf = q - qc, e = min(qf, 1.0 - qf) * vec2(3.0, 1.9);
+            float near = 1.0 - smoothstep(60.0, 160.0, ssFar), px = 0.0013 * ssFar;
+            float joint = (1.0 - smoothstep(0.008, 0.02 + px, min(e.x, e.y))) * 0.03 / (0.03 + px);
+            float tie = 1.0 - smoothstep(0.018, 0.026 + px, length((abs(qf - 0.5) - vec2(0.3, 0.26)) * vec2(3.0, 1.9)));
+            float blot = sin(along * 0.9 + 1.7 * sin(vSsP.y * 0.7)) * sin(vSsP.y * 1.1 + 1.3 * sin(along * 0.53));
+            float run = 0.5 + 0.5 * sin(along * 5.3 + 2.0 * sin(along * 1.9)) * sin(along * 2.3 + 0.7);
+            run = run * run * smoothstep(0.15, 1.0, qf.y);
+            float foot = smoothstep(1.5, 0.0, vSsP.y - 0.2 + 0.35 * sin(along * 1.3) * sin(along * 0.41));
+            diffuseColor.rgb *= 1.0 - near * (0.13 * ssHash(qc + 0.7) + 0.05 + 0.05 * blot + 0.13 * run + 0.42 * joint + 0.4 * tie);
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.55), foot * near);
+          }
         }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         // Unit 8: a dielectric pane with rooms behind it (urbanDetail.ts), not a blue mirror.
