@@ -259,7 +259,9 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
         }`}
         ${twig && !far ? 'if ( isLeaf > 0.5 ) { diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.165, 0.14 ), 0.5 ); isLeaf = 0.0; }' : ''}`)
       .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-        ${cover ? 'if ( uSeason.y > 0.5 ) diffuseColor.rgb = vec3( 0.62, 0.47, 0.27 ) * ( 0.25 + 1.5 * dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );' : ''}
+        ${cover ? `if ( uSeason.y > 0.5 ) diffuseColor.rgb = vec3( 0.62, 0.47, 0.27 ) * ( 0.25 + 1.5 * dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );
+        // Blades and stalks take the drier green of the lawn (materials.ts); petals are left alone.
+        else diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.4, 0.96, 1.32 ), smoothstep( 0.05, 0.35, ( diffuseColor.g - max( diffuseColor.r, diffuseColor.b ) ) / max( diffuseColor.g, 0.01 ) ) );` : ''}
         if ( vDec > 0.5 && isLeaf > 0.5 ) {
           // Autumn: each tree its own red, orange or yellow, kept at the leaf texture's light and shade.
           if ( uSeason.x > 0.0 ) {

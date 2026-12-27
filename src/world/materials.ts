@@ -362,7 +362,7 @@ export class CityMaterials {
     this.posters.emissiveIntensity = n * 0.12;
     // Lawns are the most saturated thing in town and stayed postcard green under the moon.
     // And the picture they are painted from is a purer green than grass is, most of all under Low's plain light.
-    const g = this.grassTint, [kr, kg, kb] = this.pbr ? [1.2, 0.95, 1.25] : [1.12, 0.84, 1.5];
+    const g = this.grassTint, [kr, kg, kb] = this.pbr ? [1.3, 0.93, 1.42] : [1.2, 0.82, 1.6];
     this.grass.color.setRGB(g.r * kr * (1 - 0.42 * n), g.g * kg * (1 - 0.34 * n), g.b * kb * (1 - 0.24 * n));
     this.glow.opacity = smooth(n * 1.2);
     // The rooms behind the glass by day: the light that falls in through the window.

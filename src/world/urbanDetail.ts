@@ -140,6 +140,10 @@ export interface UrbOpts {
 }
 
 const f = (v: number): string => v.toFixed(4);
+/** A road is grey but for its yellow paint: the compressed picture has blotches of green in it, like moss. */
+const ROAD_GREY = `#if defined( URB_ROAD ) && defined( USE_MAP )
+      diffuseColor.rgb = mix( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) * vec3( 1.02, 1.0, 0.95 ), diffuseColor.rgb, smoothstep( 0.05, 0.14, sampledDiffuseColor.r - sampledDiffuseColor.b ) );
+      #endif`;
 // Scratch probe: `?urbx=room,streak,patch,crack,fine,walk,macro` compiles those parts out (cost by part).
 const URBX = (new URLSearchParams(location.search).get('urbx') ?? '').split(',').filter(Boolean).filter((k) => /^[a-z0-9_]{1,16}$/i.test(k)).map((k) => `#define URBX_${k.toUpperCase()}
 `).join('');
@@ -180,6 +184,7 @@ export function urbanHook(sh: THREE.WebGLProgramParametersWithUniforms, kind: Ur
   if (!wall) {
     // Ground. urbMacro is read again by the puddles (materials.ts soaks) when the hook runs after theirs.
     fs = fs.replace('#include <map_fragment>', `#include <map_fragment>
+      ${ROAD_GREY}
       vec3 urbWp = ( - vViewPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );
       float urbDist = length( vViewPosition );
       #ifdef URBX_MACRO
@@ -347,6 +352,7 @@ export function urbanLowHook(sh: THREE.WebGLProgramParametersWithUniforms, kind:
     + (wall ? URB_FUNCS : URB_HASH) + sh.fragmentShader;
   if (!wall) {
     fs = fs.replace('#include <map_fragment>', `#include <map_fragment>
+      ${ROAD_GREY}
       if ( uUrbDbg.x > 0.5 ) {
         vec2 urbLw = ( ( - vViewPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix ) ).xz * ${f(1 / LOW_TILE_M)};
         vec4 urbS = texture2D( uUrbTex, urbLw );
