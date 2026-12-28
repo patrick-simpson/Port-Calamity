@@ -218,7 +218,8 @@ try {
       // where: the host's player leaves a sedan in the guest's street, which makes it one of the town's standing cars in
       // the traffic frames (stage 2, step 3), shown and solid on the guest like every other. Then the host goes back.
       const gi0 = base ?? (base = await G.info()), hi0 = await r.host.info();
-      const px = (gi0.x < 0 ? gi0.x + 26 : gi0.x - 40) + attempt * 7, pz = gi0.z;
+      // (Each try a good way on: the last one's sedan is still standing, and would push the guest out of line.)
+      const px = (gi0.x < 0 ? gi0.x + 26 : gi0.x - 40) + attempt * 18, pz = gi0.z;
       await r.host.go(px, pz, Math.PI / 2);
       await r.host.page.evaluate(() => { window.__game.drive('sedan'); window.__game.game.player.exit(); });
       const there = (x) => x.traffic.cars.find((k) => k.driver === null && k.kind === 'sedan' && Math.hypot(k.x - px, k.z - pz) < 4);
@@ -283,17 +284,17 @@ try {
       const s = Math.sin(c.h), co = Math.cos(c.h);
       await G.go(c.x + s * 18, c.z + co * 18, c.h);
       await G.page.evaluate(() => window.__game.drive('sedan'));
-      let nearest = 99, waited = 0, guest = true, gap = 0;
+      let nearest = 99, waited = 0, guest = true, gap = 0, side = 0, why = 'time was up';
       for (const end = Date.now() + 45000; Date.now() < end;) {
         const [x, i] = await Promise.all([G.net(), G.info()]);
         if (x.traffic.mode !== 'guest') { guest = false; break; }
         const now = x.traffic.cars.find((k) => k.id === c.id);
-        if (!now) break;
+        if (!now) { why = 'it left the frames'; break; }
         const d = dist(now, i), behind = (i.x - now.x) * Math.sin(now.h) + (i.z - now.z) * Math.cos(now.h);
         nearest = Math.min(nearest, d);
         // Standing behind it, in its lane, close.
         waited = now.speed === 0 && behind > 3 && behind < 12 && d < 12 ? waited + 1 : 0;
-        gap = behind;
+        gap = behind; side = Math.abs((i.x - now.x) * Math.cos(now.h) - (i.z - now.z) * Math.sin(now.h));
         if (waited >= 8 || d > 60) break;
         await sleep(200);
       }
@@ -303,7 +304,7 @@ try {
       // one that was knocked in the check before and is making off. Another car is tried.
       if (waited < 8 && nearest > 3 && gap < -4) { detail = `the car went round in the next lane (nearest ${nearest.toFixed(1)} m, middle to middle)`; continue; }
       done = true;
-      check(waited >= 8 && nearest > 3, 'a shared car stops behind a guest\'s standing car instead of driving through it', `${G.tag}: it waited ${gap.toFixed(1)} m behind (middle to middle); nearest ${nearest.toFixed(2)} m`);
+      check(waited >= 8 && nearest > 3, 'a shared car stops behind a guest\'s standing car instead of driving through it', `${G.tag}: it waited ${gap.toFixed(1)} m behind (middle to middle), ${side.toFixed(1)} m to the side; nearest ${nearest.toFixed(2)} m; ${waited >= 8 ? 'it stands' : why}`);
     }
     if (!done) check(false, 'a shared car stops behind a guest\'s standing car instead of driving through it', detail);
   }
@@ -354,7 +355,8 @@ try {
   await sleep(5000);
   const [ig, ih] = await Promise.all([G7.info(), H7.info()]);
   ng = await G7.net();
-  check(!!ng && !!nh && ng.traffic.adopted - took7 >= shownG * 0.7 && ig.traffic >= shownG * 0.5 && ih.traffic > 0, 'service gone: both are single player, and the guest drives the cars it was showing as its own', ng ? `${G7.tag} took over ${ng.traffic.adopted - took7} of ${shownG}, has ${ig.traffic} cars with drivers now; the old host has ${ih.traffic}` : 'timed out');
+  // (The cars shown count the standing ones and the other player's street too. Alone, a player has the traffic of one: as the old host has.)
+  check(!!ng && !!nh && ng.traffic.adopted - took7 >= shownG * 0.7 && ig.traffic >= Math.min(shownG * 0.5, ih.traffic * 0.8) && ih.traffic > 0, 'service gone: both are single player, and the guest drives the cars it was showing as its own', ng ? `${G7.tag} took over ${ng.traffic.adopted - took7} of ${shownG}, has ${ig.traffic} cars with drivers now; the old host has ${ih.traffic}` : 'timed out');
   const g0 = ng.traffic.cars;
   await sleep(4000);
   ng = await G7.net();
