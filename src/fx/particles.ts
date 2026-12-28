@@ -712,6 +712,14 @@ export class Fx {
     A.rot[i] = sym() * 0.25; A.rotV[i] = sym() * 0.08; A.erode[i] *= 0.45; A.s1[i] *= 1.15;
   }
 
+  /** Make particle i of pool A thrown water: the ragged first frames of the rendered wisp, torn to shreds as it flies. The painted puffs are discs. */
+  private torn(i: number): void {
+    if (!this.fxs) return;
+    const A = this.A;
+    this.play(A, i, ST_0, ST_N, (rnd() * 2.99) | 0, 1);
+    A.erode[i] = 1; A.a[i] *= 1.1; A.s1[i] *= 1.2; A.life[i] *= 0.85;
+  }
+
   /** Particles alive right now, both pools. */
   get live(): number { return this.A.live + this.B.live + (this.cloud?.live ?? 0); }
   get capacity(): number { return this.A.cap + this.B.cap + (this.cloud?.cap ?? 0); }
@@ -1103,7 +1111,7 @@ export class Fx {
         // The column: fast, narrow, stretched along its own travel.
         const i = A.add(g.x + sym() * 0.07, g.y + 0.25, g.z + sym() * 0.07, sym() * 0.55, (13 + rnd() * 3.5) * p, sym() * 0.55,
           2.9, 0.38, 1.5 + rnd() * 0.9, 0.86, 0.91, 0.95, 0.42);
-        A.grav[i] = 9.8; A.drag[i] = 0.22; A.wind[i] = 1.5; A.bounce[i] = DIE; A.floor[i] = g.y; A.streak[i] = 0.06; A.erode[i] = 0.5; A.fadeK[i] = 1.5;
+        A.grav[i] = 9.8; A.drag[i] = 0.22; A.wind[i] = 1.5; A.bounce[i] = DIE; A.floor[i] = g.y; A.streak[i] = 0.06; A.erode[i] = 0.5; A.fadeK[i] = 1.5; this.torn(i);
       } else if (pick < 0.8) {
         // Spray falling out of the column on every side.
         const a = rnd() * 6.2832, s = 0.8 + rnd() * 2.6;
@@ -1137,7 +1145,7 @@ export class Fx {
       const i = A.add(x + Math.cos(a) * rnd() * 1.2 * k, y + 0.1, z + Math.sin(a) * rnd() * 1.2 * k, Math.cos(a) * s, up, Math.sin(a) * s,
         1.1 + rnd() * 0.7, 0.4 * k, (1.3 + rnd() * 1.1) * k, 0.86, 0.91, 0.94, 0.5);
       // Torn thinner as it flies, or the column hangs in the air as see-through balls.
-      A.grav[i] = 9.8; A.drag[i] = 0.5; A.wind[i] = 1; A.bounce[i] = DIE; A.floor[i] = y - 0.2; A.streak[i] = 0.12; A.erode[i] = 0.92; A.fadeK[i] = 1.2;
+      A.grav[i] = 9.8; A.drag[i] = 0.5; A.wind[i] = 1; A.bounce[i] = DIE; A.floor[i] = y - 0.2; A.streak[i] = 0.12; A.erode[i] = 0.92; A.fadeK[i] = 1.2; this.torn(i);
     }
     for (let n = 0; n < nDrop; n++) {
       const a = rnd() * 6.2832, s = (1.5 + rnd() * 6) * k, up = (3 + rnd() * 9) * Math.sqrt(k);
@@ -1152,7 +1160,7 @@ export class Fx {
     for (let n = 0; n < nFoam; n++) {
       const a = rnd() * 6.2832, s = (1 + rnd() * 2) * k;
       const i = A.add(x + Math.cos(a) * k, y + 0.15, z + Math.sin(a) * k, Math.cos(a) * s, 0.3, Math.sin(a) * s, 1.6 + rnd(), 0.7 * k, 2.4 * k, 0.86, 0.9, 0.93, 0.3);
-      A.drag[i] = 1.2; A.erode[i] = 0.92; A.fin[i] = 0.1;
+      A.drag[i] = 1.2; A.erode[i] = 0.92; A.fin[i] = 0.1; this.torn(i);
     }
   }
 
