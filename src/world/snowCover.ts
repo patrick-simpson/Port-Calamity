@@ -56,7 +56,7 @@ if ( uSnow.x > 0.003 ) {
   }
   #ifdef SNOW_ROAD
     // Where the noise is not afforded the wheel tracks still wander and fray a little, for a few sines.
-    if ( uSnow.y < 0.5 ) sn = 0.5 + 0.13 * sin( ( sW.x + sW.z ) * 0.43 ) * sin( ( sW.x - sW.z ) * 0.31 ) + 0.1 * sin( sW.x * 3.1 + 2.0 * sin( sW.z * 1.9 ) ) * sin( sW.z * 3.7 + 2.0 * sin( sW.x * 2.3 ) );
+    if ( uSnow.y < 0.5 ) sn = 0.5 + 0.09 * sin( ( sW.x + sW.z ) * 0.23 + 2.0 * sin( ( sW.x - sW.z ) * 0.17 ) ) + 0.06 * sin( sW.x * 3.1 + 2.6 * sin( sW.z * 1.3 ) ) * sin( sW.z * 3.7 + 2.6 * sin( sW.x * 1.7 ) ) + 0.06 * sin( sW.x * 9.7 + 3.0 * sin( sW.z * 4.1 ) ) * sin( sW.z * 8.3 + 3.0 * sin( sW.x * 5.3 ) );
   #endif
   // Steeper faces hold snow only once it is deep; patchy at first, from the noise.
   float up = sN.y + ( sn - 0.5 ) * 0.5 * ( 1.2 - c );
