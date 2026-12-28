@@ -57,6 +57,11 @@ by day, at night, in rain and in snow.
   so cream came out brown (`siding()` mixes the paint for it, `PAINTED`, and the boards are half as wide); the roads had mossy green blotches from the
   picture's compression (`ROAD_GREY` in `urbanDetail.ts`: a road is grey but for its yellow paint); lawns and grass tufts are a drier green.
 - The civic rooms' script is fetched after the start, which pays for the new code: the start-up script is 4 kB smaller than before this job.
+- **Splashes, Dec 28**: the hanging balls were the painted puffs themselves, and tearing them thinner had not helped. Water now uses the first ragged
+  frames of the rendered wisp that is loaded anyway (`torn()` in `particles.ts`: splash, foam, hydrant); a car's own puffs are white, and thinner.
+- Measured Dec 28 on the laptop, in turns. Start, c979499 / before this job / now: Low 12.2 / 10.9 / 10.3 s, Medium 20.3 / 16.1 / 15.0 s, High 22.7 / 20.3 /
+  19.9 s. Processor time a frame, now against before this job: Low -0.1, Medium -1.3, High +0.2 ms, all inside what the same page differs from itself
+  (0.4, 1.1, 0.5). Both before the splash change, which draws the same number of sprites.
 - Still giving it away: the plain sides of other big buildings; on Low the box hedges, the palms' plain crowns, plain walls and number plates without letters.
   Nobody has tried any of this on a real phone.
 
