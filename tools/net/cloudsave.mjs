@@ -72,7 +72,8 @@ async function visitor(tag, { mobile = false, port = PORT } = {}) {
   /** The page hides (a phone sends it to the background): the game writes and the cloud sends. */
   t.hide = () => t.page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.visibilityState; });
   t.reload = async () => {
-    await t.page.reload({ waitUntil: 'load' });
+    // (A page that hears of a newer cloud save loads itself again. At the same moment as this, the browser drops one of the two: once more.)
+    try { await t.page.reload({ waitUntil: 'load' }); } catch (e) { if (!/ERR_ABORTED/.test(String(e))) throw e; await t.page.waitForLoadState('load'); await t.page.reload({ waitUntil: 'load' }); }
     await t.page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.error), null, { timeout: 90000 });
     await t.begin();
   };

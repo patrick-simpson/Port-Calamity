@@ -148,6 +148,7 @@ class CloudSave {
   private nextTry = 0;
   private fails = 0;
   private lastPush = 0;
+  private lastFlush = 0;
   private ticker = 0;
   private listeners = new Set<() => void>();
   private _state: CloudState = 'off';
@@ -411,7 +412,9 @@ class CloudSave {
   /** The tab is going away or hidden: send what is new, in the way that survives the page closing. */
   flush(): void {
     if (!this.on || this.applying || localWhen() <= this.st.wh) return;
-    if (Date.now() - this.lastPush < 5000) return;
+    // (Hiding and closing come as a pair: one upload for both. The clock's own upload a moment ago does not count, it has not this in it.)
+    if (Date.now() - this.lastFlush < 5000) return;
+    this.lastFlush = Date.now();
     void this.queue(async () => { if (this.on && !this.applying && localWhen() > this.st.wh) await this.push(false, true); });
   }
 
