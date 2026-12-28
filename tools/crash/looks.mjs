@@ -6,12 +6,13 @@
 //  1. A hydrant (or any breakable thing) hit at speed leaves a small drawn dent and nothing else: health 100, no zone, no
 //     'impact' event; at a crawl, no dent at all.
 //  2. A person run down (Vehicles.pedStruck): from 12 mph a dent in the hood of the end that was going first; not slower, not
-//     the side of the car, not the wrong end, and never in kid mode.
+//     the side of the car, not the wrong end, and never in kid mode (nor does a hydrant then).
 //  3. A tap against a wall from 2 mph scuffs that flank of the player's car, costs nothing and tells nobody ('impact'); a
 //     bang at 1 mph or on an AI car does not.
 //  4. Dragged along a wall, the paint wears by the distance, the same at 60 and 120 steps a second, and the flank is bare after
-//     about a hundred feet. The 'scrape' event comes at most four times a second.
-//  5. A front pushed in 14 inches steams at full health (and one pushed in less does not); the wheel beside a deep dent is
+//     about a hundred feet: on her own car too, at 20 to 120 frames a second. Taps add a scuff a second at most, up to a third.
+//     The 'scrape' event comes at most four times a second.
+//  5. A front pushed in 14 inches steams at full health (and one pushed in less does not); nor does anything without a radiator; the wheel beside a deep dent is
 //     tipped in at the top, the one at the far end is not.
 //  6. A hard hit that takes the bonnet announces 'partDrop' once.
 //  7. The camera leans along a hit on the player's car (not with the Calmer screen on); a phone buzzes 20 to 80 ms (not with
@@ -89,6 +90,13 @@ const hydrant = async (vx, kind = 'hydrant') => {
 const fast = await hydrant(15), slow = await hydrant(3);
 check(fast.gone && fast.dents >= 1 && fast.deep[0] > 0.02 && fast.deep[0] < 0.2 && fast.hp === 100 && fast.z.every((v) => v === 0) && fast.impacts === 0, 'a hydrant hit at 34 mph leaves a small drawn dent and costs nothing', JSON.stringify(fast));
 check(slow.gone && slow.dents === 0 && slow.hp === 100, 'a hydrant brushed at 7 mph leaves none', JSON.stringify(slow));
+const kidHyd = await (async () => {
+  await G(async () => { (await import('/src/core/kid.ts')).kid.on = true; }, null);
+  const r = await hydrant(15);
+  await G(async () => { (await import('/src/core/kid.ts')).kid.on = false; }, null);
+  return r;
+})();
+check(kidHyd.gone && kidHyd.dents === 0 && kidHyd.hp === 100, 'in kid mode a hydrant leaves no mark', JSON.stringify(kidHyd));
 if (SHOTS) {
   await toSpot();
   await hydrant(16);
@@ -151,6 +159,21 @@ const d60 = await drag(60, 15), d120 = await drag(120, 15), dSome = await drag(1
 check(d120.scrL > 0.25 && d120.scrL < 0.8 && Math.abs(d60.scrL - d120.scrL) < 0.25 * d120.scrL + 0.03, 'fifty feet of wall wears the flank by the distance, at 60 and at 120 steps a second alike', JSON.stringify({ d60: +d60.scrL.toFixed(3), d120: +d120.scrL.toFixed(3), dist: +d120.dist.toFixed(1) }));
 check(Math.abs(dSome.scrL - d120.scrL) < 0.4 * d120.scrL, 'and the same when the wall only pushes back now and then', JSON.stringify({ steady: +d120.scrL.toFixed(3), now_and_then: +dSome.scrL.toFixed(3) }));
 check(d120.scrapes >= 2 && d120.scrapes <= 4 * 2 + 2, 'the scrape is announced at most four times a second', JSON.stringify([d120.scrapes, +d120.dist.toFixed(1)]));
+// The car she drives, steered along the wall with its side pushed at it once a frame: as far at any frame rate, and no scuffs on top.
+const own = async (fps, push, driver = 'player') => {
+  await M('cleanup'); await M('car', { h: 1.5708 });
+  await M('wall', { x0: -5, z0: -2.2, x1: 60, z1: -1.2 });
+  await G(() => { window.__m.c.z -= 0.2; }, null);
+  return G((g, a) => { const c = window.__m.c, x0 = c.x; c.driver = a.driver; c.asleep = false; for (let i = 0; c.x - x0 < 15 && i < 2000; i++) { c.vx = 12; c.vz = -a.push; g.game.vehicles.update(1 / a.fps); } c.driver = null; return +c.dmg.scrL.toFixed(3); }, { fps, push, driver });
+};
+const worn = []; for (const fps of [20, 30, 60, 120]) worn.push(await own(fps, 1.2));
+const other = await own(60, 1.2, 'ai');
+check(Math.min(...worn) > 0.25 && Math.max(...worn) < 1.25 * Math.min(...worn) && Math.abs(other - worn[2]) < 0.03, 'her own car wears as much in fifty feet at 20, 30, 60 and 120 frames a second, and as much as anybody\'s', JSON.stringify({ worn, other }));
+const taps = await (async () => {
+  await M('cleanup'); await M('car', { h: 1.5708 }); await M('wall', { x0: -3, z0: -3, x1: 3, z1: -1.1 });
+  return G((g) => { const c = window.__m.c, z = c.z - 0.08; let one = 0; for (let k = 0; k < 40; k++) { c.z = z; c.vx = 0; c.vz = -2.5; c.yawRate = 0; c.h = 1.5708; c.asleep = false; c.driver = 'player'; for (let i = 0; i < 30; i++) g.game.vehicles.update(1 / 120); if (k === 1) one = c.dmg.scrL; } const d = c.dmg; return { two_in_half_a_second: +one.toFixed(3), forty: +d.scrL.toFixed(3), free: d.marksOnly(), hp: c.health }; }, null);
+})();
+check(taps.two_in_half_a_second < 0.18 && taps.forty > 0.2 && taps.forty <= 0.351 && taps.free && taps.hp === 100, 'tap after tap scuffs once a second at most and never bares the flank, and the shop charges nothing for it', JSON.stringify(taps));
 if (SHOTS) {
   await toSpot();
   await drag(120, 15);
@@ -160,8 +183,8 @@ if (SHOTS) {
 }
 
 // 5. steam and a bent wheel
-const wreck = async (v) => {
-  await M('cleanup'); await M('car', { h: 1.5708 });
+const wreck = async (v, kind) => {
+  await M('cleanup'); await M('car', { h: 1.5708, kind });
   await M('wall', { x0: 8, z0: -6, x1: 9, z1: 8 });
   await M('fire', { vx: v, n: 90 });
   await G(() => { const c = window.__m.c; c.vx = c.vz = c.yawRate = 0; c.driver = null; c.health = 100; }, null);
@@ -178,6 +201,10 @@ await wreck(10); const mild = await steamed();
 await wreck(19); const hard = await steamed();
 check(mild.push < 0.36 && mild.n === 0, 'a front pushed in less than 14 inches does not steam at full health', JSON.stringify(mild));
 check(hard.push >= 0.36 && hard.hp > 50 && hard.n > (TAG ? 0 : 3), 'a front pushed in 14 inches or more steams, though the car is still healthy', JSON.stringify(hard));
+const cold = []; for (const k of ['bike', 'scooter', 'jetski', 'bolt']) { await wreck(19, k); cold.push((await steamed()).n); }
+check(cold.every((n) => n === 0), 'what has no radiator up front never steams: a bicycle, a scooter, a jet ski, the electric Bolt', JSON.stringify(cold));
+await wreck(19);
+await G((g) => { g.teleport(window.__m.c.x - 7, window.__m.c.z - 4, 1.2); g.step(120); }, null);
 const camber = await G(() => { const c = window.__m.c, w = c.wmat, out = []; for (let i = 0; i < 4; i++) out.push(+(Math.abs(w[i * 16 + 1]) / Math.hypot(w[i * 16], w[i * 16 + 1], w[i * 16 + 2])).toFixed(3)); return out; }, null);
 check(Math.max(camber[0], camber[1]) > 0.02 && Math.max(camber[0], camber[1]) < 0.25 && Math.max(camber[2], camber[3]) < 0.01, 'the wheel beside a deep front dent is tipped in at the top (never more than twelve degrees), the one at the back is not', JSON.stringify(camber));
 if (SHOTS) {
