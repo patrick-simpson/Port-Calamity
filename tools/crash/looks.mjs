@@ -261,17 +261,16 @@ const flank = async (kind, v, o) => {
     const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, k = H / 2 / (3 * Math.tan(g.game.camera.fov * Math.PI / 360)), w = Math.round(1.8 * k), h = Math.round(0.5 * k), px = new Uint8Array(w * h * 4);
     const dark = () => { c.stale = true; g.step(3); gl.readPixels(Math.round((W - w) / 2), Math.round((H - h) / 2), w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 75) n++; return n / (w * h); };
     g.step(60); const on = dark(), n = d.n; d.n = 0; d.rev++; const off = dark(); d.n = n; d.rev++; c.stale = true; g.step(3);
-    return { on: +on.toFixed(3), off: +off.toFixed(3), dents: n };
+    return { lod: c.lod, on: +on.toFixed(3), off: +off.toFixed(3), dents: n };
   }, { o });
 };
 await toSpot();
 for (const kind of ['van', 'bus']) {
   // (The near model, with the lining in it, comes a moment after the first of its kind is seen.)
   await M('cleanup'); await M('car', { h: 1.5708, kind }); await look(0, 1, -4, 0, 1, 0);
-  let near = false; for (let i = 0; i < 60 && !near; i++) { await G((g) => g.step(10)); near = await G((g, k) => g.game.vehicles.assets.has(k), kind); if (!near) await new Promise((r) => setTimeout(r, 500)); }
-  await G((g) => g.step(60));
+  let near = false; for (let i = 0; i < 120 && !near; i++) { await G((g) => g.step(10)); near = await G((g, a) => { const V = g.game.vehicles, x = V.assets.get(a.kind), b = window.__m.c.batch; return !!x && (a.phone || (x.lods.length === 3 && b.draw[0] !== b.draw[2])); }, { kind, phone: !!TAG }); if (!near) await new Promise((r) => setTimeout(r, 500)); }
   const seen = []; for (const v of [9, 15]) for (const o of [-0.5, 0.4]) { seen.push(await flank(kind, v, o)); if (v === 9 && o < 0) await shot('side-' + kind); }
-  check(near && seen.every((x) => x.dents > 0 && x.on < x.off + 0.03), `a ${kind} pushed in at the side at 20 and 34 mph shows dented paint, no dark block`, JSON.stringify(seen));
+  check(near && seen.every((x) => x.dents > 0 && (TAG || x.lod === 0) && x.on < x.off + 0.03), `a ${kind} pushed in at the side at 20 and 34 mph shows dented paint, no dark block`, JSON.stringify(seen));
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
