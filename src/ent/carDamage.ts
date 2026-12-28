@@ -446,9 +446,10 @@ if (dRow > 0.5) {
 #ifndef DMG_LITE
   // The lining close behind the skin (FRAG_COLOR leaves it out there): how far along the dents of this side, -1 to 1, how far under the
   // windows, and where the wheels are, whose wells it is not (a lining as far out as this runs on over them: 99, no wheel).
-  // (With the door off, what backs the pillar just under the skin goes too; in a bus the lining runs on up past the foot of the windows.)
-  float dOff = mod(floor(vDmgQ.x / (position.x > 0.0 ? 1.0 : 2.0)), 2.0), dUp = 0.02 + step(2.0, texelFetch(tDent, ivec2(3, ry), 0).y) * 0.35;
-  if (dAlong.y > dAlong.x && abs(position.x) < hw - 0.05 + 0.03 * dOff)
+  // (With the door off, what backs the pillar just under the skin goes too, though not the sill under the door, which on the police car is of this material; in a bus the lining runs on up past the foot of the windows.)
+  float dOff = mod(floor(vDmgQ.x / (position.x > 0.0 ? 1.0 : 2.0)), 2.0) * step(0.0, vDmgQ.w), dUp = 0.02 + step(2.0, texelFetch(tDent, ivec2(3, ry), 0).y) * 0.35;
+  // (Not the lamps; nor on the real cars, whose axle is told as less than zero: their lining is small faces that go in along with the skin, and all there is behind its seams.)
+  if (d1.w > 0.0 && aPbr.z < 0.5 && dAlong.y > dAlong.x && abs(position.x) < hw - 0.05 + 0.03 * dOff)
     vDmgI = vec3((2.0 * position.z - dAlong.x - dAlong.y) / (dAlong.y - dAlong.x), belt + dUp - position.y, abs(position.x) > hw - 0.2 ? 99.0 : d1.w);
 #endif
 #endif

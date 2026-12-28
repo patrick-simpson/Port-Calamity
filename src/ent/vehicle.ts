@@ -173,7 +173,7 @@ function carShape(a: VehicleAsset): CarShape {
   const l = a.lods[a.lods.length - 1], sp = SPECS[a.kind];
   l.paint.computeBoundingBox(); l.glass?.computeBoundingBox();
   const p = l.paint.boundingBox!, g = l.glass?.boundingBox ?? null;
-  return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, axle: sp.wheelbase / 2, door: doorOf(a.kind) };
+  return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, axle: (a.kind === 'bolt' || a.kind === 'cmax' || isRealKind(a.kind) ? -1 : 1) * sp.wheelbase / 2, door: doorOf(a.kind) };
 }
 /** How tall a car sits, a sedan's height being 1: the taller, the slower it rocks on its springs. */
 const tallOf = (c: Car): number => clamp(c.spec.height / 1.4, 0.85, 1.45);
