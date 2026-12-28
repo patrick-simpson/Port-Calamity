@@ -34,10 +34,11 @@ function leafPicture(): THREE.CanvasTexture {
   };
   // Dark ones first, so the light ones lie on top.
   for (let i = 0; i < 120; i++) {
-    const a = r.range(0, TAU), d = Math.sqrt(r.next()) * PX * 0.42 * (0.8 + 0.2 * Math.sin(a * 5));
+    const a = r.range(0, TAU), d = Math.sqrt(r.next()) * PX * 0.39 * (0.8 + 0.2 * Math.sin(a * 5));
     leaf(PX / 2 + Math.cos(a) * d, PX / 2 + Math.sin(a) * d, r.range(4.5, 8), 120 + i * 1.05);
   }
-  c.save(); c.beginPath(); c.rect(PX, 0, PX, PX); c.clip();
+  // (Kept a little off the other cells: what lies at a cell's rim bleeds into its neighbour from afar.)
+  c.save(); c.beginPath(); c.rect(PX + 3, 0, PX - 3, PX - 3); c.clip();
   c.fillStyle = '#5c6650'; c.fillRect(PX, 0, PX, PX);
   for (let i = 0; i < 300; i++) leaf(PX + r.next() * PX, r.next() * PX, r.range(5, 9), 90 + i * 0.45);
   c.restore();
@@ -49,7 +50,7 @@ function leafPicture(): THREE.CanvasTexture {
     for (let k = 0; k < 3; k++) limb(x + (x1 - x) * (0.45 + 0.27 * k), y + (y1 - y) * (0.45 + 0.27 * k), a + (k - 1) * 0.55 + r.range(-0.25, 0.25), l * r.range(0.55, 0.8), w * 0.66);
   };
   c.save(); c.beginPath(); c.rect(2, PX + 2, PX - 4, PX - 2); c.clip();
-  limb(PX / 2, PX * 2, 0, PX * 0.36, 4.6);
+  limb(PX / 2, PX * 2, 0, PX * 0.3, 4.6);
   c.restore();
   c.save(); c.beginPath(); c.rect(PX + 2, PX + 2, PX - 4, PX - 4); c.clip();
   for (let i = 0; i < 90; i++) {
@@ -125,7 +126,8 @@ function makeGeo(): THREE.BufferGeometry[] {
       // Bare: a branch from the lump's middle outward, bending up.
       b.copy(d).multiplyScalar(v > 0 ? reach : -0.12).addScaledVector(side, u * 0.5); b.y += v > 0 ? 0.25 : -0.2;
       o.copy(p).normalize().addScaledVector(d, 0.6).normalize();
-      put(p, o, (u + 1) * 0.25, 0.5 + (v + 1) * 0.25, up(p.y) * (0.78 + 0.26 * clamp01(p.length() - 0.55)), b, 1);
+      // Inside its cell, never at the rim: there the wall of leaves next door showed as a dotted line in the sky.
+      put(p, o, 0.25 + u * 0.23, 0.75 + v * 0.23, up(p.y) * (0.78 + 0.26 * clamp01(p.length() - 0.55)), b, 1);
     }
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
