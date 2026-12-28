@@ -190,7 +190,8 @@ try {
     const grids = await Promise.all([A, B].map((t) => t.rwait((r) => r.phase === 'grid', 5000)));
     check(grids.every(Boolean), 'the grid on both screens');
     await sleep(4300);
-    await Promise.all([drive(A, 40, -2), drive(B, 33, 2)]);
+    // (No faster than a car can go: the stewards refuse a time under 40% of par, game/race.ts finish().)
+    await Promise.all([drive(A, 23, -2), drive(B, 19, 2)]);
     const go = await Promise.all([A, B].map((t) => t.rwait((r) => r.phase === 'race', 8000)));
     check(go.every(Boolean), 'GO on both screens');
     await sleep(6000);

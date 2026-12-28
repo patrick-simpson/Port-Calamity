@@ -18,6 +18,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boot } from '../pw.mjs';
 
+// tools/test.mjs pins the season and the decorations in the address of every page, and a page with a pin does not follow the
+// town. This check is about following it: no pins.
+process.env.PW_QUERY = '';
+
 const PORT = 8871, LOOKUP = 8872;
 const SHOTS = !process.argv.includes('--noshots');
 const serverDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'server');

@@ -17,7 +17,8 @@ const check = (ok, what, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 for (const [label, query] of [['net off, high', 'q=high&net=0'], ['net off, low', 'q=low&net=0'], ['dead port, low', 'q=low&net=' + encodeURIComponent('ws://127.0.0.1:8799')]]) {
   const t = await boot({ start: false, query, width: 640, height: 360 });
   const sockets = [];
-  t.page.on('websocket', (ws) => sockets.push(ws.url()));
+  // (Not the page's own server's: Vite has one to every page, and tools/pw.mjs tells of the early ones too.)
+  t.page.on('websocket', (ws) => { if (new URL(ws.url()).port !== new URL(t.page.url()).port) sockets.push(ws.url()); });
   try {
     await t.page.evaluate(() => window.__game.start());
     await t.page.evaluate(() => window.__game.teleport(-30, 285, 1.57));
