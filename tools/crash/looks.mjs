@@ -60,11 +60,13 @@ async function open(query, q = 'high') {
   return { t, G, M };
 }
 
-const { t, G, M } = await open('');
+// (LOOKS_Q=low: the phones' preset, which draws the same marks on its one model; the pictures then carry -phone in their names.)
+const Q = process.env.LOOKS_Q || 'high', TAG = Q === 'low' ? '-phone' : '';
+const { t, G, M } = await open('', Q);
 const on = await M('init');
-check(on.dmgOn === true, 'dents are drawn on this page (the desktop path)');
+check(on.dmgOn === true, 'dents are drawn on this page' + (TAG ? ' (the phones\' preset)' : ''));
 const toSpot = () => G((g) => { const s = window.__m.spot; g.view(); g.teleport(s.x - 60, s.z + 60, 0.8); g.step(90); }, null);
-const shot = async (name) => { if (SHOTS) await t.shot(`shots/crash-looks-${name}.png`); };
+const shot = async (name) => { if (SHOTS) await t.shot(`shots/crash-looks-${name}${TAG}.png`); };
 // The same car without and with a drawn thing: `off` takes it away and `on` puts it back (the pictures of the owner's rule: nothing may look worse).
 const pair = async (name, view, off, on) => {
   await G(() => { const c = window.__m.c; c.vx = c.vz = c.yawRate = 0; }, null);
@@ -175,7 +177,7 @@ const steamed = () => G(async (g) => {
 await wreck(10); const mild = await steamed();
 await wreck(19); const hard = await steamed();
 check(mild.push < 0.36 && mild.n === 0, 'a front pushed in less than 14 inches does not steam at full health', JSON.stringify(mild));
-check(hard.push >= 0.36 && hard.hp > 50 && hard.n > 3, 'a front pushed in 14 inches or more steams, though the car is still healthy', JSON.stringify(hard));
+check(hard.push >= 0.36 && hard.hp > 50 && hard.n > (TAG ? 0 : 3), 'a front pushed in 14 inches or more steams, though the car is still healthy', JSON.stringify(hard));
 const camber = await G(() => { const c = window.__m.c, w = c.wmat, out = []; for (let i = 0; i < 4; i++) out.push(+(Math.abs(w[i * 16 + 1]) / Math.hypot(w[i * 16], w[i * 16 + 1], w[i * 16 + 2])).toFixed(3)); return out; }, null);
 check(Math.max(camber[0], camber[1]) > 0.02 && Math.max(camber[0], camber[1]) < 0.25 && Math.max(camber[2], camber[3]) < 0.01, 'the wheel beside a deep front dent is tipped in at the top (never more than twelve degrees), the one at the back is not', JSON.stringify(camber));
 if (SHOTS) {

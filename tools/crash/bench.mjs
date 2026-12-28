@@ -212,8 +212,13 @@ let failed = 0, passed = 0;
 // Speeds and places wobble in the fourth place from one start to the next even in code that has not changed (something in
 // the step reads the real clock), so those four may differ by a hair; health, zones, parts, power and grip may not at all.
 const LOOSE = new Set(['end', 'soon', 'px', 'pz', 'ph']), HAIR = 0.003;
+// Paint worn off a flank by scraping (scrL, scrR) is only a picture: no health, zone, power, grip or part reads it (owner, Dec 22, "scrapes"
+// are kept as looks). Dec 28 it is worn by the distance dragged instead of by the number of steps, so the saved amounts no longer apply;
+// they are still printed, and everything that drives the car is still compared exactly.
+const DRAWN = new Set(['scrL', 'scrR']);
 const diffs = (a, b, at = '') => {
   if (a === b) return [];
+  if (DRAWN.has(at.split('.').pop())) return [];
   if (typeof a === 'number' && typeof b === 'number' && LOOSE.has(at.split('.').pop()) && Math.abs(a - b) <= HAIR) return [];
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return [`${at}: ${JSON.stringify(a)} -> ${JSON.stringify(b)}`];
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]), o = [];
