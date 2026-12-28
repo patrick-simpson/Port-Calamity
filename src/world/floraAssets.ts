@@ -257,6 +257,7 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
           float lod = max( 0.0, 0.5 * log2( max( dot( ddx, ddx ), dot( ddy, ddy ) ) ) );
           diffuseColor.a *= 1.0 + 0.25 * lod;
         }`}
+        ${far || cover ? '' : '// Right in front of the eye a spray is a black shape that hides the street: it gives way.\n if ( isLeaf > 0.5 && vFogDepth < 4.0 && ign( gl_FragCoord.xy ) > smoothstep( 2.6, 4.0, vFogDepth ) ) discard;'}
         ${twig && !far ? 'if ( isLeaf > 0.5 ) { diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.165, 0.14 ), 0.5 ); isLeaf = 0.0; }' : ''}`)
       .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
         ${cover ? `if ( uSeason.y > 0.5 ) diffuseColor.rgb = vec3( 0.62, 0.47, 0.27 ) * ( 0.25 + 1.5 * dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );
@@ -276,7 +277,8 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
         ${twig || cover ? '' : `{
           // Green leaves as the eye meets them: paler, and less of a pure green, than the picture was painted.
           float lg = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
-          diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( lg ) * vec3( 1.06, 1.04, 0.72 ), diffuseColor.rgb, 0.68 ) * 1.36, isLeaf * ( 1.0 - uSeason.x * step( 0.5, vDec ) ) );
+          diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( lg ) * vec3( 1.06, 1.04, 0.72 ), diffuseColor.rgb, 0.68 ) * 1.36, isLeaf * ( 1.0 - uSeason.x * step( 0.5, vDec ) )
+            * smoothstep( -0.05, 0.1, ( diffuseColor.g - diffuseColor.r ) / max( diffuseColor.g, 0.01 ) ) );   // blossom and copper leaves keep their own colour
         }`}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix( 0.94, 0.7, isLeaf );`)
