@@ -1123,7 +1123,7 @@ export class Fx {
         const h = (3 + rnd() * 7) * p;
         const i = A.add(g.x + sym() * 0.8, g.y + h, g.z + sym() * 0.8, sym() * 0.8, -0.4 - rnd(), sym() * 0.8,
           2 + rnd() * 1.5, 1.1, 3.2 + rnd() * 1.8, 0.85, 0.89, 0.93, 0.16);
-        A.drag[i] = 0.8; A.grav[i] = 0.6; A.wind[i] = 1; A.fin[i] = 0.3; A.erode[i] = 0.5; A.bounce[i] = DIE; A.floor[i] = g.y - 0.5;
+        A.drag[i] = 0.8; A.grav[i] = 0.6; A.wind[i] = 1; A.fin[i] = 0.3; A.erode[i] = 0.5; A.bounce[i] = DIE; A.floor[i] = g.y - 0.5; this.torn(i);
       } else {
         // Where it lands.
         const a = rnd() * 6.2832, r = 0.5 + rnd() * 2.2 * p;
