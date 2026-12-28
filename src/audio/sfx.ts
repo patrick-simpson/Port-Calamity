@@ -81,6 +81,25 @@ export function tyreBurst(core: AudioCore, t: number, out: AudioNode, heavy: num
   for (let i = 0; i < 3; i++) hiss(core, t + 0.1 + i * 0.07, out, 'brown', 'lowpass', 500, 0.8, 0.28 - i * 0.07, 0.003, 0.05);
 }
 
+/** A door, bumper or wheel that has come off, hitting the road: a flat clang, and a smaller one as it skips. heavy 0..1. */
+export function partClank(core: AudioCore, t: number, out: AudioNode, heavy: number, r: Rand): void {
+  thud(core, t, out, 135 - 45 * heavy + r() * 20, 52, 0.5, 0.1);
+  hiss(core, t, out, 'white', 'bandpass', 1100 + r() * 900, 3, 0.26, 0.001, 0.07);
+  ping(core, t + 0.004, out, 380 + r() * 420 - 100 * heavy, 0.07, 0.16 + 0.12 * heavy, 'triangle');
+  const t2 = t + 0.17 + r() * 0.1;
+  thud(core, t2, out, 150 - 40 * heavy, 60, 0.24, 0.07);
+  hiss(core, t2, out, 'white', 'bandpass', 1500 + r() * 800, 3, 0.12, 0.001, 0.05);
+}
+
+/** Metal dragged along a wall or another car: a band of noise that shudders, with a gouge or two. speed m/s along it, heavy 0..1. */
+export function scrape(core: AudioCore, t: number, out: AudioNode, speed: number, heavy: number, r: Rand): void {
+  const s = clamp01(speed / 20), f = 1000 + r() * 900 - 350 * heavy;
+  const b = hiss(core, t, out, 'white', 'bandpass', f, 2.2, 0.07 + 0.13 * s, 0.03, 0.22 + 0.1 * s);
+  b.frequency.setValueAtTime(f, t);
+  b.frequency.exponentialRampToValueAtTime(f * (0.7 + r() * 0.5), t + 0.3);
+  if (r() < 0.5 + 0.4 * s) ping(core, t + 0.04 + r() * 0.15, out, 1800 + r() * 2600, 0.025 + 0.03 * s, 0.05 + r() * 0.06);
+}
+
 /** Somebody on the bonnet: flesh on sheet steel, no ring to speak of. */
 export function bodyHit(core: AudioCore, t: number, out: AudioNode, speed: number, r: Rand): void {
   const s = clamp01(speed / 20), lvl = 0.3 + 0.6 * s;

@@ -273,6 +273,10 @@ export interface GameEvents {
   impact: { vehicle: Vehicle; speed: number; other: Vehicle | null; x: number; z: number };
   /** A tyre burst in a crash (ent/vehicle.ts). x, z: where the car was hit. */
   tyreBurst: { vehicle: Vehicle; x: number; z: number };
+  /** Metal dragged along something (ent/vehicle.ts), announced at most four times a second a car; speed in m/s along it. Only for the sound. */
+  scrape: { vehicle: Vehicle; x: number; z: number; speed: number };
+  /** A door, bonnet, bumper or wheel has come off a car (ent/vehicle.ts): where, and how heavy a thing it is, 0 to 1. Only for the sound of it hitting the road. */
+  partDrop: { x: number; z: number; heavy: number };
   enter: { vehicle: Vehicle };
   exit: { vehicle: Vehicle };
   propBreak: { prop: Prop; vx: number; vz: number };

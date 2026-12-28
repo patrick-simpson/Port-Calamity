@@ -511,6 +511,11 @@ export class Input {
 
   /** Buzz the pad (a crash). Quietly nothing where the pad has no motors or the browser has no API. */
   rumble(strength: number, ms = 180): void {
+    // A phone: its motor, 20 to 80 ms (not on iPhones, which have none for a page; and not with the Calmer screen on).
+    if (this.device === 'touch') {
+      if (!ACC.calm && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(Math.round(20 + 60 * clamp(strength, 0, 1)));
+      return;
+    }
     if (this.device !== 'pad') return;
     for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
       const v = p && (p as unknown as { vibrationActuator?: { playEffect?: (t: string, o: object) => Promise<unknown> } }).vibrationActuator;

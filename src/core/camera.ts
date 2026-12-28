@@ -20,6 +20,8 @@ import { waterLevelAt } from '../world/mainland';
 import { ReplayDeck } from '../fx/replayDeck';
 import { CabView } from '../fx/cabView';
 
+const _jd = new THREE.Vector3();
+
 const PITCH_MIN = -0.5, PITCH_MAX = 1.2;
 const FOOT_DIST = 4.6, FOOT_PITCH = 0.2, SHOULDER = 1.5;
 const DRIVE_PITCH = 0.23;
@@ -158,6 +160,8 @@ export class CameraRig implements CameraApi {
   private tip = 0;
   tipped = 0;
   private trauma = 0;
+  /** A lean along the last hit (world direction jx, jz), 0 to 1, gone in a third of a second. */
+  private jolt = 0; private jx = 0; private jz = 0;
   private rumble = 0;
   private clock = 0;
   private titleT = 0;
@@ -169,7 +173,12 @@ export class CameraRig implements CameraApi {
     this.cab = new CabView(game);
     game.on('impact', (e) => {
       const v = game.player.seated;
-      if (v && (e.vehicle === v || e.other === v) && e.speed > 1.5) this.shake(clamp(e.speed / 24, 0.1, 1));
+      if (v && (e.vehicle === v || e.other === v) && e.speed > 1.5) {
+        this.shake(clamp(e.speed / 24, 0.1, 1));
+        // The head goes toward what was hit: the view leans along the hit, the way the contact lay from the car.
+        const dx = e.x - v.x, dz = e.z - v.z, l = Math.hypot(dx, dz);
+        if (l > 0.3 && !ACC.calm) { this.jx = dx / l; this.jz = dz / l; this.jolt = Math.min(1, this.jolt + clamp(e.speed / 22, 0.1, 1)); }
+      }
     });
     // game.start() snaps to the on-foot view and then announces the start. If the
     // title flight was really on screen, replace that cut with a swoop down from
@@ -231,6 +240,7 @@ export class CameraRig implements CameraApi {
       else this.follow(dt);
       if (this.blendT < 1) this.blendT = Math.min(1, this.blendT + dt / this.blendDur);
       this.trauma = Math.max(0, this.trauma - dt * 1.9);
+      this.jolt = this.jolt > 0.002 ? this.jolt * Math.exp(-7 * dt) : 0;
     }
     if (this.ins && mode !== 'drive') this.leaveCab();
     this.place(dt);
@@ -699,6 +709,14 @@ export class CameraRig implements CameraApi {
     }
     if (kin > 0) cam.rotateZ(-this.insRoll * kin);
 
+    if (this.jolt > 0) {
+      // Along the hit, as the camera sees it: forward nods the view down, a hit from the right rolls it that way, and the eye moves a hand's breadth.
+      cam.getWorldDirection(_jd);
+      const lf = this.jx * _jd.x + this.jz * _jd.z, lr = -this.jx * _jd.z + this.jz * _jd.x, J = this.jolt * this.jolt;
+      cam.rotateX(-lf * J * 0.05);
+      cam.rotateZ(-lr * J * 0.06);
+      cam.position.x += this.jx * J * 0.14; cam.position.z += this.jz * J * 0.14;
+    }
     const hit = this.trauma * this.trauma, hum = this.rumble;
     if (hit > 0.0004 || hum > 0.002) {
       // Sums of sines instead of random numbers: smooth, and the same at any frame rate.
