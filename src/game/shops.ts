@@ -95,6 +95,12 @@ export class Shops {
       if (p.heat > 0) { this.prompt = 'Bent & Dented does not open the door while the Patrol is looking for you.'; return; }
       const dmg = damageOf(v);
       if (v.health >= 99.5 && (!dmg || dmg.clean())) { this.prompt = `Bent & Dented: nothing wrong with the ${v.spec.name} that they can bill for.`; return; }
+      if (v.health >= 99.5 && dmg && countsOf(dmg).marksOnly()) {
+        // Marks that never cost any health: no bill either.
+        this.prompt = `[G] Rub the marks out of the ${v.spec.name}: no charge`;
+        if (g.input.eat('interact')) { repairDamage(v); hud.toast('Bent & Dented: marks rubbed out. No charge.', 5); }
+        return;
+      }
       const price = 40 + Math.ceil((100 - v.health) * 3) + (dmg ? Math.ceil(countsOf(dmg).wear() * 120) : 0);
       this.prompt = `[G] Repair the ${v.spec.name}: ${money(price)}`;
       if (g.input.eat('interact')) {

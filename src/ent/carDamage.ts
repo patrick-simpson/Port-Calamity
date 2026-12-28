@@ -40,6 +40,13 @@ const PART_CAPS: Record<string, number> = {
   van: CAP_WHEEL | CAP_HOOD,
 };
 export function partCaps(kind: string): number { return PART_CAPS[kind] ?? 0; }
+/** The front door of each kind's model, m: its front and rear seams along the car (z) and its foot (y). Read off the models (tools/blender/cars.py `doors`, and the real cars' own). */
+const DOORS: Record<string, readonly [number, number, number]> = {
+  sedan: [0.84, -0.17, 0.36], taxi: [0.84, -0.17, 0.36], cruiser: [0.84, -0.17, 0.36], hatch: [0.72, -0.49, 0.36], coupe: [0.62, -0.56, 0.36],
+  muscle: [0.55, -0.68, 0.36], sports: [0.85, -0.31, 0.32], pickup: [1.02, -0.45, 0.58],
+  bolt: [0.84, -0.21, 0.36], cmax: [0.85, -0.23, 0.33], f150: [1.22, 0, 0.48], outback: [0.87, -0.21, 0.36], rav4: [0.84, -0.2, 0.46],
+};
+export function doorOf(kind: string): readonly [number, number, number] { return DOORS[kind] ?? DOORS.sedan; }
 /** Bits in dent()'s `dropped` (1, 2 the bumpers): doors, bonnet, and 32 << wheel (front left, front right, rear left, rear right). */
 export const DROP_DOOR_L = 4, DROP_DOOR_R = 8, DROP_HOOD = 16, DROP_WHEEL = 32;
 /** Bytes pack() writes. */
@@ -73,6 +80,8 @@ export class CarDamage {
   /** Bare metal along each flank, 0 to 1. */
   scrL = 0;
   scrR = 0;
+  /** It has been dragged along something, which the repair shop has always charged for (a scuff or a drawn mark costs nothing). */
+  rubbed = false;
   /**
    * Set on a car that got what is above, or some of it, from another browser (net/dents.ts): the zones and parts that
    * count here, for driving it, for what the next hit breaks and for the repair bill. What was only shown costs nothing
@@ -107,6 +116,11 @@ export class CarDamage {
   pull(): number {
     const t = this.tyres;
     return (((t & 1) ? 1 : 0) - ((t & 2) ? 1 : 0) + 0.5 * (((t & 4) ? 1 : 0) - ((t & 8) ? 1 : 0))) * (this.wheelOff ? 2 : 1);
+  }
+  /** Only marks that never cost anything: drawn dents, landings and scuffs. The repair shop takes them out for nothing. */
+  marksOnly(): boolean {
+    const z = this.z;
+    return !this.rubbed && z[0] + z[1] + z[2] + z[3] === 0 && !this.glass && !this.lamps && !this.tyres && !this.bumpF && !this.bumpR && !this.doorL && !this.doorR && !this.hood && !this.wheelOff;
   }
   clean(): boolean {
     const z = this.z;
@@ -236,7 +250,7 @@ const _all = new Dents();
 /**
  * A car's row of the dent table (dentTex.ts), ROW_N numbers: half length, half width, the packed glass/lamp/bumper bits,
  * scrapes; where the windows begin, how many dents, the foot of the windshield, half the way between the axles; where the cracks start in each pane; how high
- * they start and how far they run beside a sedan's; then the dents. (hl, hw) the car's, `m` the model it is drawn with and (sx, sz) that model's stretch to this car.
+ * they start and how far they run beside a sedan's, and the front door's seams, back and front (with its foot, in cm, times 8 on top); then the dents. (hl, hw) the car's, `m` the model it is drawn with and (sx, sz) that model's stretch to this car.
  */
 export function rowValues(d: CarDamage | null, hl: number, hw: number, m: CarShape, sx: number, sz: number, out: Float32Array, burnt = false): void {
   out.fill(0);
@@ -244,6 +258,8 @@ export function rowValues(d: CarDamage | null, hl: number, hw: number, m: CarSha
   out[10] = out[11] = 99;
   // A bus has a windshield three times as tall: its star sits higher and is larger.
   out[12] = m.belt + 0.4 * (m.top - m.belt); out[13] = Math.max(1, Math.min(3, (m.top - m.belt) / 0.5));
+  const door = m.door ?? DOORS.sedan;
+  out[14] = door[1]; out[15] = door[0] + 8 * Math.round(door[2] * 100);
   // Burnt out (weapons.ts charCar): drawn with every pane gone and every lamp dead whatever the car's own damage says.
   // A picture only: CarDamage, pack() and the wire are untouched.
   out[2] = burnt ? (d ? d.bits() - d.glass - d.lamps * 256 : 0) + 170 + 15 * 256 : d!.bits();
@@ -336,7 +352,7 @@ float dmgN(vec3 x) {
 // Each dent moves the point the one before it left, so however many there are no part of the skin passes through another.
 // A move along `dir` by h(p) turns the normal N into N (1 + dir.grad h) - grad h (dir.N).
 const VERT = /* glsl */ `
-vDmgP = vec4(position, 0.0); vDmgS = vec4(0.0); vDmgN = objectNormal; vDmgQ = vec3(0.0); vDmgB = vec2(0.0);
+vDmgP = vec4(position, 0.0); vDmgS = vec4(0.0); vDmgN = objectNormal; vDmgQ = vec4(0.0); vDmgB = vec2(0.0);
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
 vDmgI = vec3(99.0, 0.0, 0.0);
 #endif
@@ -346,8 +362,15 @@ if (dRow > 0.5) {
   vec4 d0 = texelFetch(tDent, ivec2(0, ry), 0), d1 = texelFetch(tDent, ivec2(1, ry), 0);
   float hl = d0.x, hw = d0.y, bits = d0.z, scr = d0.w, belt = d1.x;
   if (scr > 511.5) { vDmgB.x = 1.0; scr -= 512.0; }
-  // (z: how far along the car, in half wheelbases from its middle: where its doors are, whatever the car.)
-  vDmgQ = vec3(mod(floor(bits / 65536.0), 8.0), hl, position.z / max(d1.w, 0.5));
+  vDmgQ = vec4(mod(floor(bits / 65536.0), 8.0), hl, 0.0, 0.0);
+#ifndef DMG_GLASS
+  // (z, w: where on the front door, -1 to 1 from its rear seam to its front one, and 0 to 1 from its foot to the windows.)
+  if (vDmgQ.x > 0.5) {
+    vec2 dr = texelFetch(tDent, ivec2(3, ry), 0).zw; float foot = floor(dr.y * 0.125 + 0.5), dz1 = dr.y - 8.0 * foot;
+    foot *= 0.01;
+    vDmgQ.zw = vec2(2.0 * (position.z - dr.x) / max(dz1 - dr.x, 0.1) - 1.0, (position.y - foot) / max(belt - foot, 0.1));
+  }
+#endif
   float u = position.z / hl, sd = clamp(position.x / hw, -1.2, 1.2);
   vec3 p = position, N = objectNormal;
   float crush = 0.0;
@@ -502,15 +525,20 @@ if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x
     float side = smoothstep(0.45, 0.75, an.x) * smoothstep(0.3, 0.42, vDmgP.y) * (1.0 - smoothstep(0.78, 0.95, vDmgP.y));
 #ifndef DMG_LITE
     float sg = texture2D(tDmg, vec2(vDmgP.z * 0.3, vDmgP.y * 0.8)).g;
-    float patchy = texture2D(tDmg, vec2(vDmgP.z * 0.11 + 0.5, 0.3)).r;
-    // First the paint itself goes dull along the band (a rubbed, greyed stretch of the flank), then the bare steel shows in it.
-    float band = side * smoothstep(0.08, 0.4, dScr) * smoothstep(0.1, 0.5, patchy + dScr * 0.5);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 0.55 + 0.1), 0.5 * band);
-    dMetal = smoothstep(0.6 - dScr * 0.5, 0.8 - dScr * 0.5, sg) * side * smoothstep(0.15, 0.45, patchy + dScr * 0.45);
-    // Bare steel, with the primer showing grey round the bright gouges.
-    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.42, 0.43, 0.44), vec3(0.72, 0.73, 0.75), smoothstep(0.5, 0.9, sg)), dMetal);
+    // The sheet's relief drawn out forty times as long as it is high: long smears, the paint going first where they are brightest.
+    float smear = texture2D(tDmg, vec2(vDmgP.z * 0.13 + 0.5, vDmgP.y * 5.2 + vDmgP.z * 0.04)).r;
+    float bare = side * smoothstep(-0.22, 0.22, smear + 0.5 * sg - mix(1.05, 0.3, dScr));
+    // Down to the primer, darker than a pale paint and paler than a dark one, so it shows on any car; and the bright steel of the gouges in it.
+    float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(mix(0.3, 0.17, smoothstep(0.05, 0.2, lum))) * (0.6 + 0.6 * smear), 0.9 * bare);
+    float steel = side * smoothstep(0.35 - dScr * 0.27, 0.5 - dScr * 0.27, sg);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.73, 0.75), steel);
+    dMetal = max(0.35 * bare, steel);
 #else
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.43, 0.44), side * min(0.75, dScr * 1.2) * (0.55 + 0.45 * sin(vDmgP.y * 95.0 + 2.0 * sin(vDmgP.z * 2.3))));
+    // (No sheet here: waves of three lengths that never fall into step make the streaks, broken up along the car.)
+    float wv = sin(vDmgP.y * 61.0 + 2.0 * sin(vDmgP.z * 1.7)) + sin(vDmgP.y * 113.0 + 1.6 * sin(vDmgP.z * 2.9 + 1.0)) + sin(vDmgP.y * 37.0 + 1.5 * sin(vDmgP.z * 1.1 + 2.0)) + 0.9 * sin(vDmgP.z * 5.3 + vDmgP.y * 47.0);
+    float bare = side * smoothstep(-0.5, 0.5, 0.45 * wv + mix(-1.35, 0.8, dScr)), lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(mix(0.36, 0.2, smoothstep(0.05, 0.2, lum))) * (1.0 + 0.12 * wv), 0.9 * bare);
 #endif
   }
 #ifdef DMG_DETAIL
@@ -528,18 +556,23 @@ if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x
   // Parts that have come off (item 44): the hole they leave is the dark of the inside.
   if (vDmgQ.x > 0.5) {
     float uu = vDmgP.z / max(vDmgQ.y, 0.1), pq = floor(vDmgQ.x + 0.5);
-    // The door is the front one: from a fifth of the half wheelbase behind the middle to 63% of it ahead (the door that flies off is cut
-    // to the same size, LooseParts.door). Its hole has rounded corners and a ragged edge, and the bent flange round it is still paint.
-    vec2 dq = vec2((vDmgQ.z - 0.215) / 0.415, (vDmgP.y - 0.78) / 0.47), da = abs(dq) - 0.8;
-    float dsd = length(max(da, vec2(0.0))) + min(max(da.x, da.y), 0.0) - 0.2;
+    // The front door, cut out along its own seams (rowValues): how far inside its edge, in meters, the corners rounded. Above the foot
+    // of the windows its front edge leans back with the windshield. The bent flange left round the hole is still a dull edge of paint.
+    float up = max(0.0, vDmgQ.w - 1.0) * 0.6;
+    vec2 di = vec2(min((1.0 - vDmgQ.z) * 0.55 - 1.2 * up, (1.0 + vDmgQ.z) * 0.55), min(vDmgQ.w, 1.5 - vDmgQ.w) * 0.6);
+    float dIn = 0.07 - length(max(vec2(0.07) - di, vec2(0.0)));
 #ifndef DMG_LITE
-    dsd += 0.16 * (dmgN(vec3(vDmgQ.z * 7.0, vDmgP.y * 7.0, vDmgP.x * 3.0)) - 0.5);
-#else
-    dsd += 0.05 * sin(vDmgP.y * 29.0 + vDmgQ.z * 7.0) * sin(vDmgQ.z * 17.0 + 1.3);
+    dIn += 0.008 * dmgN(vec3(vDmgP.z * 14.0, vDmgP.y * 14.0, vDmgP.x * 3.0));
 #endif
-    bool doorSide = an.x > 0.45 && ((mod(pq, 2.0) > 0.5 && vDmgP.x > 0.0) || (mod(floor(pq / 2.0), 2.0) > 0.5 && vDmgP.x < 0.0));
-    bool lostDoor = doorSide && dsd < -0.14;
-    if (doorSide && dsd >= -0.14 && dsd < 0.0) { diffuseColor.rgb *= 0.45 + 0.4 * smoothstep(-0.14, 0.0, dsd); dMetal = 0.0; }
+    // (Of the trim, what stands on the door goes with it whichever way it faces: the handle, the rub strip.)
+#ifdef DMG_DETAIL
+    bool onSide = an.x > 0.45 || abs(vDmgP.x) > 0.7;
+#else
+    bool onSide = an.x > 0.45;
+#endif
+    bool doorSide = onSide && ((mod(pq, 2.0) > 0.5 && vDmgP.x > 0.0) || (mod(floor(pq / 2.0), 2.0) > 0.5 && vDmgP.x < 0.0));
+    bool lostDoor = doorSide && dIn > 0.03;
+    if (doorSide && dIn > 0.0 && dIn <= 0.03) { diffuseColor.rgb *= 0.45; dMetal = 0.0; }
     bool lostHood = pq > 3.5 && vDmgN.y > 0.5 && uu > 0.26 && uu < 0.95 && vDmgP.y > 0.5;
     if (lostDoor || lostHood) { diffuseColor.rgb = vec3(0.022, 0.023, 0.027) * (0.7 + 0.6 * smoothstep(0.3, 1.2, vDmgP.y)); dMetal = 0.0; dHole = 1.0; }
   }
@@ -599,7 +632,7 @@ export function damageShader(mat: THREE.Material, part: 'paint' | 'detail' | 'gl
   // (Phones never fetch the sheet.)
   if (!lite) { uni = { value: damageSheet() }; users.push(uni); }
   const def = '#define DMG_DENTS 4\n' + (part === 'glass' ? '#define DMG_GLASS\n' : part === 'detail' ? '#define DMG_DETAIL\n' : '') + (lite ? '#define DMG_LITE\n' : '');
-  const vary = 'varying vec4 vDmgP;\nvarying vec4 vDmgS;\nvarying vec3 vDmgQ;\nvarying vec3 vDmgN;\nvarying vec2 vDmgB;\n' + (part === 'detail' && !lite ? 'varying vec3 vDmgI;\n' : '');
+  const vary = 'varying vec4 vDmgP;\nvarying vec4 vDmgS;\nvarying vec4 vDmgQ;\nvarying vec3 vDmgN;\nvarying vec2 vDmgB;\n' + (part === 'detail' && !lite ? 'varying vec3 vDmgI;\n' : '');
   // (A hole shines like nothing: the paint's own step, already in there, puts the sky's gloss on last of all.)
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
@@ -798,12 +831,12 @@ export class LooseParts {
   }
 
   /** A door on its hinge: it swings open on the car for a moment, then falls. `left` is the driver's side (+x). */
-  door(car: Anchor, left: boolean, hl: number, hw: number, height: number, color: number, rand: () => number, axle = hl * 0.6): void {
+  door(car: Anchor, left: boolean, hw: number, seam: readonly [number, number, number], belt: number, color: number, rand: () => number): void {
     const p = this.panels.take(DOOR);
     p.side = left ? 1 : -1; p.car = car;
-    // The front door, where the hole it leaves is (carDamage.ts, the shader): hinged at its front edge, 63% of the half wheelbase ahead of the middle, 83% of it long.
-    p.sx = 0.07; p.sy = Math.min(0.82, height * 0.55); p.sz = 0.83 * axle; p.len = p.sz;
-    p.ax = p.side * (hw + 0.01); p.ay = 0.36 + p.sy / 2; p.az = 0.63 * axle;
+    // As large as the hole it leaves (the shader), and hinged at its front seam.
+    p.sx = 0.07; p.sy = Math.max(0.5, belt - seam[2]); p.sz = seam[0] - seam[1]; p.len = p.sz;
+    p.ax = p.side * (hw + 0.01); p.ay = seam[2] + p.sy / 2; p.az = seam[0];
     p.hang = 0.9 + rand() * 0.5;
     this.panels.paint(p, color);
     this.pose(p);

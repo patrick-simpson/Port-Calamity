@@ -38,7 +38,7 @@ import type { Box, Prop } from '../world/collide';
 import { DentTable } from './dentTex';
 import { DENT_N, fold, foldAt, pushAt, ROW_N, WIDE, type CarShape } from './dents';
 import type { Crumple } from './crumple';
-import { CarDamage, LooseParts, countsOf, drawHurt, damageShader, dent, landMark, partCaps, rowValues, scrape, FRONT, REAR, LEFT, RIGHT, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
+import { CarDamage, LooseParts, countsOf, doorOf, drawHurt, damageShader, dent, landMark, partCaps, rowValues, scrape, FRONT, REAR, LEFT, RIGHT, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
 
 const STEP = 1 / 120;
 /** Heavier than real gravity: jumps land sooner and cars feel planted. */
@@ -76,7 +76,7 @@ const MARKS = 768, MARK_LIFE = 16, PUFFS = 96;
 /** Closing speed (m/s) above which a hit is reported and costs health. */
 const HARD_HIT = 3;
 /** From this closing speed (m/s, 2 mph) a touch leaves a scuff; paint wears this much (0 to 1) for each meter of metal dragged along something. */
-const SCUFF_MIN = 0.9, SCRAPE_PER_M = 0.03;
+const SCUFF_MIN = 0.9, SCUFF_MAX = 0.35, SCRAPE_PER_M = 0.03;
 /** Multiplayer: how long a knock a guest reported and the same knock seen here count as one, seconds. */
 const NET_HIT_S = 0.3;
 /** Another player's car: how much further off than touching it is still watched (m); how long the side this car was on is remembered (s); and how deep an overlap on a different axis may be and still count as a new contact (m). */
@@ -173,7 +173,7 @@ function carShape(a: VehicleAsset): CarShape {
   const l = a.lods[a.lods.length - 1], sp = SPECS[a.kind];
   l.paint.computeBoundingBox(); l.glass?.computeBoundingBox();
   const p = l.paint.boundingBox!, g = l.glass?.boundingBox ?? null;
-  return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, axle: sp.wheelbase / 2 };
+  return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, axle: sp.wheelbase / 2, door: doorOf(a.kind) };
 }
 /** How tall a car sits, a sedan's height being 1: the taller, the slower it rocks on its springs. */
 const tallOf = (c: Car): number => clamp(c.spec.height / 1.4, 0.85, 1.45);
@@ -270,8 +270,9 @@ class Car implements Vehicle {
   hurtAt = -9;
   /** Seconds until the next 'scrape' event may be announced (the sound of metal dragging). */
   scrapeT = 0;
-  /** Game time (s) of the last time it was dragged along something. */
-  rubAt = -9;
+  /** Seconds since it was last dragged along something, and until another tap may scuff it; both counted in substeps, so the wear is the same at any frame rate. */
+  rubT = 9;
+  scuffT = 0;
   /** A crash of it being shown (crumple.ts); null but for a second or so after each. */
   fold: Crumple | null = null;
   /** Where the body is drawn, from (x, z), and its nod and lean on top of pitchV and rollV: from `fold`, or a replay's. Drawn only. */
@@ -1692,6 +1693,8 @@ export class Vehicles implements VehiclesApi {
     if (c.loose > 0) c.loose -= dt;
     if (c.hitT > 0) c.hitT -= dt;
     if (c.scrapeT > 0) c.scrapeT -= dt;
+    if (c.scuffT > 0) c.scuffT -= dt;
+    c.rubT += dt;
 
     // Keys are all-or-nothing, so the wheel is turned for the player: briskly
     // toward the wish, faster back to center, more gently the faster the car goes.
@@ -2121,8 +2124,9 @@ export class Vehicles implements VehiclesApi {
     if (dropped & 1) this.loose.drop(c.x, c.y, c.z, c.h, true, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
     if (dropped & 2) this.loose.drop(c.x, c.y, c.z, c.h, false, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
     // Item 44: doors and the bonnet swing on their hinges and fall; a wheel bounds off.
-    if (dropped & DROP_DOOR_L) this.loose.door(c, true, c.hl, c.hw, c.spec.height, c.color, this.rnd, c.spec.wheelbase / 2);
-    if (dropped & DROP_DOOR_R) this.loose.door(c, false, c.hl, c.hw, c.spec.height, c.color, this.rnd, c.spec.wheelbase / 2);
+    const m = this.shapeOf(c);
+    if (dropped & DROP_DOOR_L) this.loose.door(c, true, c.hw, doorOf(c.spec.kind), m?.belt ?? c.spec.height * 0.65, c.color, this.rnd);
+    if (dropped & DROP_DOOR_R) this.loose.door(c, false, c.hw, doorOf(c.spec.kind), m?.belt ?? c.spec.height * 0.65, c.color, this.rnd);
     if (dropped & DROP_HOOD) this.loose.hood(c, c.hl, c.hw, c.spec.height, c.color, this.rnd);
     if (dropped >= DROP_WHEEL) {
       const ws = c.batch.model.wheels;
@@ -2143,8 +2147,8 @@ export class Vehicles implements VehiclesApi {
     const s = Math.sin(c.h), co = Math.cos(c.h);
     for (let j = 0; j < at.length; j += 2) {
       const lx = at[j] * c.hw, lz = at[j + 1] * c.hl;
-      // Pale shards that glint as they tumble (the bottle's glass, fx.glass), not the grey-and-black chips of other debris: half of those were black.
-      fx.glass(c.x + c.offX + lx * co + lz * s, c.y + (pane ? c.spec.height * 0.75 : 0.65), c.z + c.offZ - lx * s + lz * co, c.vx * 0.5, c.vz * 0.5, pane ? 24 : 7);
+      // Pale shards that glint as they tumble (the bottle's glass, fx.glass, in larger pieces that lie longer), not the grey-and-black chips of other debris: half of those were black.
+      fx.glass(c.x + c.offX + lx * co + lz * s, c.y + (pane ? c.spec.height * 0.75 : 0.65), c.z + c.offZ - lx * s + lz * co, c.vx * 0.5, c.vz * 0.5, pane ? 26 : 8, 2.7);
     }
   }
 
@@ -2189,8 +2193,8 @@ export class Vehicles implements VehiclesApi {
     // By the distance dragged, whatever the frame rate: a hundred feet along a wall leaves the flank bare.
     // (Touching only now and then along a wall, as a car does, counts the gaps up to a tenth of a second as touching: it is the
     // distance that wears the paint, not how often the wall happened to push back.)
-    const gap = clamp(this.time - c.rubAt, this.stepH, 0.1);
-    c.rubAt = this.time;
+    const gap = c.rubT <= 0.1 ? c.rubT : this.stepH;
+    c.rubT = 0; d.rubbed = true;
     scrape(d, lx > 0, SCRAPE_PER_M * Math.min(vt, 25) * gap);
     if (c.scrapeT <= 0) { c.scrapeT = 0.25; this.game.emit('scrape', { vehicle: c, x, z, speed: vt }); }
     const fx = this.game.fx?.emitters;
@@ -2206,7 +2210,11 @@ export class Vehicles implements VehiclesApi {
     const dx = x - c.x, dz = z - c.z, s = Math.sin(c.h), co = Math.cos(c.h), lx = dx * co - dz * s, lz = dx * s + dz * co;
     // (Only the flanks keep a scuff: an end has the dents, and the first of those is the next step up.)
     if (Math.abs(lz) > c.hl * 0.8 && Math.abs(lx) < c.hw * 0.7) return;
-    scrape(c.dmg ?? (c.dmg = new CarDamage()), lx > 0, 0.05 + 0.12 * clamp((vn - SCUFF_MIN) / (HARD_HIT - SCUFF_MIN), 0, 1));
+    // One scuff a second at most, and never more than a third of the paint: beyond that it takes being dragged.
+    const d = c.dmg ?? (c.dmg = new CarDamage()), had = lx > 0 ? d.scrL : d.scrR;
+    if (c.scuffT > 0 || had >= SCUFF_MAX) return;
+    c.scuffT = 1;
+    scrape(d, lx > 0, Math.min(SCUFF_MAX - had, 0.05 + 0.12 * clamp((vn - SCUFF_MIN) / (HARD_HIT - SCUFF_MIN), 0, 1)));
     if (c.scrapeT <= 0) { c.scrapeT = 0.25; this.game.emit('scrape', { vehicle: c, x, z, speed: vn * 2 }); }
   }
 
@@ -2437,7 +2445,7 @@ export class Vehicles implements VehiclesApi {
     // Dragged along it: the paint wears through on that flank and the metal sparks.
     if (Math.abs(vt) > 4 && !c.puppet && !c.shared && !c.wreck) this.rub(c, px, pz, Math.abs(vt));
     if (-vn > HARD_HIT) { this.hitV = j * c.invM / (1 + WALL_REST); this.hitStill = true; this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE, nx, nz); this.hitStill = false; }
-    else if (-vn > SCUFF_MIN && c.driver === 'player') this.scuff(c, px, pz, -vn);
+    else if (-vn > SCUFF_MIN && Math.abs(vt) <= 4 && c.driver === 'player') this.scuff(c, px, pz, -vn);
     this.hitOn = 0;
   }
 
@@ -2549,12 +2557,12 @@ export class Vehicles implements VehiclesApi {
 
   /**
    * A mark that costs nothing: a dent to draw where `c` met something that gave way (a hydrant, a bin, a person), `v` m/s
-   * of its own change of speed, on the face (end or side) that was met, `w` half the width of what met it. Nothing that drives
+   * of its own change of speed (none in kid mode), on the face (end or side) that was met, `w` half the width of what met it. Nothing that drives
    * the car reads it: no health, no zone, no 'impact', so the crash costs exactly what it did. (nx, nz): the way it pushes the
    * car, world; `t`: how far along that face, from the middle.
    */
   private markOnly(c: Car, x: number, z: number, nx: number, nz: number, t: number, w: number, v: number): void {
-    if (c.wreck || c.puppet || c.shared || c.removed || this.dents === null) return;
+    if (kid.on || c.wreck || c.puppet || c.shared || c.removed || this.dents === null) return;
     this.brace(c);
     const was = this.hitOn;
     this.hitOn = 1; this.hitW = w; this.hitT = t; this.hitV = v;
