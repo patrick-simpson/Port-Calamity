@@ -7,6 +7,7 @@
 // Needs Node 22.18 or newer: it imports the TypeScript protocol file directly.
 
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import * as W from '../src/where.ts';
@@ -27,7 +28,16 @@ const arg = (name, dflt) => {
 const MEASURE = args.includes('--measure');
 // --home: the same checks against the Node home (server/home/main.ts) instead of the Worker.
 const HOME = args.includes('--home');
-const PORT = arg('port', HOME ? 8794 : 8791);
+/** This port, or the next one nobody on this computer is using: other programs like these numbers too. */
+async function freePort(from) {
+  for (let p = from; p < from + 200; p++) {
+    const free = await new Promise((r) => { const s = createServer(); s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))); });
+    if (free) return p;
+  }
+  return from;
+}
+const PORT = arg('port', 0) || await freePort(HOME ? 8794 : 8791);
+if (PORT !== (HOME ? 8794 : 8791)) console.log(`NOTE  on port ${PORT}`);
 const HTTP = `http://127.0.0.1:${PORT}`;
 const WS = `ws://127.0.0.1:${PORT}`;
 const GOOD_ORIGIN = 'http://localhost:5173';

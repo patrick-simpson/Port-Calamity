@@ -37,7 +37,7 @@ Needs Node 22.18 or newer. No Cloudflare account, no network.
     cd server
     npm install        # once
     npm run dev        # the service on http://127.0.0.1:8787
-    npm test           # starts its own copies (port 8791: plain, tiny limits, a test key; then the Node home on 8794), PASS or FAIL per check
+    npm test           # starts its own copies (port 8791, or the next free one: plain, tiny limits, a test key; then the Node home on 8794), PASS or FAIL per check
     npm run measure    # 8 simulated players (4 driving at 10 Hz, 4 still) for 60 s, and the budget sums
     npm run typecheck
 
