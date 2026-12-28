@@ -373,6 +373,18 @@ void main() {
   gl_FragColor = vec4(uColor * (uAmount * vK.z * along * across * lumps), 1.0);
 }`;
 
+/** The light of a lamp on the road: it thins out slowly. With the halo's own hot middle (textures.ts, glow) a pool was a small bright spot. */
+function poolPicture(): THREE.CanvasTexture {
+  const S = 128, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d')!, g = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  for (const [t, v] of [[0, 231], [0.08, 228], [0.2, 175], [0.36, 100], [0.55, 44], [0.75, 15], [1, 0]]) g.addColorStop(t, `rgb(${v},${v},${v})`);
+  c.fillStyle = g; c.fillRect(0, 0, S, S);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+  return t;
+}
+
 /** Mast with an arm reaching `arm` meters to the model's right (-X), a head hanging from its tip and one on the pole. */
 function signalGeo(arm: number): THREE.BufferGeometry {
   const p = new Parts(), [r, m] = [0.5, 0.45], body = 0xd9930f;
@@ -1600,14 +1612,11 @@ class Ground implements WorldPart {
     this.poolMat.polygonOffset = true;
     this.poolMat.polygonOffsetFactor = -3;
     this.poolMat.polygonOffsetUnits = -6;
-    // Light on a road thins out slowly: with the halo's own hot middle a pool was a small bright spot.
-    this.poolMat.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'vec3 pool = texture2D( map, vMapUv ).rgb;\ndiffuseColor.rgb *= pool * ( 1.65 - 0.85 * pool );');
-    };
     // From eye height a pool is seen at a grazing angle, and the small mip levels of a radial
     // gradient are one flat colour: the disc became an orange rectangle with ruled edges.
     const pm = this.poolMat.map;
     if (pm) { pm.generateMipmaps = false; pm.minFilter = THREE.LinearFilter; pm.needsUpdate = true; }
+    this.poolMat.map = poolPicture();
     // Through the post pass a light may be brighter than white: the pools read as light on the road and the
     // lamp heads are bright enough for the bloom to take. Low has no such range and keeps the old levels.
     const hdr = this.game.quality.name !== 'low';
