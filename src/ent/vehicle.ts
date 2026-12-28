@@ -2143,8 +2143,8 @@ export class Vehicles implements VehiclesApi {
     const s = Math.sin(c.h), co = Math.cos(c.h);
     for (let j = 0; j < at.length; j += 2) {
       const lx = at[j] * c.hw, lz = at[j + 1] * c.hl;
-      fx.debris(c.x + c.offX + lx * co + lz * s, c.y + (pane ? c.spec.height * 0.75 : 0.65), c.z + c.offZ - lx * s + lz * co, c.vx * 0.5, c.vz * 0.5,
-        pane ? 26 : 8, pane ? 0xcfe3ea : 0xf2f0ea, pane ? 3.5 : 2.5);
+      // Pale shards that glint as they tumble (the bottle's glass, fx.glass), not the grey-and-black chips of other debris: half of those were black.
+      fx.glass(c.x + c.offX + lx * co + lz * s, c.y + (pane ? c.spec.height * 0.75 : 0.65), c.z + c.offZ - lx * s + lz * co, c.vx * 0.5, c.vz * 0.5, pane ? 24 : 7);
     }
   }
 
