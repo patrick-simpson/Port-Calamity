@@ -54,6 +54,8 @@ import { coastSD } from '../world/mainland';
 import { roads } from '../world/roadCond';
 import { clamp, clamp01, noise2 } from '../core/util';
 import { assets } from '../core/assets';
+import { damageOf } from '../ent/carDamage';
+import { frontPush } from '../ent/dents';
 import { RUBBER, SAND, SNOW, SPRAY, TURF, TyreSmoke } from './smoke';
 
 // ── Atlas ────────────────────────────────────────────────────────────────────
@@ -468,6 +470,9 @@ const rnd = Math.random;
 const sym = (): number => Math.random() * 2 - 1;
 const GEYSER_S = 8;
 
+/** How far in the front must be pushed (m, 14 in) for the radiator to steam. */
+const STEAM_PUSH = 0.36;
+
 export class Fx {
   /** The alpha-blended, lit pool and the additive pool. */
   private readonly A: Pool;
@@ -825,9 +830,12 @@ export class Fx {
 
     // A hurt engine: radiator steam first (white, fast, gone in a second), then smoke from under the bonnet, thin and
     // grey-white at first, darkening to thick black oil smoke as the health runs out.
-    if (v.health < 50 && d2 < 10000) {
+    // Steam too, and only steam, once the front is pushed in a foot and a half (about 28 mph into a wall), whatever the health: a picture.
+    const dm = d2 < 10000 && v.health >= 50 ? damageOf(v) : null;
+    const push = dm === null ? 0 : dm.dents.own ? frontPush(dm.dents) : dm.z[0] * 0.7;
+    if ((v.health < 50 || push >= STEAM_PUSH) && d2 < 10000) {
       const w = clamp01((50 - v.health) / 42);
-      st.eng += dt * lod * (6 + (50 - v.health) * 0.3);
+      st.eng += dt * lod * (v.health < 50 ? 6 + (50 - v.health) * 0.3 : 3 + 5 * clamp01((push - STEAM_PUSH) / 0.5));
       while (st.eng >= 1) {
         st.eng -= 1;
         const hx = v.x + s * v.hl * 0.7, hz = v.z + c * v.hl * 0.7, hy = v.y + sp.height * 0.6;

@@ -131,6 +131,13 @@ export function dentRow(d: Dents, m: CarShape, sx: number, sz: number, out: Floa
   return d.n;
 }
 
+/** How far the deepest dent on the front end is, m (0 with none): what the steam is told by. Drawn only. */
+export function frontPush(d: Dents): number {
+  let m = 0;
+  for (let i = 0; i < d.n; i++) { const o = i * DENT_N; if (d.a[o + 3] < -0.5 && d.a[o + 5] > m) m = d.a[o + 5]; }
+  return m;
+}
+
 /** How far the dents have pushed what stands at (x, z), into out: a wheel goes back with the arch round it, or it is left standing out in the open. Drawn only. */
 export function pushAt(d: Dents, x: number, z: number, out: { x: number; z: number }): void {
   const a = d.a;

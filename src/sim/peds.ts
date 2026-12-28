@@ -1240,8 +1240,10 @@ export class Peds {
   }
 
   private knock(w: Walker, m: Mover): void {
-    const v = m.v;
+    const v = m.v, fresh = w.mode !== DOWN;
     this.fall(w, v.vx, v.vz, m.sp, v.driver === 'player');
+    // The hood remembers it (a picture; kid mode never gets here).
+    if (fresh) this.game.vehicles.pedStruck(v, m.sp, w.p.x, w.p.z);
   }
 
   /** Run down by something moving at (cvx, cvz), `sp` m/s. */

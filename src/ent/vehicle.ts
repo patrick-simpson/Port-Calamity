@@ -75,15 +75,17 @@ const DITCH = 0.55;
 const MARKS = 768, MARK_LIFE = 16, PUFFS = 96;
 /** Closing speed (m/s) above which a hit is reported and costs health. */
 const HARD_HIT = 3;
+/** From this closing speed (m/s, 2 mph) a touch leaves a scuff; paint wears this much (0 to 1) for each meter of metal dragged along something. */
+const SCUFF_MIN = 0.9, SCRAPE_PER_M = 0.03;
 /** Multiplayer: how long a knock a guest reported and the same knock seen here count as one, seconds. */
 const NET_HIT_S = 0.3;
 /** Another player's car: how much further off than touching it is still watched (m); how long the side this car was on is remembered (s); and how deep an overlap on a different axis may be and still count as a new contact (m). */
 const PUPPET_REACH = 6, SEP_KEEP_S = 0.5, SEP_SHALLOW = 0.3;
 const DAMAGE = 1.5;
 
-const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0), Z_AXIS = new THREE.Vector3(0, 0, 1);
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
-const _q = new THREE.Quaternion(), _qg = new THREE.Quaternion(), _qw = new THREE.Quaternion(), _qs = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _qg = new THREE.Quaternion(), _qw = new THREE.Quaternion(), _qs = new THREE.Quaternion(), _qc = new THREE.Quaternion();
 const _p = new THREE.Vector3(), _s = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
 const _m = new THREE.Matrix4();
 const _o = new THREE.Vector3();
@@ -266,6 +268,10 @@ class Car implements Vehicle {
   dmg: CarDamage | null = null;
   /** Game time of the last hit that dented it here, s. */
   hurtAt = -9;
+  /** Seconds until the next 'scrape' event may be announced (the sound of metal dragging). */
+  scrapeT = 0;
+  /** Game time (s) of the last time it was dragged along something. */
+  rubAt = -9;
   /** A crash of it being shown (crumple.ts); null but for a second or so after each. */
   fold: Crumple | null = null;
   /** Where the body is drawn, from (x, z), and its nod and lean on top of pitchV and rollV: from `fold`, or a replay's. Drawn only. */
@@ -1246,6 +1252,8 @@ export class Vehicles implements VehiclesApi {
   /** The car being tested by the collider callbacks below, and its heading. */
   private cur!: Car;
   private curS = 0; private curC = 1;
+  /** The length of the substep being worked out, s (rub() wears paint by the distance dragged). */
+  private stepH = 1 / 120;
   private wet = 0;
   /** 0..1 snow on the roads (Sky.slick), as the tires feel it. */
   private snow = 0;
@@ -1603,6 +1611,7 @@ export class Vehicles implements VehiclesApi {
         for (let i = 0; i < awake.length; i++) {
           const c = awake[i];
           if (c.sunk || c.ditch) { this.sink(c, h); continue; }
+          this.stepH = h;
           this.step(c, h);
           this.cur = c; this.curS = Math.sin(c.h); this.curC = Math.cos(c.h);
           game.col.forBoxes(c.x, c.z, c.rad + 0.3, this.onBox);
@@ -1682,6 +1691,7 @@ export class Vehicles implements VehiclesApi {
     const absV = Math.abs(vf);
     if (c.loose > 0) c.loose -= dt;
     if (c.hitT > 0) c.hitT -= dt;
+    if (c.scrapeT > 0) c.scrapeT -= dt;
 
     // Keys are all-or-nothing, so the wheel is turned for the player: briskly
     // toward the wish, faster back to center, more gently the faster the car goes.
@@ -2105,6 +2115,7 @@ export class Vehicles implements VehiclesApi {
     const f = c.fold !== null && c.fold.on ? c.fold : null;
     if (f) { for (const g of glass) f.glass.push(g); for (const l of lamps) f.lamps.push(l); } else { this.shards(c, glass, true); this.shards(c, lamps, false); }
     if (!dropped) return;
+    this.game.emit('partDrop', { x: c.x, z: c.z, heavy: clamp((c.spec.mass - 1000) / 5000, 0, 1) });
     this.loose.waitFor(f ? c : null);
     // (With ?dmg=0 the car keeps bumpers, doors and bonnet in the picture, and LooseParts does not draw them.)
     if (dropped & 1) this.loose.drop(c.x, c.y, c.z, c.h, true, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
@@ -2175,9 +2186,28 @@ export class Vehicles implements VehiclesApi {
     if (c.wreck || c.puppet || c.shared) return;
     const dx = x - c.x, dz = z - c.z, lx = dx * Math.cos(c.h) - dz * Math.sin(c.h);
     const d = c.dmg ?? (c.dmg = new CarDamage());
-    scrape(d, lx > 0, 0.0025 * Math.min(vt, 25) / 10);
+    // By the distance dragged, whatever the frame rate: a hundred feet along a wall leaves the flank bare.
+    // (Touching only now and then along a wall, as a car does, counts the gaps up to a tenth of a second as touching: it is the
+    // distance that wears the paint, not how often the wall happened to push back.)
+    const gap = clamp(this.time - c.rubAt, this.stepH, 0.1);
+    c.rubAt = this.time;
+    scrape(d, lx > 0, SCRAPE_PER_M * Math.min(vt, 25) * gap);
+    if (c.scrapeT <= 0) { c.scrapeT = 0.25; this.game.emit('scrape', { vehicle: c, x, z, speed: vt }); }
     const fx = this.game.fx?.emitters;
     if (fx && this.rand() < 0.35) fx.sparks(x, c.y + 0.35 + this.rand() * 0.3, z, -c.vx * 0.06, 0.35, -c.vz * 0.06, 3, 3 + vt * 0.2);
+  }
+
+  /**
+   * A tap against a wall too gentle to count as a hit (from 2 mph): a scuff on the paint of that flank. No health, no zone and
+   * no 'impact' event, so nothing else notices. Only the player's own car, which others see too (the scrape nibble of the wire).
+   */
+  private scuff(c: Car, x: number, z: number, vn: number): void {
+    if (c.wreck || c.puppet || c.shared || kid.on) return;
+    const dx = x - c.x, dz = z - c.z, s = Math.sin(c.h), co = Math.cos(c.h), lx = dx * co - dz * s, lz = dx * s + dz * co;
+    // (Only the flanks keep a scuff: an end has the dents, and the first of those is the next step up.)
+    if (Math.abs(lz) > c.hl * 0.8 && Math.abs(lx) < c.hw * 0.7) return;
+    scrape(c.dmg ?? (c.dmg = new CarDamage()), lx > 0, 0.05 + 0.12 * clamp((vn - SCUFF_MIN) / (HARD_HIT - SCUFF_MIN), 0, 1));
+    if (c.scrapeT <= 0) { c.scrapeT = 0.25; this.game.emit('scrape', { vehicle: c, x, z, speed: vn * 2 }); }
   }
 
   /** The repair shop: straight panels, new glass, lamps and tyres. */
@@ -2407,6 +2437,7 @@ export class Vehicles implements VehiclesApi {
     // Dragged along it: the paint wears through on that flank and the metal sparks.
     if (Math.abs(vt) > 4 && !c.puppet && !c.shared && !c.wreck) this.rub(c, px, pz, Math.abs(vt));
     if (-vn > HARD_HIT) { this.hitV = j * c.invM / (1 + WALL_REST); this.hitStill = true; this.impact(c, -vn, null, px, pz, (-vn - HARD_HIT) * DAMAGE, nx, nz); this.hitStill = false; }
+    else if (-vn > SCUFF_MIN && c.driver === 'player') this.scuff(c, px, pz, -vn);
     this.hitOn = 0;
   }
 
@@ -2480,6 +2511,8 @@ export class Vehicles implements VehiclesApi {
       this.game.col.breakProp(p, c.vx, c.vz);
       // Enough to feel the bump, not enough to punish it.
       c.vx *= 0.94; c.vz *= 0.94;
+      // And a small dent where it was met, drawn only: the hydrant gives way, but it leaves its mark.
+      this.postMark(c, p, lf, lr, ef, er, 0.25 * Math.sqrt(v2));
       return;
     }
     if (p.hard) {
@@ -2513,6 +2546,44 @@ export class Vehicles implements VehiclesApi {
     this.hitOn = 1; this.hitW = p.r; this.hitT = (p.x - c.x) * nz - (p.z - c.z) * nx;
     this.bounce(c, p.x, p.z, nx, nz);
   };
+
+  /**
+   * A mark that costs nothing: a dent to draw where `c` met something that gave way (a hydrant, a bin, a person), `v` m/s
+   * of its own change of speed, on the face (end or side) that was met, `w` half the width of what met it. Nothing that drives
+   * the car reads it: no health, no zone, no 'impact', so the crash costs exactly what it did. (nx, nz): the way it pushes the
+   * car, world; `t`: how far along that face, from the middle.
+   */
+  private markOnly(c: Car, x: number, z: number, nx: number, nz: number, t: number, w: number, v: number): void {
+    if (c.wreck || c.puppet || c.shared || c.removed || this.dents === null) return;
+    this.brace(c);
+    const was = this.hitOn;
+    this.hitOn = 1; this.hitW = w; this.hitT = t; this.hitV = v;
+    const at = this.foldDent(c, x, z, v, nx, nz);
+    if (at >= 0) { c.hurtAt = this.game.time; this.fold(c, at, nx, nz, v); }
+    this.hitOn = was;
+  }
+
+  /** The face of `c` a post or hydrant `p` meets (lf, lr: where it stands, ef, er: beyond the body), and its mark. */
+  private postMark(c: Car, p: Prop, lf: number, lr: number, ef: number, er: number, v: number): void {
+    const sh = this.curS, ch = this.curC;
+    const end = c.hl - Math.abs(lf) < c.hw - Math.abs(lr) || Math.abs(ef) > Math.abs(er), k = (end ? lf : lr) > 0 ? -1 : 1;
+    this.markOnly(c, p.x, p.z, end ? k * sh : -k * ch, end ? k * ch : k * sh, end ? -k * lr : k * lf, p.r, v);
+  }
+
+  /**
+   * A person run down by `v` at `speed` m/s, at world (x, z): from 12 mph a dent in the hood (or the trunk, reversing), a
+   * little deeper the faster it was. A picture only: who is hurt and how is the people's own. Never in kid mode, never blood.
+   */
+  pedStruck(v: Vehicle, speed: number, x: number, z: number): void {
+    const c = v as Car;
+    if (kid.on || !(speed >= 5.4) || c.wreck || c.puppet || c.shared) return;
+    const sh = Math.sin(c.h), ch = Math.cos(c.h), dx = x - c.x, dz = z - c.z;
+    const lf = dx * sh + dz * ch, lr = -dx * ch + dz * sh;
+    // Only if it was the car's end that met them, and the one that was going first.
+    if (Math.abs(lf) < c.hl * 0.55 || (lf > 0) !== (c.speed >= 0)) return;
+    const k = lf > 0 ? -1 : 1;
+    this.markOnly(c, x, z, k * sh, k * ch, -k * clamp(lr, -c.hw, c.hw), 0.25, 2.4 + (speed - 5.4) * 0.25);
+  }
 
   /** Car against car: find the shallowest way apart, part them by weight, and trade momentum at the point of contact. */
   private collide(a: Car, b: Car): void {
@@ -3184,13 +3255,18 @@ export class Vehicles implements VehiclesApi {
       const w = ws[i], left = w.x > 0, front = i < 2;
       _p.copy(w);
       // Shoved back with its arch by the drawn dents (a picture: the car rolls on where it always did).
-      if (dmg !== null && dmg.dents.n > 0 && this.dmgOn) { pushAt(dmg.dents, w.x, w.z, _bent); _p.x += _bent.x; _p.z += _bent.z; }
+      let camber = 0;
+      if (dmg !== null && dmg.dents.n > 0 && this.dmgOn) {
+        pushAt(dmg.dents, w.x, w.z, _bent); _p.x += _bent.x; _p.z += _bent.z;
+        // ...and tipped in at the top, up to twelve degrees, the more it was shoved.
+        camber = Math.min(1, Math.hypot(_bent.x, _bent.z) / 0.08) * 0.21 * (left ? 1 : -1);
+      }
       _p.applyQuaternion(_qg);
       _p.add(_o);
       // Right-hand wheels are turned about so the same hub faces outward, which reverses their spin.
       _qw.setFromAxisAngle(Y_AXIS, (front && sp.track !== 0 ? -c.steerAng : 0) + (left ? 0 : Math.PI));
       _qs.setFromAxisAngle(X_AXIS, (front ? c.spinF : c.spinR) * (left ? 1 : -1));
-      _q.copy(_qg).multiply(_qw).multiply(_qs);
+      if (camber !== 0) { _qc.setFromAxisAngle(Z_AXIS, camber); _q.copy(_qg).multiply(_qc).multiply(_qw).multiply(_qs); } else _q.copy(_qg).multiply(_qw).multiply(_qs);
       // A burst tyre sits on its rim: the wheel shrinks and drops toward the road.
       const flat = c.wreck || dmg !== null && (dmg.tyres & (1 << ((front ? 0 : 2) + (left ? 0 : 1)))) !== 0;
       const gone = wo !== 0 && wo === 1 << ((front ? 0 : 2) + (left ? 0 : 1));
