@@ -2121,8 +2121,8 @@ export class Vehicles implements VehiclesApi {
     if (dropped & 1) this.loose.drop(c.x, c.y, c.z, c.h, true, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
     if (dropped & 2) this.loose.drop(c.x, c.y, c.z, c.h, false, c.hl, c.spec.width, c.vx, c.vz, c.color, () => this.rand());
     // Item 44: doors and the bonnet swing on their hinges and fall; a wheel bounds off.
-    if (dropped & DROP_DOOR_L) this.loose.door(c, true, c.hl, c.hw, c.spec.height, c.color, this.rnd);
-    if (dropped & DROP_DOOR_R) this.loose.door(c, false, c.hl, c.hw, c.spec.height, c.color, this.rnd);
+    if (dropped & DROP_DOOR_L) this.loose.door(c, true, c.hl, c.hw, c.spec.height, c.color, this.rnd, c.spec.wheelbase / 2);
+    if (dropped & DROP_DOOR_R) this.loose.door(c, false, c.hl, c.hw, c.spec.height, c.color, this.rnd, c.spec.wheelbase / 2);
     if (dropped & DROP_HOOD) this.loose.hood(c, c.hl, c.hw, c.spec.height, c.color, this.rnd);
     if (dropped >= DROP_WHEEL) {
       const ws = c.batch.model.wheels;
