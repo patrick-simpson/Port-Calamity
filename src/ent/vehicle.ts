@@ -1558,8 +1558,8 @@ export class Vehicles implements VehiclesApi {
     this.camX = eye.x; this.camZ = eye.z;
     const day = 1 - night;
     this.sky.value.setRGB(0.5, 0.67, 0.8).multiplyScalar(0.04 + 0.96 * day);
-    // Bone by day; under the sodium lamps smoke is only a shade paler than the road.
-    this.smokeTint.setRGB(0.88, 0.8, 0.62).multiplyScalar(0.22 + 0.78 * day);
+    // Water, not smoke, by now: grey-white by day, only a shade paler than the road at night.
+    this.smokeTint.setRGB(0.8, 0.85, 0.87).multiplyScalar(0.22 + 0.78 * day);
 
     awake.length = 0;
     for (let i = 0; i < list.length; i++) {
@@ -1928,7 +1928,7 @@ export class Vehicles implements VehiclesApi {
       for (let i = 0; i < n; i++) {
         const a = i / n * Math.PI * 2, r = 0.6 + this.rand() * c.hw, out = 1.5 + this.rand() * 2.5 + sp1 * 0.12;
         this.puff(c.x + Math.sin(a) * r + sh * c.hl * 0.6, wl + 0.2, c.z + Math.cos(a) * r + ch * c.hl * 0.6,
-          Math.sin(a) * out + c.vx * 0.35, 3 + this.rand() * 4 + sp1 * 0.1, Math.cos(a) * out + c.vz * 0.35, 0.9 + this.rand() * 0.6, 1.3 + this.rand() * 1.2, 0.85);
+          Math.sin(a) * out + c.vx * 0.35, 3 + this.rand() * 4 + sp1 * 0.1, Math.cos(a) * out + c.vz * 0.35, 0.9 + this.rand() * 0.6, 1.3 + this.rand() * 1.2, 0.35);
       }
     }
   }
@@ -2058,7 +2058,7 @@ export class Vehicles implements VehiclesApi {
       if (c.puffT <= 0) {
         c.puffT = 0.03;
         const s = Math.sin(c.h), co = Math.cos(c.h), side = (this.rand() - 0.5) * 2 * c.hw;
-        this.puff(c.x + s * c.hl + co * side, c.wl + 0.15, c.z + co * c.hl - s * side, c.vx * 0.5 + co * side * 2, 2.5 + this.rand() * 3, c.vz * 0.5 - s * side * 2, 0.7, 1.1 + this.rand(), 0.8);
+        this.puff(c.x + s * c.hl + co * side, c.wl + 0.15, c.z + co * c.hl - s * side, c.vx * 0.5 + co * side * 2, 2.5 + this.rand() * 3, c.vz * 0.5 - s * side * 2, 0.7, 1.1 + this.rand(), 0.35);
       }
     }
     const k = Math.exp(-(c.sunk ? 1.8 : 3.4) * dt);
