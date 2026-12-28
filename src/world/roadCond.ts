@@ -242,7 +242,8 @@ export class RoadFx implements WorldPart {
       return m;
     };
     // Rain water: dark and mirror-smooth. Black ice: nearly clear, a cold glint and no more.
-    this.pud = mk(0x2b2f35, 0.78, 0.04, 1.2, 3, 'roadPuddles', PUD_CAP);
+    // (Where the wet road round it mirrors the sky, medium and high, a puddle has to as well, or it is a dark stain.)
+    this.pud = mk(0x2b2f35, low ? 0.78 : 0.6, 0.04, low ? 1.2 : 2.6, 3, 'roadPuddles', PUD_CAP);
     this.icy = mk(0x16202c, 0.2, 0.03, 1.6, 3, 'blackIce', ICE_CAP);
   }
 

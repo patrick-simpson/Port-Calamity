@@ -128,7 +128,7 @@ export class CityMaterials {
   readonly pbr: boolean;
 
   /** Ground that rain soaks: [material, dry roughness, soaked roughness, how much it darkens, dry reflection level, dry tone]. */
-  private soak: [THREE.MeshStandardMaterial, number, number, number, number, number][] = [];
+  private soak: [THREE.MeshStandardMaterial, number, number, number, number, number, number][] = [];
   /** The same for the low preset's matte ground (quality-dec4 unit 9): [material, how much it darkens, dry tone]. */
   private soakLow: [THREE.MeshLambertMaterial, number, number][] = [];
   /** 0..1 for the puddle shader on the roads; one object shared by every program that reads it. */
@@ -305,7 +305,7 @@ export class CityMaterials {
       return;
     }
     if (!(s instanceof THREE.MeshStandardMaterial)) return;
-    this.soak.push([s, s.roughness, s.roughness * wetRough, darken, s.envMapIntensity, tone]);
+    this.soak.push([s, s.roughness, s.roughness * wetRough, darken, s.envMapIntensity, tone, puddles ? 3.4 : 1.5]);
     s.color.setScalar(tone);
     if (!puddles) return;
     // Water does not lie evenly. Wherever the road's roughness sheet says the surface is closed and
@@ -324,7 +324,9 @@ export class CityMaterials {
             if ( uWet * uTownK > 0.0 ) {
               vec3 rv = reflect( - geometryViewDir, geometryNormal );
               rv = inverseTransformDirection( normalize( mix( rv, geometryNormal, material.roughness * material.roughness ) ), viewMatrix );
-              vec3 tr = textureLod( uTownCube, rv, material.roughness * 8.0 ).rgb * envMapIntensity;
+              // (A step softer than a mirror, and never much darker than the sky: a puddle that showed one dark wall read as a shadow on the road.)
+              vec3 tr = textureLod( uTownCube, rv, 1.0 + material.roughness * 7.0 ).rgb * envMapIntensity;
+              tr = max( tr, iblIrradiance * ( 0.85 * RECIPROCAL_PI ) );
               radiance = mix( radiance, tr, uWet * uTownK );
             }
           #endif`)
@@ -340,7 +342,7 @@ export class CityMaterials {
             #endif
             puddle = uWet * ( 1.0 - smoothstep( pLo, pLo + 0.1, pTex ) );
             roughnessFactor = mix( roughnessFactor, 0.035, puddle );
-            diffuseColor.rgb *= 1.0 - 0.3 * puddle;
+            diffuseColor.rgb *= 1.0 - 0.18 * puddle;
           #endif`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           normal = normalize( mix( normal, nonPerturbedNormal, puddle ) );`);
@@ -382,10 +384,10 @@ export class CityMaterials {
     // Roads look wet almost as soon as rain starts and take their time to dry.
     const k = smooth(Math.min(1, w * 1.6));
     this.wetU.value = k;
-    for (const [m, dry, soaked, darken, env, tone] of this.soak) {
+    for (const [m, dry, soaked, darken, env, tone, shine] of this.soak) {
       m.roughness = dry + (soaked - dry) * k;
       m.color.setScalar(tone * (1 - darken * k));
-      m.envMapIntensity = env * (1 + 1.5 * k);
+      m.envMapIntensity = env * (1 + shine * k);
     }
     for (const [m, darken, tone] of this.soakLow) m.color.setScalar(tone * (1 - darken * k));
   }
