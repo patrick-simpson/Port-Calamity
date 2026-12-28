@@ -200,6 +200,8 @@ export class SharedTraffic {
   /** The service's clock, from its welcome (ms since 1970). now: this browser's clock at that moment. */
   welcome(serviceNow: number, now: number): void {
     if (Number.isFinite(serviceNow)) this.svcOff = serviceNow - now;
+    // (What a host said before this connection is about other cars by now; and the players' numbers start again with the service.)
+    this.paints.clear(); this.paintsFrom = 0;
   }
 
   /** Switch the lamps onto the town clock or back, and ease a guest's clock toward the host's. */
@@ -422,10 +424,13 @@ export class SharedTraffic {
     }
   }
 
-  /** Host: the cars whose colour no paint number says, before the frame that shows them. Nothing when nothing is new. */
+  /**
+   * Host: the cars whose colour no paint number says, before the frame that shows them. Nothing when nothing is new. An empty list
+   * goes out too when somebody arrives or this browser has just become the host: a guest may still have one from the last time.
+   */
   private sendPaints(): void {
     const odd = this.odd, was = this.oddSent;
-    let news = odd.size !== was.size || (this.force && odd.size > 0);
+    let news = odd.size !== was.size || this.force;
     if (!news) for (const [id, c] of odd) if (was.get(id) !== c) { news = true; break; }
     if (!news) return;
     const f = encodePaints(odd);
