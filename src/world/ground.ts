@@ -49,6 +49,8 @@ import { WALK_W } from './streetGround';
 // Palette (see PLAN.md).
 const INK = 0x1e2b44, BONE = 0xf2e8cf, VERM = 0xe4572e, MUST = 0xf0a202, TEAL = 0x2a9d8f;
 const SODIUM = 0xffa63d;
+/** The same lamps' light where it falls: on grey road a pure orange looked painted on. */
+const LAMPLIGHT = 0xffc488;
 
 /** Edge of the paved city: the outer curb line of the perimeter streets. */
 const XW = XS[0] - hwX(0), XE = XS[XS.length - 1] + hwX(XS.length - 1);
@@ -1583,12 +1585,12 @@ class Ground implements WorldPart {
     if (z < MAIN_SPLIT_Z) {
       // On the mainland the road is at the plateau's height, and on the hill it slopes: lifted a finger so it never dips under.
       const lift = hillAt(x, z) > 0 ? 0.04 : 0;
-      gqh(this.pools, x, z, h, -R, R, STRIP, n1, lift, SODIUM, 0, cut, 1, 1, 0.5);
-      gqh(this.pools, x, z, h, -R, R, n0, STRIP, CURB + lift, SODIUM, 0, 0, 1, cut, 0.5);
+      gqh(this.pools, x, z, h, -R, R, STRIP, n1, lift, LAMPLIGHT, 0, cut, 1, 1, 0.5);
+      gqh(this.pools, x, z, h, -R, R, n0, STRIP, CURB + lift, LAMPLIGHT, 0, 0, 1, cut, 0.5);
       return;
     }
-    gq(this.pools, x, z, h, -R, R, STRIP, n1, 0, SODIUM, 0, cut, 1, 1, 0.5);
-    gq(this.pools, x, z, h, -R, R, n0, STRIP, y, SODIUM, 0, 0, 1, cut, 0.5);
+    gq(this.pools, x, z, h, -R, R, STRIP, n1, 0, LAMPLIGHT, 0, cut, 1, 1, 0.5);
+    gq(this.pools, x, z, h, -R, R, n0, STRIP, y, LAMPLIGHT, 0, 0, 1, cut, 0.5);
   }
 
   /** Light pools and halos: both invisible by day, faded in by setNight. */
@@ -1598,6 +1600,10 @@ class Ground implements WorldPart {
     this.poolMat.polygonOffset = true;
     this.poolMat.polygonOffsetFactor = -3;
     this.poolMat.polygonOffsetUnits = -6;
+    // Light on a road thins out slowly: with the halo's own hot middle a pool was a small bright spot.
+    this.poolMat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'vec3 pool = texture2D( map, vMapUv ).rgb;\ndiffuseColor.rgb *= pool * ( 1.65 - 0.85 * pool );');
+    };
     // From eye height a pool is seen at a grazing angle, and the small mip levels of a radial
     // gradient are one flat colour: the disc became an orange rectangle with ruled edges.
     const pm = this.poolMat.map;
