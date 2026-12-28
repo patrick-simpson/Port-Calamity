@@ -62,6 +62,13 @@ by day, at night, in rain and in snow.
 - Measured Dec 28 on the laptop, in turns. Start, c979499 / before this job / now: Low 12.2 / 10.9 / 10.3 s, Medium 20.3 / 16.1 / 15.0 s, High 22.7 / 20.3 /
   19.9 s. Processor time a frame, now against before this job: Low -0.1, Medium -1.3, High +0.2 ms, all inside what the same page differs from itself
   (0.4, 1.1, 0.5). Both before the splash change, which draws the same number of sprites.
+- **After the second check, Dec 28**: the dotted lines round Low's trees were the wall-of-leaves cell of the picture bleeding into the branch cell (keep
+  every spray 3 px inside its cell in `leafBlob.ts`); blossom went beige because every leaf was made a drier green (now only where green leads); leaves nearer than
+  4 m dither away; snow tracks use the real noise on Low too; nights are grey with warm lamps (`NIGHT` in `sky.ts`, `lookGrades.json`, rebake with
+  `tools/phone/lut.mjs`); wet roads and `roadPuddles` mirror the sky and must be tuned together, or puddles turn into dark stains; lamp pools have a picture of
+  their own (`poolPicture`), since a shader hook cost one more program at the start. A civic door pressed before its script is there opens when it arrives.
+- `fire/spread` can fail because the engine reaches the row at about 25 s and puts it out before a neighbour is warm enough. With the engine kept home the
+  fire does spread (16 s). Neither the game nor the check was changed.
 - Still giving it away: the plain sides of other big buildings; on Low the box hedges, the palms' plain crowns, plain walls and number plates without letters.
   Nobody has tried any of this on a real phone.
 
