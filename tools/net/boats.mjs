@@ -9,7 +9,7 @@ const sees = (t, aid) => t.page.evaluate((aid) => {
   const per = r && r.body;
   return { kind: v ? v.spec.kind : null, isBoat: !!v && b.has === undefined ? false : !!v && b.ghosts.includes(v), car: v ? g.vehicles.list.includes(v) : false,
     x: v ? v.x : 0, y: v ? v.y : 0, z: v ? v.z : 0, wake: v && v.wake ? v.wake.mesh.visible : false,
-    ghosts: b.ghosts.length, per: per ? { vis: per.visible, pose: per.pose, d: v ? Math.hypot(per.x - v.x, per.z - v.z) : 99, dy: v ? per.y - v.y : 0 } : null };
+    ghosts: b.ghosts.filter((g) => !g.custom).length /* (custom: the ferry's hulls, sim/ferry.ts, which every town has) */, per: per ? { vis: per.visible, pose: per.pose, d: v ? Math.hypot(per.x - v.x, per.z - v.z) : 99, dy: v ? per.y - v.y : 0 } : null };
 }, aid);
 
 S.startMain(); S.startBackup();

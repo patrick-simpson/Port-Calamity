@@ -472,7 +472,8 @@ try {
     check(ne.police.mode === 'local' && ne.police.heli.present && !ne.police.heli.shown && ne.police.heli.after === ne.id, 'on the backup a player at four pips has a private helicopter, as before', `E: police ${ne.police.mode}; ${say(ne.police.heli)}`);
     check(nd.police.mode === 'local' && !nd.police.heli.present, 'and the other player\'s sky is empty', `D: ${say(nd.police.heli)}`);
     const kinds = [...new Set([...Object.keys(D.out.n), ...Object.keys(E.out.n)])];
-    check(kinds.includes('1') && kinds.every((k) => k === '0' || k === '1' || k === '3') && D.beats.length + E.beats.length === 0 && ne.police.heliSent === 0 && nd.police.heliGot === 0, 'nothing about it is sent there: only the frames of stage 1', `kinds on the wire: ${kinds.join(', ') || 'none'} (0 keepalive, 1 state, 3 event); police beats ${D.beats.length + E.beats.length}`);
+    // (4.200 is an offer to the town's leaderboard, net/leaderboard.ts: no word about the helicopter. Anything else to a host counts.)
+    check(kinds.includes('1') && kinds.every((k) => k === '0' || k === '1' || k === '3' || k === '4.200') && D.beats.length + E.beats.length === 0 && ne.police.heliSent === 0 && nd.police.heliGot === 0, 'nothing about it is sent there: only the frames of stage 1', `kinds on the wire: ${kinds.join(', ') || 'none'} (0 keepalive, 1 state, 3 event); police beats ${D.beats.length + E.beats.length}`);
     const errs2 = [...D.errors, ...E.errors];
     check(errs2.length === 0, 'no errors on the backup pages', errs2.slice(0, 2).join(' | ').slice(0, 300) || '"errors": []');
   }

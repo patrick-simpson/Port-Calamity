@@ -52,7 +52,8 @@ async function visitor(tag) {
   t.net = () => t.page.evaluate(() => window.__game.net());
   t.chat = () => t.page.evaluate(() => window.__game.game.chat.info());
   t.scene = () => t.page.evaluate(() => { const s = window.__game.game.scene; return { halo: s.children.filter((c) => c.name === 'net_follow').length, ring: s.children.filter((c) => c.name === 'net_follow_ring').length }; });
-  t.radarF = () => t.page.evaluate(() => window.__game.game.hud.nav.blips.filter((b) => b.label === 'F').length);
+  // (A filling station's badge is an F as well, of kind 'fuel': game/fuel.ts.)
+  t.radarF = () => t.page.evaluate(() => window.__game.game.hud.nav.blips.filter((b) => b.label === 'F' && b.kind === 'goal').length);
   t.toast = (re, ms = 6000) => wait(async () => (await t.page.evaluate((s) => (document.body.innerText.match(new RegExp(s)) || [''])[0], re.source)) || null, ms);
   t.say = (phrase) => t.page.evaluate((p) => window.__game.game.chat.say(p, 255), phrase);
   t.teleport = (x, z) => t.page.evaluate(([x, z]) => { const G = window.__game, g = G.game; if (g.player.vehicle) g.player.exit(true); G.teleport(x, z, 0); return true; }, [x, z]);

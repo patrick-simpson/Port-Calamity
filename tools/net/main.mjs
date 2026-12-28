@@ -17,7 +17,7 @@
 // sends newcomers to main, and a full main never spills into the backup.
 // Prints PASS or FAIL per check; exits 1 on a FAIL.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,7 +40,8 @@ function startHome(port, extra = {}) {
   kids.push(c);
   return c;
 }
-const stop = async (c) => { if (c.exitCode === null) { const gone = new Promise((r) => c.once('exit', r)); try { c.detached ? process.kill(-c.pid, 'SIGTERM') : c.kill('SIGTERM'); } catch { /* gone */ } await Promise.race([gone, sleep(5000)]); } };
+const treeKill = (pid) => { if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-pid, 'SIGTERM'); };
+const stop = async (c) => { if (c.exitCode === null) { const gone = new Promise((r) => c.once('exit', r)); try { c.detached ? treeKill(c.pid) : c.kill('SIGTERM'); } catch { /* gone */ } await Promise.race([gone, sleep(5000)]); } };
 
 // The stand-in for the lookup.
 let mainNow = `http://127.0.0.1:${MAIN1}`, asked = 0;
@@ -71,9 +72,9 @@ standin.on('connection', (c, req) => {
 });
 
 let home = startHome(MAIN1);
-const backup = spawn(path.join(serverDir, 'node_modules', '.bin', 'wrangler'),
-  ['dev', '--port', String(BACKUP), '--ip', '127.0.0.1', '--persist-to', path.join(tmp, 'backup'), '--show-interactive-dev-session=false'],
-  { cwd: serverDir, detached: true, stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } });
+const backup = spawn(process.execPath, // (Its own script, not the .bin link: Windows cannot start that one.)
+  [path.join(serverDir, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), 'dev', '--port', String(BACKUP), '--ip', '127.0.0.1', '--persist-to', path.join(tmp, 'backup'), '--show-interactive-dev-session=false'],
+  { cwd: serverDir, detached: process.platform !== 'win32', windowsHide: true, stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } });
 backup.detached = true;
 kids.push(backup);
 
@@ -84,12 +85,14 @@ try {
 
   const query = `q=low&net=${encodeURIComponent(`ws://127.0.0.1:${BACKUP}`)}&netmain=${encodeURIComponent(`http://127.0.0.1:${LOOKUP}`)}&netprobe=3`;
   const viaStandin = query.replace(String(BACKUP), String(STANDIN));
+  // The ports of the game's own sockets. (The page's own server has one too, Vite's; Playwright tells of it even to a late listener.)
+  const heard = (page, into) => (ws) => { const port = new URL(ws.url()).port; if (port !== new URL(page.url()).port) into.push(port); };
   // Another browser: started, with its sockets' ports recorded.
   const visitor = async (q) => {
     const v = await boot({ start: false, query: q, width: 480, height: 270 });
     others.push(v);
     v.ports = [];
-    v.page.on('websocket', (ws) => v.ports.push(new URL(ws.url()).port));
+    v.page.on('websocket', heard(v.page, v.ports));
     v.net = () => v.page.evaluate(() => window.__game.net());
     v.until = async (fn, ms = 45000) => { const end = Date.now() + ms; for (;;) { const n = await v.net(); if (fn(n)) return n; if (Date.now() > end) return null; await sleep(200); } };
     await v.page.evaluate(() => window.__game.start());
@@ -98,7 +101,7 @@ try {
   const leave = async (v) => { others.splice(others.indexOf(v), 1); await v.close(); };
   t = await boot({ start: false, query, width: 480, height: 270 });
   const sockets = [];
-  t.page.on('websocket', (ws) => sockets.push(new URL(ws.url()).port));
+  t.page.on('websocket', heard(t.page, sockets));
   const net = () => t.page.evaluate(() => window.__game.net());
   const until = async (fn, ms = 45000) => { const end = Date.now() + ms; for (;;) { const n = await net(); if (fn(n)) return n; if (Date.now() > end) return null; await sleep(200); } };
   const say = (n) => (n ? `${n.status} on ${n.home || 'nothing'}, ${n.attempts} attempt(s), ${n.lookups} lookup(s)` : 'timed out');
@@ -154,7 +157,7 @@ try {
   home = startHome(MAIN1);
   await up(MAIN1);
   const seen = [];
-  const watcher = new NodeSocket(`ws://127.0.0.1:${MAIN1}/?v=4&name=1.2`, { origin: 'http://localhost:5173' });
+  const watcher = new NodeSocket(`ws://127.0.0.1:${MAIN1}/?v=6&name=1.2`, { origin: 'http://localhost:5173' });
   watcher.on('message', (d, b) => { if (!b) seen.push(JSON.parse(String(d))); });
   watcher.on('error', () => {});
   for (let i = 0; i < 50 && !seen.some((x) => x.t === 'welcome'); i++) await sleep(100);
@@ -211,7 +214,7 @@ try {
   {
     const small = startHome(MAIN3, { PC_SEATS: '1', PC_STATE: path.join(tmp, 'small') });
     await up(MAIN3);
-    const filler = new NodeSocket(`ws://127.0.0.1:${MAIN3}/?v=4&name=1.2`, { origin: 'http://localhost:5173' });
+    const filler = new NodeSocket(`ws://127.0.0.1:${MAIN3}/?v=6&name=1.2`, { origin: 'http://localhost:5173' });
     await new Promise((r) => { filler.once('message', r); filler.once('error', r); });
     mainNow = `http://127.0.0.1:${MAIN3}`;
     standMain = null;
