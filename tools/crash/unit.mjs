@@ -12,6 +12,7 @@
 //     again, short enough for the service, nonsense held to what a dent can be, and an older page's reader is not disturbed.
 //  7. What takes them in behind another player's state frame (src/net/remote.ts, src/net/dents.ts), with made-up bytes: what is not
 //     dents is as if nothing had been sent, and the car shown never gets a dent that cannot be nor bytes too long to hand on.
+//     And whose dents the town's copy of a left car gets.
 //  5. The row number, paint finish and dust come back out of the one number they share; a car is never given another's row.
 // What drives a car is bench.mjs's: nothing here may touch it.
 
@@ -239,6 +240,28 @@ rmSync(tmp, { recursive: true, force: true });
   for (const t of lies) town.put(whole, Uint8Array.from([...all8, ...t.slice(1)]), false);
   // (A count of 1 behind a wrong mark is dents all the same when it is handed over bare.)
   check(off === 0 && put > 5000 && whole.dmg.dents.n <= 1, 'made-up bytes behind a state frame never put a dent on a car that cannot be, or more than can be sent on', `${put} put, ${off} wrong`);
+}
+{
+  // Whose dents a car gets that a player has left to the town (the host's side).
+  const { Remote, TownDents, CarDamage } = N, car = (kind, x, dmg) => ({ spec: { kind }, x, z: 0, dmg }), d1 = new CarDamage(), d2 = new CarDamage();
+  const ask = (shown, gone, left, kind = 'van', x = 0, now = 60000) => {
+    const r = Object.assign(Object.create(Remote.prototype), { id: 3, car: null, left });
+    return Object.assign(Object.create(TownDents.prototype), { held: { list: () => shown.map((s) => s[1]), shownSlot: (v) => ({ id: shown.find((s) => s[1] === v)[0], slot: 0 }) }, gone }).leftBy(r, kind, x, 0, now);
+  };
+  const left = (d, ago, kind = 'van') => ({ d, kind, at: 60000 - ago });
+  const got = {
+    'a held one left long ago': ask([[3, car('van', 1, d1)]], [], left(d2, 20000)) === d1,
+    'a whole held one, another left just before': ask([[3, car('van', 1, null)]], [], left(d2, 5000)) === null,
+    'one they got out of this moment': ask([[3, car('van', 1, null)]], [], left(d2, 200)) === d2,
+    "another player's held one": ask([[4, car('van', 1, d1)]], [], null) === null,
+    'another kind there': ask([[3, car('bus', 1, d1)]], [], left(d2, 5000)) === d2,
+    'one that rolled on': ask([], [{ from: 3, v: car('van', 20, d1), at: 57000 }], left(d2, 9000)) === d1,
+    'one they drove off in and left': ask([], [{ from: 3, v: car('van', 20, d1), at: 55000 }], left(d2, 1000)) === d2,
+    'one that went long ago': ask([], [{ from: 3, v: car('van', 2, d1), at: 40000 }], null) === null,
+    'their own, no job': ask([], [], left(d2, 9000)) === d2 && ask([], [], left(d2, 16000)) === null,
+  };
+  const bad = Object.keys(got).filter((k) => !got[k]);
+  check(bad.length === 0, 'a car left to the town keeps the dents of that car, not of another', bad.join('; '));
 }
 
 console.log(bad ? `${bad} FAILED` : 'ALL PASS');

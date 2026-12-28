@@ -6,7 +6,7 @@
 //   ... --shots                                 and pictures of each screen into shots/net/
 //
 // This page with itself: a car driven into a wall by a guest, and by the host; the same car left in the street by each; one
-// of the town's parked cars rammed by a guest; one of the traffic's knocked; a car a job has standing; a car somebody
+// of the town's parked cars rammed by a guest; one of the traffic's knocked; a car a job has standing, and one it lets go of; a car somebody
 // takes over (dented, but driving and costing as before); one repaired; somebody who arrives later; how often and how much is
 // sent. With an older page: each is shown what the older one can know (the four zones), both ways, with either as host.
 // Prints PASS or FAIL per check, ALL PASS at the end; exits 1 on a FAIL.
@@ -49,7 +49,7 @@ const HOOKS = () => {
     watch(on) { this.watching = on; if (!on) return; this.frames = []; const f = () => { if (!this.watching) return; for (const v of V.ghostList) this.frames.push(v.fold ? 1 : 0); requestAnimationFrame(f); }; f(); },
   };
 };
-const D = (t, code, ...a) => t.page.evaluate(`((g, a) => { const d = window.__d; ${code} })(window.__game.game, ${JSON.stringify(a)})`);
+const D = (t, code, ...a) => t.page.evaluate(`(async (g, a) => { const d = window.__d; ${code} })(window.__game.game, ${JSON.stringify(a)})`);
 
 // The same dents, as nearly as six bytes each can say it.
 const same = (a, b) => !!a && !!b && a.dents.length === b.dents.length && a.dents.length > 0 && a.dents.every((p, i) => { const q = b.dents[i]; return Math.abs(p[0] - q[0]) < 0.04 && Math.abs(p[1] - q[1]) < 0.04 && Math.abs(p[2] - q[2]) < 0.04 && Math.abs(p[3] - q[3]) < 0.04 && Math.abs(p[4] - q[4]) < 0.01 && Math.abs(p[5] - q[5]) < 0.01; });
@@ -174,6 +174,26 @@ try {
       await D(A, 'd.knock(window.__held, 9, 0, -window.__held.hw, 0.6);'); await sleep(1500);
     }
     await D(A, 'window.__held.held = false; ');
+    // A guest's job lets go of its cars: one it got out of long ago, one nobody ever drove, and a whole one. All are the town's from then on.
+    const g1 = { x: X - 30, z: Z + 40 }, g2 = { x: X - 18, z: Z + 40 }, g3 = { x: X - 42, z: Z + 40 };
+    await D(B, 'd.drive("cmax", a[0], a[1]); window.__let = [g.player.vehicle]; g.player.vehicle.held = true; for (const [x, z] of [a.slice(2, 4), a.slice(4, 6)]) { const v = g.vehicles.spawn("cmax", x, z, 0); v.driver = null; v.held = true; window.__let.push(v); }', g1.x, g1.z, g2.x, g2.z, g3.x, g3.z);
+    await sleep(2000); await D(B, 'for (const v of window.__let.slice(0, 2)) { const s = Math.sin(v.h), c = Math.cos(v.h); d.knock(v, -11 * s, -11 * c, v.hl * s, v.hl * c); v.vx = v.vz = v.yawRate = 0; }');
+    await sleep(1500); await out(B); await sleep(17000);
+    const let3 = await D(B, 'return window.__let.map((v) => { v.held = false; return d.show(v); });');
+    await sleep(3000);
+    for (const [k, w] of ['one it got out of 17 s ago', 'one nobody drove', 'a whole one'].entries()) for (const t of all) {
+      const r = await until(street(t, let3[k], 4), (v) => !!v && (k === 2 ? v.clean : same(v, let3[k])), 6000);
+      check(r.ok && let3[k].clean === (k === 2), `a guest's job lets go of ${w}: ${k === 2 ? 'whole' : 'the same dents'} on ${t.tag}`, `${said(let3[k])}; ${said(r.v)}`);
+    }
+    // One of the town's is taken off a guest's own street (Start Over) just after the host has said where it stands: it is dented when it is back.
+    {
+      const at = await street(A, let3[1], 4)();
+      const told = await D(A, 'const v = d.near(g.vehicles.list, a[0], a[1], 1), s = g.net.shared; let n = 0; s.eachMine((w, c) => { if (c === v) n = w; }); const at = s.sent.get(n)?.at; for (let i = 0; i < 1200; i++) { await new Promise((r) => setTimeout(r, 10)); if (s.sent.get(n)?.at !== at) return n; } return 0;', at.x, at.z);
+      await sleep(250);
+      const was = await street(C, at, 1.5)(); await D(C, 'g.vehicles.remove(d.near(g.vehicles.list, a[0], a[1], 1.5));', at.x, at.z);
+      const back = await until(street(C, at, 1.5), (v) => !!v, 15000); const r = await until(street(C, at, 1.5), (v) => same(v, at), 3000);
+      check(told > 0 && same(was, at) && back.ok && r.ok, 'a dented car taken off a guest\'s own street is dented when it is back', `after ${back.ms} ms, ${said(r.v)}`);
+    }
     // 7. The town's own: a parked car a guest rams, and one of the traffic's.
     { let k = 0; for (const t of all) await t.go(TOWN.x, TOWN.z + 2 * k++); }
     await wait(async () => !!(await B.ask(pickParked, [TOWN.x, TOWN.z, 5, 120, []])), 20000);

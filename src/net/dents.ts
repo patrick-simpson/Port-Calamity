@@ -19,6 +19,7 @@ import type { Vehicle } from '../core/api';
 import { CarDamage, DAMAGE_BYTES, copyHurt, damageOf, pack, unpack } from '../ent/carDamage';
 import { DENTS_MAX_BYTES, DENTS_UNKNOWN, dentsLength, readDents, writeDents } from '../ent/dentWire';
 import { DENT_N, MAX_DENTS, foldZone } from '../ent/dents';
+import { baseKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { FRAME_HEADER_BYTES, Frame, MAX_PLAYER_FRAME_BYTES, PlayerEvent, frameSender, makeFrame } from './protocol';
 import type { Connection } from './conn';
 import { INTERP_MS, type Remote } from './remote';
@@ -51,14 +52,20 @@ const EVENTS_PER_S = 4;
 /** A car being dented goes again no sooner than this after the last time, ms. */
 const AGAIN_MS = 400;
 const REFRESH_MS = 2000;
-/** Dents of a car that is not shown here (yet) are kept this long, ms. */
-const WAIT_MS = 6000;
+/** Dents of a car that is not shown here (yet) are kept this long, ms: longer than the host waits to say again where a car stands (shared.ts, REFRESH_LEFT_MS and a little). */
+const WAIT_MS = 10000;
+/** A player's held car that has left its place here stays known this long, ms: it may be rolling on to where it is left to the town (cars.ts, ROLL_MS). */
+const GONE_MS = 7000;
+/** A car left to the town is the held one shown within this of there, or the one that went from within that. Meters. */
+const NEAR = 5, ROLLED = 60;
 /** Eight bytes of zones and parts, then the dents. */
 const MAX = DAMAGE_BYTES + DENTS_MAX_BYTES;
 
 type Hurt = Vehicle & { dmg: CarDamage | null; hurtAt: number; puppet: boolean };
 /** A car dented this lately (game seconds) when it is first looked at was dented just now. */
 const JUST_S = 0.5;
+/** Dents of a car its driver got out of this lately may not have come yet as those of a standing one, ms. */
+const JUST_LEFT_MS = 1500;
 
 const _b = new Uint8Array(MAX), _v = new DataView(_b.buffer), _z = new Float32Array(4), _a = new Float32Array(MAX_DENTS * DENT_N);
 
@@ -92,12 +99,14 @@ export class TownDents {
   private ownN = 0; private ownAt = 0; private newN = 0;
   // The others'.
   private readonly told = new Map<string, Told>();
+  /** Dented held cars of the others' that are no longer in their lists. */
+  private gone: { from: number; v: Vehicle; at: number }[] = [];
   private mode = '';
 
   constructor(private readonly game: Game, private readonly conn: Connection, private readonly remotes: Map<number, Remote>,
     private readonly shared: SharedTraffic, private readonly held: TownHeld) {}
 
-  clear(): void { this.mine.clear(); this.told.clear(); this.seen.clear(); this.ownV = null; }
+  clear(): void { this.mine.clear(); this.told.clear(); this.seen.clear(); this.gone.length = 0; this.ownV = null; }
 
   // ── This player's own car (index.ts pump) ───────────────────────────────────
 
@@ -143,6 +152,31 @@ export class TownDents {
     const dropped = unpack(d, new DataView(b.buffer, b.byteOffset, DAMAGE_BYTES), 0);
     readDents(d, b, DAMAGE_BYTES);
     if (news) vs.showDamage(v, dropped, d.tyres & ~flat & ~d.wheelOff, _z, d.dents.own ? deeper(d, was) : -2);
+  }
+
+  /**
+   * The host is about to stand a car of that kind there, which player `r` has left to the town: its damage as it is shown here.
+   * One a script of theirs has let go of has long been standing, or was never driven, so it is looked for among their held cars
+   * first; else it is the car they have just got out of.
+   */
+  leftBy(r: Remote, kind: VehicleKind, x: number, z: number, now: number): CarDamage | null {
+    const k = baseKind(kind), l = r.left;
+    let best: Vehicle | null = null, m = NEAR;
+    for (const v of this.held.list()) {
+      const d = Math.hypot(v.x - x, v.z - z);
+      if (d < m && baseKind(v.spec.kind) === k && this.held.shownSlot(v)?.id === r.id) { m = d; best = v; }
+    }
+    if (best) {
+      const d = damageOf(best);
+      // (Whole, but they got out of one a moment ago: this is that one, and its dents are still on their way.)
+      return d || !l || now - l.at > JUST_LEFT_MS ? d : r.leftDamage(kind, now);
+    }
+    m = ROLLED;
+    for (const g of this.gone) {
+      const d = Math.hypot(g.v.x - x, g.v.z - z);
+      if (d < m && g.from === r.id && now - g.at < GONE_MS && baseKind(g.v.spec.kind) === k && !(l && l.at > g.at)) { m = d; best = g.v; }
+    }
+    return best ? damageOf(best) : r.leftDamage(kind, now);
   }
 
   /** The damage of a car another player has got out of, for the town's copy of it that this browser now stands there. */
@@ -191,8 +225,13 @@ export class TownDents {
   private show(now: number): void {
     for (const [k, t] of this.told) {
       if (t.cls !== DentCar.Traffic && !this.remotes.has(t.from)) { this.told.delete(k); continue; }
-      if (t.due > now) continue;
       const v = this.find(t), o = t.last;
+      if (t.cls === DentCar.Held && t.v !== null && t.v !== v && damageOf(t.v)) {
+        this.gone = this.gone.filter((g) => now - g.at < GONE_MS);
+        this.gone.push({ from: t.from, v: t.v, at: now });
+        if (t.due > now) t.v = null;
+      }
+      if (t.due > now) continue;
       if (v !== null && v === t.v && t.due === 0) continue;
       if (v === null) {
         // Gone, or not here yet.
@@ -249,7 +288,7 @@ export class TownDents {
     for (const [k, m] of this.mine) if (m.seen !== this.seq) {
       // A dented one of this player's own that has gone is kept in mind a while: a whole one in its slot is news to the others.
       m.due = false; m.gone ||= now;
-      if (m.cls !== DentCar.Held || now - m.gone > 2 * WAIT_MS || spotless(m.sent)) this.mine.delete(k);
+      if (m.cls !== DentCar.Held || now - m.gone > WAIT_MS + 2000 || spotless(m.sent)) this.mine.delete(k);
     }
     while (now - times[0] >= 1000) {
       // What has just happened first, the one that has waited longest; then what somebody who has arrived must be told, the nearest first.

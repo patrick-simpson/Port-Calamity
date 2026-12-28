@@ -247,7 +247,8 @@ export class Remote {
     this.dmgCar = car; this.dmgNew = false;
     to.put(car, this.dmg, !fresh);
   }
-  private left: { d: CarDamage | null; kind: VehicleKind; at: number } | null = null;
+  /** The car they got out of last, and its damage. */
+  left: { d: CarDamage | null; kind: VehicleKind; at: number } | null = null;
   /** The damage of the car they have just got out of, or are in, if it is one of this kind (cars.ts, the host standing it for the town). */
   leftDamage(kind: VehicleKind, now: number): CarDamage | null {
     const v = this.car, l = this.left;

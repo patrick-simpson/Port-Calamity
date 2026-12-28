@@ -573,7 +573,7 @@ export class TownCars {
       if (r && r.vehicle && now - l.at < GHOST_MS) continue;
       ha.splice(k--, 1);
       const kind = fromWire(l.car.kind, l.car.paint) ?? 'sedan', colors = SPECS[kind].colors;
-      const w = this.stand(kind, colors[paintFromWire(l.car.kind, l.car.paint)] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck, r ? r.leftDamage(kind, now) : null);
+      const w = this.stand(kind, colors[paintFromWire(l.car.kind, l.car.paint)] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck, r ? Remote.dents?.leftBy(r, kind, l.car.x, l.car.z, now) ?? null : null);
       if (w) this.stats.stood++;
       if (r) { this.conn.send(encodeLeft(l.id, l.token, w)); this.stats.answerBytes += LEFT_BYTES; }
     }
