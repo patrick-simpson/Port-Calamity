@@ -3337,7 +3337,7 @@ export class Vehicles implements VehiclesApi {
       if (c.lights) this.pool.add(c.x + s * from, c.y + 0.2, c.z + co * from, s * reach, co * reach, (own ? 0.44 : 0.7) * dark * dark * far, 0);
       if (c.braking && night > 0.4) this.pool.add(c.x - s * (c.hl - 0.5), c.y + 0.2, c.z - co * (c.hl - 0.5), -s, -co, 0.24 * night * night * far, 1);
       // A wet road carries the lamps toward whoever is looking at them: the same beam shapes, laid from the car to the eye.
-      const wet = this.wetReach && this.game.post ? this.wet * dark * far : 0;
+      const wet = this.wetReach && this.game.post ? this.wet * dark * far * (0.2 + 0.8 * clamp01((dist - 7) / 14)) : 0;
       if (wet > 0.03 && dist > 5) {
         const ux = dx / dist, uz = dz / dist;
         if (c.lights && ahead > 0.05) this.pool.add(c.x + s * c.hl, c.y + 0.2, c.z + co * c.hl, ux, uz, 0.55 * wet * ahead, 0);
