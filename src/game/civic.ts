@@ -86,6 +86,8 @@ export class Civic {
   // The rooms' own script is not in the start-up download: it is fetched in idle time after the start, or at a door if that comes first.
   private make: typeof import('../world/civicRooms').buildCivicRoom | null = null;
   private asked: Promise<void> | null = null;
+  /** The door that was tried before its room was there, and until when it still opens by itself. */
+  private knock: { id: CivicId; until: number } | null = null;
   private load(): Promise<void> {
     return this.asked ??= import('../world/civicRooms').then((m) => { this.make = m.buildCivicRoom; })
       .catch(() => { setTimeout(() => { this.asked = null; }, 5000); });   // no line: the door asks again
@@ -150,8 +152,13 @@ export class Civic {
       else if (vn.room && d > DROP_ROOM) this.drop(vn);
       if (d < AT_DOOR && !p.vehicle && p.health > 0 && this.idle()) {
         if (open) {
-          this.prompt = `[G] Go in: ${vn.def.title}`;
-          if (g.input.eat('interact')) this.enter(vn);
+          const wait = this.knock?.id === id && this.t < this.knock.until;
+          this.prompt = wait ? 'Opening the door...' : `[G] Go in: ${vn.def.title}`;
+          if (g.input.eat('interact') || (wait && vn.room)) {
+            this.knock = null;
+            this.enter(vn);
+            if (!this.inside) this.knock = { id, until: this.t + 6 };
+          }
         } else {
           this.prompt = `${vn.def.title} is closed. Open ${fmtOpen(vn.def.from)} to ${fmtOpen(vn.def.to)}.`;
           if (g.input.eat('interact')) g.hud.toast(`${vn.def.title}: closed until ${fmtOpen(vn.def.from)}.`, 4);
