@@ -40,7 +40,10 @@ if ( uSnow.x > 0.003 ) {
   // The noise only where the preset affords it (uSnow.y): without it the cover is even, and the eight hashes are skipped
   // (they used to run and then be mixed away).
   float sn = 0.5; vec2 sG = vec2( 0.0 );
-  if ( uSnow.y > 0.5 && sOn > 0.5 ) {
+  #ifndef SNOW_ROAD
+  if ( uSnow.y > 0.5 && sOn > 0.5 )
+  #endif
+  {
     vec2 sp = sW.xz * 0.37;
     vec2 si = floor( sp ), sf = fract( sp );
     sf = sf * sf * ( 3.0 - 2.0 * sf );
@@ -54,34 +57,31 @@ if ( uSnow.x > 0.003 ) {
     sG = vec2( mix( h10 - h00, h11 - h01, sqf.y ), mix( h01 - h00, h11 - h10, sqf.x ) ) * sqd;
     sn = sn * 0.7 + 0.3 * sn2;
   }
-  #ifdef SNOW_ROAD
-    // Where the noise is not afforded the wheel tracks still wander and fray a little, for a few sines.
-    if ( uSnow.y < 0.5 ) sn = 0.5 + 0.09 * sin( ( sW.x + sW.z ) * 0.23 + 2.0 * sin( ( sW.x - sW.z ) * 0.17 ) ) + 0.06 * sin( sW.x * 3.1 + 2.6 * sin( sW.z * 1.3 ) ) * sin( sW.z * 3.7 + 2.6 * sin( sW.x * 1.7 ) ) + 0.06 * sin( sW.x * 9.7 + 3.0 * sin( sW.z * 4.1 ) ) * sin( sW.z * 8.3 + 3.0 * sin( sW.x * 5.3 ) );
-  #endif
   // Steeper faces hold snow only once it is deep; patchy at first, from the noise.
   float up = sN.y + ( sn - 0.5 ) * 0.5 * ( 1.2 - c );
   float above = step( -0.6, sW.y );
   #ifdef SNOW_ROAD
     // Ploughed and driven on: the wheels keep two tracks a lane down to wet asphalt, grey slush lies between them and
     // along the middle, and the snow the plough missed stays white toward the kerbs.
-    float rut = 0.0, side = 0.35, rough = 1.0;
+    float rut = 0.0, side = 0.35, rough = 1.0, dirt = 0.0;
     #ifdef USE_MAP
     if ( uSnowLane.x > 0.0 ) {
       float lx = abs( vMapUv.x - 0.5 ) * uSnowLane.x;
       float ld = min( abs( abs( lx - uSnowLane.y ) - 0.82 ), abs( abs( lx - uSnowLane.z ) - 0.82 ) );
       rut = 1.0 - smoothstep( 0.12, 0.62, ld + ( sn - 0.5 ) * 0.5 );
       side = smoothstep( 1.9, 0.5, 0.5 * uSnowLane.x - lx );
+      dirt = 1.0 - smoothstep( 0.35, 1.5, ld + ( sn - 0.5 ) * 0.9 );
     }
     #endif
     // Town streets, junctions and lots have no lanes to go by: thin old snow in broad soft patches on wet asphalt.
     if ( uSnowLane.x <= 0.0 ) { side = 0.12; rough = 0.45; }
     float keep = c * 1.35 - 0.62 + 0.62 * side - 0.85 * rut + ( sn - 0.5 ) * 0.9, grain = 0.0, sFar = length( vViewPosition );
     // (0.31 is the most the grain can add: in a bare wheel track, or under whole snow, it cannot show.)
-    if ( uSnow.y > 0.5 && sFar < 60.0 && keep > -0.31 && keep < 0.93 ) {
+    if ( sFar < 60.0 && keep > -0.31 && keep < 0.93 ) {
       // Broken edges, for as far as they are wider than a pixel.
       vec2 g = sW.xz * 6.3, gi = floor( g ), gf = fract( g ); gf = gf * gf * ( 3.0 - 2.0 * gf );
       grain = 0.62 * ( mix( mix( snowHash( gi ), snowHash( gi + vec2( 1.0, 0.0 ) ), gf.x ), mix( snowHash( gi + vec2( 0.0, 1.0 ) ), snowHash( gi + vec2( 1.0, 1.0 ) ), gf.x ), gf.y ) - 0.5 ) * ( 1.0 - smoothstep( 15.0, 60.0, sFar ) );
-      if ( sFar < 24.0 ) {
+      if ( uSnow.y > 0.5 && sFar < 24.0 ) {
         g = sW.xz * 17.0 + 3.1; gi = floor( g ); gf = fract( g );
         grain += 0.6 * ( mix( mix( snowHash( gi ), snowHash( gi + vec2( 1.0, 0.0 ) ), gf.x ), mix( snowHash( gi + vec2( 0.0, 1.0 ) ), snowHash( gi + vec2( 1.0, 1.0 ) ), gf.x ), gf.y ) - 0.5 ) * ( 1.0 - smoothstep( 8.0, 24.0, sFar ) );
       }
@@ -89,8 +89,9 @@ if ( uSnow.x > 0.003 ) {
     keep += grain * 0.5 * rough;
     float s = smoothstep( 0.0, 0.18, keep ) * smoothstep( 0.55, 0.8, sN.y ) * smoothstep( 0.0, 0.18, c ) * above;
     vec3 sCol = mix( vec3( 0.36, 0.36, 0.37 ), vec3( 0.80, 0.83, 0.88 ), smoothstep( 0.12, 0.62, keep ) );
-    // Without the noise's grit a bare track was a black stripe: there it is grey slush, tracked thin.
-    if ( uSnow.y < 0.5 ) { s = max( s, 0.42 * smoothstep( 0.0, 0.18, c ) * above * ( 0.6 + 0.8 * sn ) ); }
+    // Snow beside the wheels is splashed grey-brown, and a track is thin slush that comes and goes, not a black stripe.
+    sCol *= mix( vec3( 1.0 ), vec3( 0.74, 0.72, 0.69 ), dirt );
+    s = max( s, smoothstep( 0.0, 0.18, c ) * above * clamp( 1.5 * sn - 0.32 + 0.4 * ( 1.0 - uSnow.y ), 0.08 + 0.3 * ( 1.0 - uSnow.y ), 0.68 ) );
     // What shows between is wet.
     float melt = smoothstep( 0.02, 0.3, c ) * above;
     diffuseColor.rgb *= 1.0 - 0.38 * melt;
