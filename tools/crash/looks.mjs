@@ -17,6 +17,8 @@
 //  6. A hard hit that takes the bonnet announces 'partDrop' once.
 //  7. The camera leans along a hit on the player's car (not with the Calmer screen on); a phone buzzes 20 to 80 ms (not with
 //     it on, and not at a keyboard).
+//  8. A van and a bus pushed sideways into a wall at 20 and 34 mph, square and off center: the dented panel stays paint, with no block
+//     of the dark lining behind it showing through (counted in the picture, the same car with its dents and without).
 // Pictures (unless --noshots) in shots/crash-looks-*.png.
 // Prints PASS or FAIL per check, ALL PASS at the end; exits 1 on a FAIL.
 
@@ -244,6 +246,33 @@ const feel = await G(async (g) => {
 }, null);
 check(feel.lean > 0.3 && Math.abs(feel.dir[0] - 1) < 0.05 && feel.calm === 0 && feel.stranger === 0, 'the camera leans along a hit on the player\'s car, not on a stranger\'s and not with the Calmer screen', JSON.stringify(feel));
 check(feel.buzz.join() === '50,80,20', 'a phone buzzes 20 to 80 ms, not with the Calmer screen and not at a keyboard', JSON.stringify(feel.buzz));
+
+// 8. the long flat sides
+const flank = async (kind, v, o) => {
+  await M('cleanup'); await M('car', { h: 1.5708, kind });
+  await G((g, a) => { const c = window.__m.c, s = window.__m.spot; c.color = 0xf2f2f0; c.stale = true; const b = g.game.col.addBox(s.x + a.o - 0.7, s.z - c.hw - 1.6, s.x + a.o + 0.7, s.z - c.hw - 0.6, s.y + 3); (window.__m.dead ??= []).push(b); }, { o });
+  await M('fire', { vx: 0, vz: -v, n: 240 });
+  return G((g, a) => {
+    const c = window.__m.c, s = window.__m.spot, R = g.game.renderer, gl = R.getContext(), d = c.dmg.dents;
+    for (const b of window.__m.dead) b.y1 = -100;
+    c.vx = c.vz = c.yawRate = 0; c.driver = null; c.h = 1.5708;
+    // Square on to the middle of the dent, a meter each way and under the windows.
+    g.view(c.x + a.o, s.y + 0.85, c.z - c.hw - 3, c.x + a.o, s.y + 0.85, c.z);
+    const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, k = H / 2 / (3 * Math.tan(g.game.camera.fov * Math.PI / 360)), w = Math.round(1.8 * k), h = Math.round(0.5 * k), px = new Uint8Array(w * h * 4);
+    const dark = () => { c.stale = true; g.step(3); gl.readPixels(Math.round((W - w) / 2), Math.round((H - h) / 2), w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 75) n++; return n / (w * h); };
+    g.step(60); const on = dark(), n = d.n; d.n = 0; d.rev++; const off = dark(); d.n = n; d.rev++; c.stale = true; g.step(3);
+    return { on: +on.toFixed(3), off: +off.toFixed(3), dents: n };
+  }, { o });
+};
+await toSpot();
+for (const kind of ['van', 'bus']) {
+  // (The near model, with the lining in it, comes a moment after the first of its kind is seen.)
+  await M('cleanup'); await M('car', { h: 1.5708, kind }); await look(0, 1, -4, 0, 1, 0);
+  let near = false; for (let i = 0; i < 60 && !near; i++) { await G((g) => g.step(10)); near = await G((g, k) => g.game.vehicles.assets.has(k), kind); if (!near) await new Promise((r) => setTimeout(r, 500)); }
+  await G((g) => g.step(60));
+  const seen = []; for (const v of [9, 15]) for (const o of [-0.5, 0.4]) { seen.push(await flank(kind, v, o)); if (v === 9 && o < 0) await shot('side-' + kind); }
+  check(near && seen.every((x) => x.dents > 0 && x.on < x.off + 0.03), `a ${kind} pushed in at the side at 20 and 34 mph shows dented paint, no dark block`, JSON.stringify(seen));
+}
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 await t.close();

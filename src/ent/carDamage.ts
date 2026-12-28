@@ -375,12 +375,19 @@ if (dRow > 0.5) {
   vec3 p = position, N = objectNormal;
   float crush = 0.0;
   int nd = int(d1.y);
+#if defined(DMG_DETAIL) && !defined(DMG_LITE)
+  // How far along this side of the car its dents reach, back and front.
+  vec2 dAlong = vec2(99.0, -99.0);
+#endif
   for (int i = 0; i < DMG_DENTS; i++) {
     if (i >= nd) break;
     vec4 a = texelFetch(tDent, ivec2(4 + 2 * i, ry), 0), b = texelFetch(tDent, ivec2(5 + 2 * i, ry), 0);
     vec3 dir = vec3(a.z, 0.0, a.w), tan = vec3(a.w, 0.0, -a.z);
     vec2 r = p.xz - a.xy;
     float D = b.y, L = b.z, F = 0.35 + 0.5 * D;
+#if defined(DMG_DETAIL) && !defined(DMG_LITE)
+    if (a.z * position.x < 0.0 && abs(a.z) > 0.25) { float al = (b.x + F) / max(abs(a.z), 0.5); dAlong = vec2(min(dAlong.x, a.y - al), max(dAlong.y, a.y + al)); }
+#endif
     float s = max(-0.4, dot(r, a.zw)), t = r.x * a.w - r.y * a.z;
     // Most of a car is out of reach of most of its dents.
     if (s >= L || abs(t) >= b.x + F) continue;
@@ -437,10 +444,12 @@ if (dRow > 0.5) {
   if (aPbr.z > 0.5 && aPbr.z < 6.5 && dead) { vPbr.z = 0.0; vDmgS.w = 1.0; }
   if (vDmgB.x > 0.5) vPbr.z = 0.0;
 #ifndef DMG_LITE
-  vec4 dSide = texelFetch(tDent, ivec2(2, ry), 0);
+  // The lining close behind the skin (FRAG_COLOR leaves it out there): how far along the dents of this side, -1 to 1, how far under the
+  // windows, and where the wheels are, whose wells it is not (a lining as far out as this runs on over them: 99, no wheel).
   // (With the door off, what backs the pillar just under the skin goes too; in a bus the lining runs on up past the foot of the windows.)
-  float dOff = mod(floor(vDmgQ.x / (position.x > 0.0 ? 1.0 : 2.0)), 2.0), dUp = step(2.0, texelFetch(tDent, ivec2(3, ry), 0).y) * 0.35;
-  if (abs(position.x) < hw - 0.05 + 0.03 * dOff) vDmgI = vec3(position.z - (position.x > 0.0 ? dSide.z : dSide.w), belt + dUp - position.y, d1.w);
+  float dOff = mod(floor(vDmgQ.x / (position.x > 0.0 ? 1.0 : 2.0)), 2.0), dUp = 0.02 + step(2.0, texelFetch(tDent, ivec2(3, ry), 0).y) * 0.35;
+  if (dAlong.y > dAlong.x && abs(position.x) < hw - 0.05 + 0.03 * dOff)
+    vDmgI = vec3((2.0 * position.z - dAlong.x - dAlong.y) / (dAlong.y - dAlong.x), belt + dUp - position.y, abs(position.x) > hw - 0.2 ? 99.0 : d1.w);
 #endif
 #endif
 #ifdef DMG_GLASS
@@ -456,6 +465,11 @@ if (dRow > 0.5) {
 
 const FRAG_COLOR = /* glsl */ `
 float dMetal = 0.0, dRel = 0.5, dHole = 0.0, dShine = 1.0;
+#if defined(DMG_DETAIL) && !defined(DMG_LITE)
+// The backs of the seats and the lining stand on a few big faces, which a side pushed in would go through: never seen but then, so left out as far
+// as it is pushed in. (Asked before the rest: their corners are out of the dent's reach, so on a car with nothing broken they carry no other mark.)
+if (abs(vDmgI.x) < 1.0 && vDmgI.y > 0.0 && abs(vDmgN.x) > 0.6 && vDmgN.x * vDmgP.x > 0.0 && abs(abs(vDmgP.z) - vDmgI.z) > 0.6) discard;
+#endif
 if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x + vDmgB.y > 0.0) {
 #ifdef DMG_GLASS
 #ifndef DMG_LITE
@@ -506,10 +520,6 @@ if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x
 #endif
 #else
   vec3 an = abs(vDmgN);
-#if defined(DMG_DETAIL) && !defined(DMG_LITE)
-  // The backs of the seats and the lining stand on a few big faces, which a door pushed in would go through: never seen but then, so left out there.
-  if (abs(vDmgI.x) < 0.95 && vDmgI.y > 0.0 && an.x > 0.6 && vDmgN.x * vDmgP.x > 0.0 && abs(abs(vDmgP.z) - vDmgI.z) > 0.6) discard;
-#endif
 #ifndef DMG_LITE
   vec2 uvD = (an.x > 0.6 ? vDmgP.zy : an.y > 0.6 ? vDmgP.xz : vDmgP.xy) * 0.6;
   if (vDmgP.w > 0.001) {
