@@ -89,9 +89,10 @@ if ( uSnow.x > 0.003 ) {
     keep += grain * 0.5 * rough;
     float s = smoothstep( 0.0, 0.18, keep ) * smoothstep( 0.55, 0.8, sN.y ) * smoothstep( 0.0, 0.18, c ) * above;
     vec3 sCol = mix( vec3( 0.36, 0.36, 0.37 ), vec3( 0.80, 0.83, 0.88 ), smoothstep( 0.12, 0.62, keep ) );
-    // Snow beside the wheels is splashed grey-brown, and a track is thin slush that comes and goes, not a black stripe.
-    sCol *= mix( vec3( 1.0 ), vec3( 0.74, 0.72, 0.69 ), dirt );
-    s = max( s, smoothstep( 0.0, 0.18, c ) * above * clamp( 1.5 * sn - 0.32 + 0.4 * ( 1.0 - uSnow.y ), 0.08 + 0.3 * ( 1.0 - uSnow.y ), 0.68 ) );
+    // Snow beside the wheels is splashed grey-brown, and thin slush lies in its broken edges (all along a track where the preset has no
+    // fine grain to break a black stripe up).
+    sCol *= mix( vec3( 1.0 ), vec3( 0.86, 0.84, 0.81 ), dirt );
+    s = max( s, smoothstep( 0.0, 0.18, c ) * above * max( 0.42 * smoothstep( -0.14, 0.02, keep ), 0.24 * ( 1.0 - uSnow.y ) ) );
     // What shows between is wet.
     float melt = smoothstep( 0.02, 0.3, c ) * above;
     diffuseColor.rgb *= 1.0 - 0.38 * melt;
