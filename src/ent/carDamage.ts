@@ -370,7 +370,7 @@ float dmgIn(vec3 o, int ry) {
 const VERT = /* glsl */ `
 vDmgP = vec4(position, 0.0); vDmgS = vec4(0.0); vDmgN = objectNormal; vDmgQ = vec4(0.0); vDmgB = vec2(0.0);
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
-vDmgI = vec2(0.0);
+vDmgI = vec3(0.0);
 #endif
 float dRow = floor(aDirt * 0.125);
 vec3 dSunk = vec3(0.0);
@@ -425,11 +425,11 @@ if (dRow > 0.5) {
   dSunk = d;
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
   // What lies hidden behind the paint of a side (vehicleAssets.ts backs()) goes in deeper than the paint does, by up to 3 cm; and FRAG_COLOR
-  // is told how far in it is drawn, to leave out what its few corners have not taken along.
+  // is told how far in it is drawn and how far out the paint beside it was, to leave out what would come through that.
   if (nd > 0 && aPbr.z < -0.1 && aPbr.z > -0.5) {
     float si = sign(position.x);
     d.x -= si * clamp(-3.0 * d.x * si, 0.0, 0.03);
-    vDmgI = vec2(dRow, d.x);
+    vDmgI = vec3(dRow, d.x, (-0.12 - aPbr.z) * 4.0);
   }
 #endif
 #ifndef DMG_GLASS
@@ -505,11 +505,13 @@ const FRAG_COLOR = /* glsl */ `
 float dMetal = 0.0, dRel = 0.5, dHole = 0.0, dShine = 1.0;
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
 // The lining and what else is hidden behind the paint of a side stands on a few big faces, whose corners are often out of a dent's reach: where
-// the dent would have pushed it in farther than it is drawn, it would come through the dented paint as a black hole. So it is left out there.
-// (Not a ceiling or the top of a seat, which show through the windows: hardly any dent reaches up there.)
+// the dent pushes the paint in past where such a face is drawn, it would come through as a black hole. So there, and up to 3 cm behind the paint, it is left out.
+// (Only there: the floor and the seats, which are such faces too, show through the windows. Nor a ceiling or the top of a seat: hardly any dent reaches up there.)
 if (vDmgI.x > 0.5) {
   int ry = int(vDmgI.x + 0.5) - 1;
-  if ((vDmgI.y - dmgIn(vDmgP.xyz, ry)) * sign(vDmgP.x) > 0.004 && (abs(vDmgN.x) > 0.3 || vDmgP.y < texelFetch(tDent, ivec2(1, ry), 0).x + 0.05)) discard;
+  float si = sign(vDmgP.x);
+  if ((vDmgI.y - dmgIn(vDmgP.xyz, ry)) * si > 0.004 && (abs(vDmgN.x) > 0.3 || vDmgP.y < texelFetch(tDent, ivec2(1, ry), 0).x + 0.05)
+    && (vDmgP.x + vDmgI.y - dmgIn(vec3(si * vDmgI.z, vDmgP.yz), ry)) * si > vDmgI.z - 0.03) discard;
 }
 #endif
 if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x + vDmgB.y > 0.0) {
@@ -684,7 +686,7 @@ export function damageShader(mat: THREE.Material, part: 'paint' | 'detail' | 'gl
   // (Phones never fetch the sheet.)
   if (!lite) { uni = { value: damageSheet() }; users.push(uni); }
   const def = '#define DMG_DENTS 4\n' + (part === 'glass' ? '#define DMG_GLASS\n' : part === 'detail' ? '#define DMG_DETAIL\n' : '') + (lite ? '#define DMG_LITE\n' : '');
-  const vary = 'varying vec4 vDmgP;\nvarying vec4 vDmgS;\nvarying vec4 vDmgQ;\nvarying vec3 vDmgN;\nvarying vec2 vDmgB;\n' + (part === 'detail' && !lite ? 'varying vec2 vDmgI;\n' : '');
+  const vary = 'varying vec4 vDmgP;\nvarying vec4 vDmgS;\nvarying vec4 vDmgQ;\nvarying vec3 vDmgN;\nvarying vec2 vDmgB;\n' + (part === 'detail' && !lite ? 'varying vec3 vDmgI;\n' : '');
   // (A hole shines like nothing: the paint's own step, already in there, puts the sky's gloss on last of all.)
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);

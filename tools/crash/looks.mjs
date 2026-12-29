@@ -22,6 +22,7 @@
 //     through (looked for in the picture, the same car in white with its dents and without, from level with the dent and from above). LOOKS_KINDS=hatch,cmax tries those alone.
 //     And what is dark on that side of its own accord stays whole: the sports car's air intake behind the door, the taxi's checkered stripe
 //     and the bus's middle door, which the paint under them used to come through.
+//     And whoever looks in from above through a broken side window still sees the floor and the seats, and no grass where they were. (A phone's model has no cabin.)
 //  9. A few pixels in view that are not a number (the tip of the casino's searchlight was one) stay a few: mirrored in the lacquer
 //     from frame to frame they used to grow into black holes all along a door. (Not on a phone, which mirrors no frame.)
 // Pictures (unless --noshots) in shots/crash-looks-*.png.
@@ -350,6 +351,35 @@ for (const [kind, h, box, hits] of [
     await shot(`trim-${kind}-${w < 0.3 ? 'pole' : 'wall'}-${v}-${o}`);
   }
   check(kept.every((x) => x.dents > 0 && x.of > 0.2 && x.kept > 0.8), `the dark trim on the side of a ${kind} stays whole in a dent`, JSON.stringify(kept));
+}
+
+// 8c. the floor and the seats are still there behind the broken windows of a dented side: seen from 2.2 and 2.6 m up beside the dent, with all the
+// glass out, how much grass there is where the straight car shows the dark of its inside (square centimeters; the van has no window at the back, the fire engine none at all there)
+if (!TAG) for (const kind of kinds) {
+  await M('cleanup'); await M('car', { h: 1.5708, kind }); await look(0, 1, -4, 0, 1, 0);
+  let near = false; for (let i = 0; i < 120 && !near; i++) { await G((g) => g.step(10)); near = await G((g, a) => { const x = g.game.vehicles.assets.get(a), b = window.__m.c.batch; return !!x && x.lods.length === 3 && b.draw[0] !== b.draw[2]; }, kind); if (!near) await new Promise((r) => setTimeout(r, 500)); }
+  const seen = [];
+  for (const o of [-1.4, 0]) {
+    await flank(kind, 0.7, 15.2, o);
+    for (const [up, out] of [[2.2, 0.9], [2.6, 1.1]]) seen.push(await G((g, a) => {
+      const c = window.__m.c, s = window.__m.spot, gl = g.game.renderer.getContext(), d = c.dmg, dn = d.dents, keep = [d.doorL, d.doorR, d.glass], y = a.up + Math.max(0, (c.batch.draw[1].parts.shape?.belt ?? 0.95) - 1), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, px = new Uint8Array(W * H * 4);
+      d.doorL = d.doorR = 0;
+      g.view(c.x + a.o - 0.4, s.y + y, c.z - c.hw - a.out, c.x + a.o, s.y + 0.7, c.z - c.hw * 0.6);
+      const take = (glass, steps) => { d.glass = glass; dn.rev++; c.stale = true; g.step(steps); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); return px.slice(); };
+      const on = take(255, 40), onIn = take(0, 3), n = dn.n; dn.n = 0; const off = take(255, 3), offIn = take(0, 3); dn.n = n;
+      // (Where a window is, on the dented car and on the straight one: what its glass makes different.)
+      const pane = (t, u, i) => Math.abs(t[i] - u[i]) + Math.abs(t[i + 1] - u[i + 1]) + Math.abs(t[i + 2] - u[i + 2]) > 15;
+      const grass = (t, i) => t[i + 1] > 24 && t[i + 1] > 1.25 * t[i] && t[i + 1] > 1.15 * t[i + 2];
+      const k = H / 2 / (Math.hypot(a.out + c.hw * 0.4, y - 0.7) * Math.tan(g.game.camera.fov * Math.PI / 360)), r = Math.round(0.1 * k), open = new Uint8Array(W * H);
+      // (The real cars are open under the dash, dent or no dent, and a dent moves the wheel and the seats in front of that a little: not within 4 inches of such a place.)
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (grass(off, i) && pane(off, offIn, i)) for (let v = Math.max(0, y - r); v <= Math.min(H - 1, y + r); v++) open.fill(1, v * W + Math.max(0, x - r), v * W + Math.min(W, x + r + 1)); }
+      let gone = 0, dark = 0; for (let i = 0; i < px.length; i += 4) if (off[i] + off[i + 1] + off[i + 2] < 200 && !open[i / 4] && !grass(off, i) && pane(off, offIn, i) && pane(on, onIn, i)) { dark++; if (grass(on, i)) gone++; }
+      [d.doorL, d.doorR, d.glass] = keep; dn.rev++; c.stale = true;
+      return { o: a.o, up: a.up, gone: +(gone / k / k * 1e4).toFixed(0), of: +(dark / k / k * 1e4).toFixed(0) };
+    }, { o, up, out }));
+    await shot(`inside-${kind}-${o}`);
+  }
+  check(near && (kind === 'engine' || seen.some((x) => x.of > 2000)) && seen.every((x) => x.gone < 40), `the floor and seats of a ${kind} are still there behind the windows of a dented side`, JSON.stringify(seen));
 }
 
 // 9. a bad pixel does not spread over a car

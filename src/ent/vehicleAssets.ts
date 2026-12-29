@@ -167,14 +167,19 @@ const SKIN = 1.1, ACROSS = 0.36;
  * the skin a face half hidden still matters; how long the pieces are that such a face is cut into (a fuel door, 21 cm from corner to corner, and the plate behind it stay whole and bend alike); and how far behind other trim (not paint) one must lie to count.
  */
 const CELL_M = 0.02, REACH = 0.3, BIT = 0.22, WELL_IN = 0.01;
-/** The lamp class such a face carries, which is no lamp: a dent pushes it in deeper than the skin, and leaves out what would still show (carDamage.ts). */
-const HIDDEN = -0.25;
+/**
+ * The lamp class such a face carries, which is no lamp: a dent pushes it in deeper than the skin, and leaves out what would still come through that
+ * (carDamage.ts). In it is how far out the skin is there, m: HIDDEN - HIDDEN_M times that, never as low as -0.5.
+ */
+const HIDDEN = -0.12, HIDDEN_M = 0.25;
 /**
  * The class of the trim that does not stand on the paint: the linings of the wheel arches, the cabin, on a far level also what lies behind the paint.
  * No lamp either, and never let through a dent (carDamage.ts STICK). What does stand on it has paint right beneath it, no farther in than ON;
- * or it closes an opening in the side (a bus door), no deeper in than SUNK under the paint round it, which is found in cells of RIM of the map's. The faces of one strip lie no farther apart than BESIDE.
+ * or it closes an opening in the side (a bus door), no deeper in than SUNK under the paint round it, which is found in cells of RIM of the map's. The faces of one strip lie no farther apart than BESIDE (the back of the muscle car's rail, a tube, is 5 cm behind its face).
  */
-const UNDER = -0.05, ON = 0.15, SUNK = 0.08, RIM = 8, BESIDE = 0.03;
+const UNDER = -0.05, ON = 0.15, SUNK = 0.08, RIM = 8, BESIDE = 0.055;
+/** Chrome no farther behind the paint than this, m, is not hidden by it. */
+const FLUSH = 0.005;
 
 /**
  * One face (its corners at a, b and c of `q`) drawn from the side into the map of how far out the skin is (Bin.backs), one map
@@ -355,8 +360,8 @@ class Bin {
     yield;
     const p = this.pos, n = this.nor, lists: [number[], number][] = [[p, 3], [n, 3], [this.col, this.alpha ? 4 : 3], [this.pbr, 3], [this.uv, 2]];
     const long = (a: number, b: number): number => { const x = p[a * 3] - p[b * 3], y = p[a * 3 + 1] - p[b * 3 + 1], z = p[a * 3 + 2] - p[b * 3 + 2]; return Math.sqrt(x * x + y * y + z * z); };
-    // How much of a face is hidden, 0 to 1, and how close behind the skin it comes.
-    let close = 0, on = 0, deep = 0;
+    // How much of a face is hidden, 0 to 1, and how close behind the skin it comes, and how far at most.
+    let close = 0, on = 0, deep = 0, most = 0;
     const hidden = (i: number, j: number, k: number, size: number, maps = skin): number => {
       const a = i * 3, b = j * 3, c = k * 3, m = Math.min(24, Math.max(2, Math.ceil(size / 0.03)));
       // (Its slope along the car and up it, to weigh it against the skin at the very middle of the map's cell: half a cell off, the slanted
@@ -364,7 +369,7 @@ class Bin {
       const by = p[b + 1] - p[a + 1], bz = p[b + 2] - p[a + 2], cy = p[c + 1] - p[a + 1], cz = p[c + 2] - p[a + 2], bx = p[b] - p[a], cx = p[c] - p[a], area = by * cz - bz * cy, flat = Math.abs(area) < 0.3 * Math.hypot(area, bz * cx - bx * cz, bx * cy - by * cx) || !area;
       const sy = flat ? 0 : (bx * cz - bz * cx) / area, sz = flat ? 0 : (by * cx - bx * cy) / area;
       let under = 0, all = 0;
-      close = Infinity; on = deep = 0;
+      close = Infinity; on = deep = most = 0;
       for (let u = 0; u < m; u++) {
         for (let v = 0; u + v < m; v++) {
           const A = (u + 1 / 3) / m, B = (v + 1 / 3) / m, C = 1 - A - B;
@@ -372,7 +377,7 @@ class Bin {
           all++;
           if (iy < 0 || iz < 0 || iy >= ny || iz >= nz) continue;
           const x = A * p[a] + B * p[b] + C * p[c] + ((iy - v1) * sy + (iz - u1) * sz) * CELL_M, d = x > 0 ? maps[0][iy * nz + iz] - x : maps[1][iy * nz + iz] + x;
-          if (d > 0.0005) { under++; close = Math.min(close, d); } else if (d > -ON) on++;
+          if (d > 0.0005) { under++; close = Math.min(close, d); most = Math.max(most, d); } else if (d > -ON) on++;
           deep = Math.max(deep, rims[x > 0 ? 0 : 1][Math.floor(iy / RIM) * nr + Math.floor(iz / RIM)] - Math.abs(x));
         }
       }
@@ -438,6 +443,8 @@ class Bin {
         const ab = long(a, b), bc = long(b, c), ca = long(c, a), size = Math.max(ab, bc, ca), h = hidden(a, b, c, size);
         // (One that lies flat or stands across the car is seen from the side only once a dent has gone past its edge: no cutting up.)
         if (Math.abs(nx) < 1) { what[i / 3] = h > 0.05 ? 2 : 1; continue; }
+        // (The chrome lip of a window, slanted, lies in the very top of the door and is seen: the tow truck's broke up into dashes in a dent.)
+        if (!far && most < FLUSH && this.pbr[a * 3 + 1] > 0.5 && Math.abs(nx) < 2.76) { what[i / 3] = 1; continue; }
         if (far || pass === 6 || size <= BIT || h < 0.05 || h > 0.95 || close > REACH) { what[i / 3] = h >= 0.5 || (!far && hidden(a, b, c, size, every) >= 0.5 && close > WELL_IN) ? 2 : 1; continue; }
         const from = Math.max(BIT, size * 0.6);
         if (ab > from) cuts.add(edge(a, b));
@@ -486,6 +493,18 @@ class Bin {
     }
     yield;
     what = what.map((w) => w === 6 ? 2 : Math.min(w, 3));
+    // How far out the paint of the side is at a corner; where there is none (a window, below the sill), or only the inside of a wheel arch,
+    // as between what there is above and below.
+    const side = (a: number): number => {
+      const s = p[a] > 0 ? 0 : 1, u = Math.max(0, Math.min(nz - 1, Math.round((p[a + 2] - z0) / CELL_M))), v = Math.max(0, Math.min(ny - 1, Math.round((p[a + 1] - y0) / CELL_M)));
+      let out = 0, lo = v, hi = v;
+      for (let k = u; k < nz * ny; k += nz) out = Math.max(out, skin[s][k]);
+      const at = (v: number): number => { const x = skin[s][v * nz + u]; return x > 0.75 * out ? x : 0; };
+      while (lo >= 0 && !at(lo)) lo--;
+      while (hi < ny && !at(hi)) hi++;
+      const l = lo < 0 ? 0 : at(lo), h = hi >= ny ? 0 : at(hi);
+      return !l || !h || hi === lo ? Math.max(l, h) || Math.abs(p[a]) : l + (h - l) * (v - lo) / (hi - lo);
+    };
     // (What stands on the paint keeps the corners it shares with the rest; so then does what is in sight of those it shares with what is hidden.)
     const kept = new Uint8Array(p.length / 3).fill(9), twin = new Map<number, number>();
     for (let i = 0; i < ix.length; i++) { const w = what[(i / 3) | 0], r = w === 2 ? 2 : w === 3 ? 1 : 0; if (r < kept[ix[i]]) kept[ix[i]] = r; }
@@ -502,7 +521,7 @@ class Bin {
         }
         ix[i] = v = t;
       }
-      this.pbr[v * 3 + 2] = w === 3 || far ? UNDER : HIDDEN;
+      this.pbr[v * 3 + 2] = w === 3 || far ? UNDER : HIDDEN - HIDDEN_M * Math.min(1.5, side(v * 3));
     }
   }
 
@@ -581,7 +600,9 @@ function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THRE
     for (const b of [paint, detail, glass]) yield* b.slice(wheel ? 0.2 : 0.4, SKIN, !!wheel);
   }
   // (The pickup's bed has painted boxes over its wheels, a yard long and four corners each: a dent in the fender beside one went past it.)
-  if (wheel && kind === 'pickup') yield* paint.slice(9, 0.55);
+  if (kind === 'pickup') yield* paint.slice(9, 0.55);
+  // (On the far level the foot of the bed's sides, 74 cm up, showed over the wheel, out past the lining of the arch: 9 cm farther in.)
+  if (!wheel && kind === 'pickup') for (let i = 0, p = paint.pos; i < p.length; i += 3) if (Math.abs(p[i + 1] - 0.74) < 0.01 && Math.abs(Math.abs(p[i]) - 0.837) < 0.005) p[i] *= 0.89;
   // (The painted edges of the rail under their doors are one piece from wheel to wheel: they stayed behind, a thin line in the air.)
   if (wheel && (kind === 'coupe' || kind === 'muscle')) yield* paint.slice(9, 0.8);
   // (A dent took the white checks in and left the band behind them straight, over them.)
