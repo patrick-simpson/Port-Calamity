@@ -3619,13 +3619,15 @@ export class Vehicles implements VehiclesApi {
       const out = dmg && c.driver !== 'player' ? dmg.lamps : 0, hl = out & HEAD_L ? 1 : 0, hr = out & HEAD_R ? 1 : 0;
       const lit = 1 - 0.45 * (hl + hr) - 0.1 * hl * hr, off = (hr - hl) * 0.35 * c.hw;
       if (c.lights && lit > 0) this.pool.add(px + s * from + co * off, c.y + 0.2, pz + co * from - s * off, s * reach, co * reach, (own ? 0.44 : 0.7) * dark * dark * far * lit, 0);
-      if (c.braking && night > 0.4) this.pool.add(px - s * (c.hl - 0.5), c.y + 0.2, pz - co * (c.hl - 0.5), -s, -co, 0.24 * night * night * far, 1);
+      // (Tail lamps light nobody's way, so a broken one is dark on the road behind the player's own car too.)
+      const tails = dmg ? dmg.lamps : 0, tl = tails & TAIL_L ? 1 : 0, tr = tails & TAIL_R ? 1 : 0, red = 1 - 0.45 * (tl + tr) - 0.1 * tl * tr, aside = (tr - tl) * 0.35 * c.hw;
+      if (c.braking && night > 0.4 && red > 0) this.pool.add(px - s * (c.hl - 0.5) + co * aside, c.y + 0.2, pz - co * (c.hl - 0.5) - s * aside, -s, -co, 0.24 * night * night * far * red, 1);
       // A wet road carries the lamps toward whoever is looking at them: the same beam shapes, laid from the car to the eye.
       const wet = this.wetReach && this.game.post ? this.wet * dark * far * (0.2 + 0.8 * clamp01((dist - 7) / 14)) : 0;
       if (wet > 0.03 && dist > 5) {
         const ux = dx / dist, uz = dz / dist;
         if (c.lights && ahead > 0.05 && hl + hr < 2) this.pool.add(px + s * c.hl + co * off, c.y + 0.2, pz + co * c.hl - s * off, ux, uz, 0.55 * wet * ahead * (1 - 0.45 * (hl + hr)), 0);
-        if ((c.lights || c.braking) && astern > 0.05) this.pool.add(px - s * c.hl, c.y + 0.2, pz - co * c.hl, ux, uz, (c.braking ? 0.34 : 0.16) * wet * astern, 1);
+        if ((c.lights || c.braking) && astern > 0.05 && red > 0) this.pool.add(px - s * c.hl + co * aside, c.y + 0.2, pz - co * c.hl - s * aside, ux, uz, (c.braking ? 0.34 : 0.16) * wet * astern * red, 1);
       }
     }
   }
