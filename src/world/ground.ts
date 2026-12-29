@@ -2574,13 +2574,13 @@ class Ground implements WorldPart {
     this.stood.push([sp, x, z]);
     let tint = -1;
     // What reaches out over the ground, and the height of its middle: the patch of shade.
-    let wide = 0, mid = 0;
+    let wide = 0, mid = 0, low = 1e9;
     const drops = this.leafy && sp !== 'palm' && sp !== 'cypress' && shape !== 'pine' && shape !== 'spruce' ? DROPS : 0;
     const blob = (dx: number, dy: number, dz: number, r: number, ry: number, hex: number): void => {
       if (tint < 0) tint = hex;
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
       this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, rng.range(0.9, 1.08), drops));
-      wide = Math.max(wide, Math.hypot(dx, dz) * 0.6 + r); mid = Math.max(mid, dy);
+      wide = Math.max(wide, Math.hypot(dx, dz) * 0.6 + r); mid = Math.max(mid, dy); low = Math.min(low, dy - 0.5 * ry);
     };
     let th = 3, tr = 0.25, bark = 0x6b4a36;
     const a = rng.range(0, TAU), ax = Math.cos(a), az = Math.sin(a);
@@ -2633,7 +2633,8 @@ class Ground implements WorldPart {
     }
     if (sp !== 'palm') {
       // The trunk runs a little way into the canopy so no gap opens between them.
-      xf(x, y, z, a, tr, th + 0.9, tr);
+      // (A leafy lump is smaller at heart than the plain one, so there the trunk goes up to where the lowest is solid.)
+      xf(x, y, z, a, tr, this.leafy ? Math.max(th + 0.9, low) : th + 0.9, tr);
       // (Under Low's plain light the browns came out as red as a new fence.)
       this.piece(this.trunks, x, z, this.trunks.add(x, z, this.leafy && bark !== 0xe6e2d6 ? 0x574b40 : bark));
       // The models are their species' own size; each stands a little off plumb, by where it is and not by the dice.
