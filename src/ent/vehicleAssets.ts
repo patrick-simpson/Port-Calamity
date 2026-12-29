@@ -582,6 +582,8 @@ function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THRE
   }
   // (The pickup's bed has painted boxes over its wheels, a yard long and four corners each: a dent in the fender beside one went past it.)
   if (wheel && kind === 'pickup') yield* paint.slice(9, 0.55);
+  // (The painted edges of the rail under their doors are one piece from wheel to wheel: they stayed behind, a thin line in the air.)
+  if (wheel && (kind === 'coupe' || kind === 'muscle')) yield* paint.slice(9, 0.8);
   // (A dent took the white checks in and left the band behind them straight, over them.)
   if (!wheel && kind === 'taxi') detail.band();
   yield* detail.backs(paint, !wheel, !big);
