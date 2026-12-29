@@ -89,7 +89,7 @@ if ( uSnow.x > 0.003 ) {
   #elif defined( SNOW_ROAD )
     // Ploughed and driven on: the wheels keep two tracks a lane down to wet asphalt, grey slush lies between them and
     // along the middle, and the snow the plough missed stays white toward the kerbs.
-    float rut = 0.0, side = 0.35, rough = 1.0, dirt = 0.0;
+    float rut = 0.0, side = 0.35, rough = 1.0, dirt = 0.0, slush = 0.34;
     #ifdef USE_MAP
     if ( uSnowLane.x > 0.0 ) {
       float lx = abs( vMapUv.x - 0.5 ) * uSnowLane.x;
@@ -100,7 +100,8 @@ if ( uSnow.x > 0.003 ) {
     }
     #endif
     // Town streets, junctions and lots have no lanes to go by: thin old snow in broad soft patches on wet asphalt.
-    if ( uSnowLane.x <= 0.0 ) { side = 0.12; rough = 0.45; }
+    // No slush there: with no wheel tracks to end it, it lay as a grey film over the whole crossing.
+    if ( uSnowLane.x <= 0.0 ) { side = 0.12; rough = 0.45; slush = 0.0; }
     float keep = c * 1.35 - 0.62 + 0.62 * side - 0.85 * rut + ( sn - 0.5 ) * 0.9, grain = 0.0, sFar = length( vViewPosition );
     // (0.31 is the most the grain can add: in a bare wheel track, or under whole snow, it cannot show.)
     if ( sFar < 60.0 && keep > -0.31 && keep < 0.93 ) {
@@ -117,7 +118,7 @@ if ( uSnow.x > 0.003 ) {
     vec3 sCol = mix( vec3( 0.36, 0.36, 0.37 ), vec3( 0.80, 0.83, 0.88 ), smoothstep( 0.12, 0.62, keep ) );
     // Snow beside the wheels is splashed grey-brown, and thin slush lies in its broken edges.
     sCol *= mix( vec3( 1.0 ), vec3( 0.86, 0.84, 0.81 ), dirt );
-    s = max( s, smoothstep( 0.0, 0.18, c ) * above * 0.42 * smoothstep( -0.14, 0.02, keep ) );
+    s = max( s, smoothstep( 0.0, 0.18, c ) * above * slush * smoothstep( -0.06, 0.02, keep ) );
     // What shows between is wet.
     float melt = smoothstep( 0.02, 0.3, c ) * above;
     diffuseColor.rgb *= 1.0 - 0.38 * melt;
