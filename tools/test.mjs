@@ -12,6 +12,7 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,7 +69,27 @@ function stop(p) {
   if (process.platform === 'win32') spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
   else try { process.kill(-p.pid, 'SIGKILL'); } catch { /* already gone */ }
 }
-function run(x) {
+// A few of the shared-town checks (two, looks, emotes, social, spectate) expect a message service at this address and don't start
+// one themselves: each gets a fresh one of its own from here, one check at a time, with nothing left from the one before.
+const SERVICE = 8787;
+const wants = (x) => x.cwd === ROOT && fs.readFileSync(path.join(ROOT, x.cmd[0]), 'utf8').includes(`'ws://127.0.0.1:${SERVICE}'`);
+const answers = async () => { try { return (await fetch(`http://127.0.0.1:${SERVICE}/`)).ok; } catch { return false; } };
+let before = Promise.resolve();
+async function run(x) {
+  if (!wants(x)) return once(x);
+  const mine = before.then(async () => {
+    // (One already running there, `wrangler dev` say, is used as it is.)
+    if (await answers()) return once(x);
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-test-'));
+    const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(SERVER, 'home', 'main.ts')], { stdio: 'ignore', windowsHide: true, env: { ...process.env, PC_PORT: String(SERVICE), PC_STATE: state } });
+    const gone = new Promise((r) => p.once('exit', r));
+    for (let i = 0; i < 100 && p.exitCode === null && !(await answers()); i++) await new Promise((r) => setTimeout(r, 300));
+    try { return await once(x); } finally { p.kill(); await gone; fs.rmSync(state, { recursive: true, force: true }); }
+  });
+  before = mine.catch(() => {});
+  return mine;
+}
+function once(x) {
   return new Promise((done) => {
     const from = Date.now();
     const p = spawn(process.execPath, x.cmd, { cwd: x.cwd, env: ENV, detached: process.platform !== 'win32', windowsHide: true });
