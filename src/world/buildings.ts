@@ -61,7 +61,9 @@ const SIDING = [0xf2e8cf, 0xcfdcc2, 0xbcd9d4, 0xf3dc9c, 0xb8cbe0, 0xe8b9a0, 0xe6
 const SHINGLES = [0x5b5f66, 0x7a5a48, 0x4f6b6a, 0x8f4a3c, 0x6b6a5e];
 const METAL = [0x9fb3a4, 0xb98468, 0xa9c4c0, 0xd9d0b8, 0xd6b56a, 0x8d9aa6];
 /** What paint has to be multiplied by, red, green and blue, to come out as mixed on the plank texture's tan. */
-const PAINTED = [1.7, 1.9, 2.55];
+const PAINTED = [1.5, 1.68, 2.1];
+/** What a shed's bare boards look like: its gables have no boards. */
+const SHED = 0x927855;
 const BOARDWALK = [0xf4b9a0, 0xf6d98b, 0x9fd6cb, 0xf2e8cf, 0xe98f6f, 0xa9cfe0, 0xc5d6a4];
 const AWN = [VERM, TEAL, MUST, INK, BONE, 0x9caf88, 0xc9714a];
 const SHOPFRONT = [0xf2e8cf, 0xd9e2cf, 0xbfd8d2, 0xf0d9a8, 0xe9b7a0, 0xcfd3d6];
@@ -296,7 +298,8 @@ class Builder {
 
   /**
    * Clapboard walls on all four sides: the plank texture turned so the boards run level, an eighth of a metre each. The texture is
-   * bare tan wood; over it cream came out brown and pale green nearly black, so the paint is mixed for it (PAINTED). `bare`: no paint.
+   * bare tan wood; over it cream came out brown and pale green nearly black, so the paint is mixed for it (PAINTED) and a wall comes out
+   * in the colour of its gables and of the bands above it. `bare`: no paint.
    */
   private siding(r: Rect, y0: number, y1: number, hex: number, shade = 1, bare = false): void {
     const b = this.b('wood'), from = b.col.length;
@@ -305,11 +308,7 @@ class Builder {
       const ax = PX(f, 0, 0), az = PZ(f, 0, 0), bx = PX(f, f.len, 0), bz = PZ(f, f.len, 0);
       b.quad(ax, y1, az, ax, y0, az, bx, y0, bz, bx, y1, bz, hex, 0, 0, (y1 - y0) / 2, f.len / 4, shade * (k === 0 || k === 3 ? 0.94 : 1));
     }
-    if (!bare) for (let i = from, c = b.col; i < c.length; i += 3) {
-      // House paint fades: a third of the way to its own grey.
-      const g = (c[i] * 0.3 + c[i + 1] * 0.59 + c[i + 2] * 0.11) * 0.3;
-      for (let k = 0; k < 3; k++) c[i + k] = (c[i + k] * 0.7 + g) * PAINTED[k];
-    }
+    if (!bare) for (let i = from, c = b.col; i < c.length; i++) c[i] *= PAINTED[(i - from) % 3];
   }
 
   /** Pitched roof over `r` with its eaves at y. The roof materials are double-sided, so the overhang shows from below. */
@@ -1001,7 +1000,7 @@ class Builder {
     if (this.opt(rng, 0.38) && yard > 6) {
       const sh = cut(r, face, len - 4.4, len - 1.4, depth - 4.2, depth - 1.4);
       this.siding(sh, CURB, CURB + 2.3, 0xb9a184, 1, true);
-      this.gable('shingle', sh, CURB + 2.3, 0.9, f.tx !== 0, 0.2, roof, 0xb9a184);
+      this.gable('shingle', sh, CURB + 2.3, 0.9, f.tx !== 0, 0.2, roof, SHED);
       this.kitPiece(frameOf(sh, face), 'door', 0.9, CURB, 0xd9d2c0);
       this.roofBox(sh, CURB + 2.3, 0.9, f.tx !== 0);
     }
@@ -1041,7 +1040,7 @@ class Builder {
     if (d > 12 && w > 9) {
       const sh: Rect = { x0: q.x1 - 4.6, x1: q.x1 - 1.4, z0: q.z1 - 4.4, z1: q.z1 - 1.4 };
       this.siding(sh, CURB, CURB + 2.3, 0xb9a184, 1, true);
-      this.gable('shingle', sh, CURB + 2.3, 0.9, true, 0.2, rng.pick(SHINGLES), 0xb9a184);
+      this.gable('shingle', sh, CURB + 2.3, 0.9, true, 0.2, rng.pick(SHINGLES), SHED);
       this.roofBox(sh, CURB + 2.3, 0.9, true);
       if (w > 14 && this.opt(rng, 0.6)) this.pool(q.x0 + 4.4, q.z1 - 4.4);
     }
