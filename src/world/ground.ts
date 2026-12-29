@@ -21,7 +21,7 @@ import { MARKS, TILE_M } from './textures';
 import { signalState } from './signals';
 import type { LiveTrees, StandIn } from './liveTrees';
 import { CELL, Cover, EXTRA, LAWN, TreeField, loadFlora, floraEnv, liveTrees, type FloraFile, type Planting, type Rect4 } from './floraAssets';
-import { DROPS, Sprays, lumps, treeShade, type TreeShade, leafGeo, leafMaterial, leafyFor } from './leafBlob';
+import { DROPS, Sprays, layShade, lumps, treeShade, type TreeShade, leafGeo, leafMaterial, leafyFor } from './leafBlob';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RNG, TAU, clamp, hash2, noise2, smooth } from '../core/util';
 import { assets } from '../core/assets';
@@ -2643,7 +2643,7 @@ class Ground implements WorldPart {
     }
     if (this.shades) {
       if (sp === 'palm') { wide = 2.6 * k; mid = th; }
-      M.makeScale(wide * 1.15, mid, drops ? 2 : 1).setPosition(x, y + 0.29, z);
+      layShade(M.makeScale(wide * 1.15, mid, drops ? 2 : 1).setPosition(x, y + 0.29, z));
       this.shades.add(x, z);
     }
     this.game.col.addProp(x, z, tr + 0.08, y + 8, 'tree', false);

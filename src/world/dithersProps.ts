@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { Game } from '../core/game';
 import { groundAt, streetSurface } from './plan';
 import { EXTRA, LAWN } from './floraAssets';
-import { DROPS, leafGeo, leafMaterial, leafyFor, lumps, treeShade } from './leafBlob';
+import { DROPS, layShade, leafGeo, leafMaterial, leafyFor, lumps, treeShade } from './leafBlob';
 import { CAMPUS_BUILDINGS, CAMPUS_DRIVES, CAMPUS_FIELDS, CAMPUS_PATHS, campusFree } from './dithersPlan';
 import { LOOKOUT } from './dithersPond';
 
@@ -227,7 +227,7 @@ export function buildCampusProps(game: Game, parent: THREE.Object3D, env: THREE.
           LAWN.pieces.push({ of: i, i: i * K + k, mesh: () => crown });
         });
         const e = m.elements;
-        shade?.setMatrixAt(i, m4.makeScale(4.3 * Math.hypot(e[0], e[2]), 7.4 * e[5], 2).setPosition(e[12], e[13] + 0.29, e[14]));
+        shade?.setMatrixAt(i, layShade(m4.makeScale(4.3 * Math.hypot(e[0], e[2]), 7.4 * e[5], 2).setPosition(e[12], e[13] + 0.29, e[14])));
       });
       crown.computeBoundingSphere(); trunk.computeBoundingSphere(); put(crown, true); put(trunk, true);
       if (shade) { shade.boundingSphere = crown.boundingSphere!.clone(); shade.boundingSphere.radius += 15; shade.matrixAutoUpdate = false; grp.add(shade); lumps(crown); }

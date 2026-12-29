@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { RNG, TAU, clamp01, hash2 } from '../core/util';
 import { sendRange } from '../core/flip';
 import { floraWind, treeSeason } from './floraAssets';
+import { groundAt } from './plan';
 
 /** Added to the red of a lump's colour on a tree that drops its leaves: the shader takes it off again. */
 export const DROPS = 4;
@@ -211,13 +212,25 @@ function makeMaterial(): THREE.MeshLambertMaterial {
   return m;
 }
 
+/**
+ * Tilts a patch of shade (`m`, already in its place) to the ground it lies on, or on a slope it sinks into the hill and ends in a
+ * hard line. The two slopes go where the shader looks for them; over a hollow the patch is lifted a little instead.
+ */
+export function layShade(m: THREE.Matrix4): THREE.Matrix4 {
+  const e = m.elements, x = e[12], z = e[14], D = 3.5, y = groundAt(x, z), a = groundAt(x - D, z), b = groundAt(x + D, z), c = groundAt(x, z - D), d = groundAt(x, z + D);
+  const steep = (v: number): number => Math.max(-0.7, Math.min(0.7, v / (2 * D)));
+  e[4] = steep(b - a); e[6] = steep(d - c);
+  e[13] += Math.min(0.35, Math.max(0, (a + b) / 2 - y, (c + d) / 2 - y));
+  return m;
+}
+
 let shadeOf: TreeShade | null = null;
 /** The one shade every simple tree's patch is drawn with. */
 export const treeShade = (): TreeShade => shadeOf ??= new TreeShade();
 
 /**
  * The shade under the simple trees: one soft patch each, thrown away from the sun. A tree that has dropped its leaves throws its
- * boughs instead, from the foot of the trunk. Instances: x scale the crown's radius, y scale its height, z scale 2 on a tree that drops its leaves.
+ * boughs instead, from the foot of the trunk. Instances: x scale the crown's radius, y scale its height, z scale 2 on a tree that drops its leaves; layShade adds the slope.
  */
 export class TreeShade {
   readonly geo = new THREE.PlaneGeometry(2, 2);
@@ -257,6 +270,7 @@ void main() {
   float wide = r * ( 1.0 + 0.4 * uSun.z ), flung = instanceMatrix[ 1 ][ 1 ] * uSun.z;
   // uSun.xy: the way the shade falls, uSun.z: how far for each metre of height.
   at.xz += uSun.xy * mix( position.y * wide + flung, uv.y * ( wide + flung ), bare ) + vec2( uSun.y, - uSun.x ) * position.x * r;
+  at.y += dot( at.xz - instanceMatrix[ 3 ].xz, instanceMatrix[ 1 ].xz );
   gl_Position = projectionMatrix * viewMatrix * vec4( at, 1.0 );
   if ( d > 190.0 ) gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 );
 }`,
