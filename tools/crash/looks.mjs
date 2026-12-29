@@ -278,7 +278,7 @@ const flank = async (kind, w, v, o) => {
     // (Square centimeters; and its middle, how far along from the dent's and how high, m.)
     return { lod: c.lod, hole: +(hole / k / k * 1e4).toFixed(0), dents: n, ...(hole ? { at: [+((mx / hole - w / 2) / k).toFixed(2), +(mid + (my / hole - h / 2) / k).toFixed(2)] } : {}) };
     // (On a phone from a little higher: that model's sill is one long face, which a dent bends up from the dark under the car.)
-  }, { o, up: TAG ? 0.12 : 0 });
+  }, { o, up: TAG ? 0.17 : 0 });
 };
 await toSpot();
 const every = await G((g) => [...g.game.vehicles.assets.keys()], null), kinds = process.env.LOOKS_KINDS ? process.env.LOOKS_KINDS.split(',') : ['sedan', 'hatch', 'coupe', 'muscle', 'sports', 'pickup', 'van', 'taxi', 'tow', 'bus', 'cruiser', 'engine', 'bolt', 'cmax', 'f150', 'outback', 'rav4'];

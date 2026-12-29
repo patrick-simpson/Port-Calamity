@@ -164,9 +164,9 @@ const BIG_PANELS: Partial<Record<VehicleKind, number>> = { engine: 0, bus: 2 };
 const SKIN = 1.1, ACROSS = 0.36;
 /**
  * What of the trim lies hidden behind the paint of a side (backs()): the size of a cell of the map of the skin, m; how far behind
- * the skin a face half hidden still matters; how long the pieces are that such a face is cut into; and how far behind other trim (not paint) one must lie to count.
+ * the skin a face half hidden still matters; how long the pieces are that such a face is cut into (a fuel door, 21 cm from corner to corner, and the plate behind it stay whole and bend alike); and how far behind other trim (not paint) one must lie to count.
  */
-const CELL_M = 0.02, REACH = 0.3, BIT = 0.2, WELL_IN = 0.01;
+const CELL_M = 0.02, REACH = 0.3, BIT = 0.22, WELL_IN = 0.01;
 /** The lamp class such a face carries, which is no lamp: a dent pushes it in deeper than the skin, and leaves out what would still show (carDamage.ts). */
 const HIDDEN = -0.25;
 
