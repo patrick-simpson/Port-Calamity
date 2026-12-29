@@ -7,8 +7,8 @@
 //              the salt-truck route (a hopper on the roof).
 //   the route  real streets: from the yard to a corner, then on to a second corner (game/nav.ts Navigator.trace), about
 //              half a kilometre to a kilometre in all. The radar and the route line lead you down it a stretch at a time.
-//   progress   the route is a row of points every five metres; drive within four metres of one (the blade ahead of the
-//              truck, the spreader behind it) and it is clear. The strip of road you cleared shows: dark, bare tarmac for a
+//   progress   the route is a row of points every five metres; drive within four metres of one (the truck, or the blade
+//              ahead of it or the spreader behind) and it is clear. The strip of road you cleared shows: dark, bare tarmac for a
 //              plough, a pale salted crust for the salt truck. Ninety per cent clear ends the job and pays.
 //   pay        base + distance, a speed bonus over the par time, a deeper snow pays a little more; payouts taper like every
 //              job (activities.ts taper). The job's best is the leaderboard's "Best snow job".
@@ -40,6 +40,8 @@ export type Kind = 'plow' | 'salt';
 const NEED = 0.2;
 /** A route point is clear when the working end of the truck passes this close. */
 const REACH = 4;
+/** The same on a street with a median, whose lanes lie further from the middle. */
+const REACH_WIDE = 7.5;
 /** Metres between route points. */
 const STEP = 5;
 /** Share of the route that ends the job. */
@@ -51,9 +53,11 @@ interface Depot { name: string; x: number; z: number; land: number }
 interface Route {
   kind: Kind; depot: Depot;
   xs: number[]; zs: number[]; done: Uint8Array;
+  /** 1 where the street has a median. */
+  wide: Uint8Array;
   cleared: number; len: number; fare: number; par: number; t: number; cover: number;
-  /** The route point the radar leads toward, and the point it was last set at. */
-  lead: number; base: number;
+  /** The route point the radar leads toward, the point it was last set at, and how far along the truck is working (a street of the route's later part crossed on the way does not count). */
+  lead: number; base: number; at: number;
 }
 
 const LINES = {
@@ -141,21 +145,26 @@ export class Plow {
     const g = this.game, plan = g.plan, G = plan.streets ?? plan, nav = new Navigator();
     const ok = G.nodes.filter((n) => n.land === d.land && n.edges.some((e) => !G.edges[e].closed && !G.edges[e].deck));
     const near = (a: Pt, lo: number, hi: number) => ok.filter((n) => { const q = Math.hypot(n.x - a.x, n.z - a.z); return q > lo && q < hi; });
-    for (let tries = 0; tries < 16; tries++) {
+    // Not the Thruway or its ramps: the line runs down the middle of a street, and there that is a concrete barrier.
+    const town = (ids: number[]): boolean => !ids.some((i) => { const k = G.edges[i].kind; return k === 'highway' || k === 'ramp'; });
+    for (let tries = 0; tries < 40; tries++) {
       const pa = near(d, 200, 650);
       if (!pa.length) return null;
       const A = pa[Math.floor(Math.random() * pa.length)];
       const t1 = nav.trace(plan, d.x, d.z, A.x, A.z);
-      if (!t1 || t1.total < 220 || t1.total > 1000) continue;
+      if (!t1 || t1.total < 220 || t1.total > 1000 || !town(t1.edges)) continue;
       const pb = near(A, 160, 500).filter((n) => Math.hypot(n.x - d.x, n.z - d.z) > 120);
       if (!pb.length) continue;
       const B = pb[Math.floor(Math.random() * pb.length)];
       const t2 = nav.trace(plan, A.x, A.z, B.x, B.z);
-      if (!t2 || t2.total < 150 || t2.total > 700) continue;
+      if (!t2 || t2.total < 150 || t2.total > 700 || !town(t2.edges)) continue;
       const poly = [...t1.poly, ...t2.poly.slice(2)];
       // A point every STEP metres; a street driven twice counts once.
       const xs: number[] = [], zs: number[] = [];
+      // (Nothing on a roundabout's island: the streets' lines meet in the middle of it, where no truck goes.)
+      const rings = G.nodes.filter((n) => n.control === 'roundabout');
       const add = (x: number, z: number): void => {
+        for (const n of rings) if (Math.hypot(n.x - x, n.z - z) < n.hx - 8.5) return;
         for (let i = xs.length - 1; i >= 0 && i >= xs.length - 400; i--) if ((xs[i] - x) * (xs[i] - x) + (zs[i] - z) * (zs[i] - z) < 9) return;
         xs.push(x); zs.push(z);
       };
@@ -166,7 +175,7 @@ export class Plow {
       }
       if (xs.length < 40) continue;
       const len = xs.length * STEP, cover = g.sky.snowCover;
-      return { kind, depot: d, xs, zs, done: new Uint8Array(xs.length), cleared: 0, len, fare: Math.round((kind === 'plow' ? 40 : 36) + len * 0.1), par: Math.round(len / 8 + 28), t: 0, cover, lead: -1, base: 0 };
+      return { kind, depot: d, xs, zs, done: new Uint8Array(xs.length), wide: Uint8Array.from(xs, (x, i) => (plan.streets?.nearestEdge(x, zs[i]).edge.divided ? 1 : 0)), cleared: 0, len, fare: Math.round((kind === 'plow' ? 40 : 36) + len * 0.1), par: Math.round(len / 8 + 28), t: 0, cover, lead: -1, base: 0, at: -1 };
     }
     return null;
   }
@@ -267,7 +276,7 @@ export class Plow {
     this.work(dt, veh, r);
     if (!this.run) return;
     // The radar leads a stretch at a time.
-    if (r.lead < 0 || this.first(r) >= r.base + 14 || r.done[r.lead]) this.setLead(false);
+    if (r.lead < 0 || this.next(r) >= r.base + 14 || r.done[r.lead]) this.setLead(false);
     const t = this.target as Pt;
     this.markers.put(t.x, t.z, 'job', 7, 26);
     const f = this.pct(r), left = Math.max(0, r.par - r.t), street = g.plan.streetAt(t.x, t.z);
@@ -281,13 +290,24 @@ export class Plow {
     }
   }
 
-  /** The first route point not yet clear. */
-  private first(r: Route): number { const d = r.done; for (let i = Math.max(0, r.base - 2); i < d.length; i++) if (!d[i]) return i; return d.length - 1; }
+  /**
+   * The next route point to clear: the first one not yet clear after where the truck is working, and only when there is none
+   * ahead, the first one it missed. (Always the first missed one, and a few metres left behind on a wide swing or round a
+   * stopped car held the radar at a corner already cleared, with no way on.)
+   */
+  private next(r: Route): number {
+    const d = r.done;
+    for (let i = r.at + 1; i < d.length; i++) if (!d[i]) return i;
+    for (let i = 0; i < d.length; i++) if (!d[i]) return i;
+    return d.length - 1;
+  }
 
   private setLead(initial: boolean): void {
-    const r = this.run as Route, f = this.first(r);
+    const r = this.run as Route, f = this.next(r);
     r.base = f;
     r.lead = Math.min(r.done.length - 1, f + 30);
+    // Toward a point still to clear, never one that is done.
+    while (r.lead > f && r.done[r.lead]) r.lead--;
     this.target = { x: r.xs[r.lead], z: r.zs[r.lead] };
     this.targetName = `the ${r.kind === 'plow' ? 'plow' : 'salt'} route${initial ? '' : ''}`;
   }
@@ -299,11 +319,11 @@ export class Plow {
     const off = r.kind === 'plow' ? sp.length * 0.5 + 1 : -sp.length * 0.5 - 0.5;
     const wx = v.x + s * off, wz = v.z + c * off;
     if (moving) {
-      const R2 = REACH * REACH;
       for (let i = 0; i < r.xs.length; i++) {
         if (r.done[i]) continue;
-        const dx = r.xs[i] - wx, dz = r.zs[i] - wz;
-        if (dx * dx + dz * dz < R2) { r.done[i] = 1; r.cleared++; }
+        // Anywhere from the truck's middle to its working end: on a bend the end alone swings wide of the line.
+        const px = r.xs[i] - v.x, pz = r.zs[i] - v.z, t = Math.max(0, Math.min(1, (px * s + pz * c) / off)), dx = px - s * off * t, dz = pz - c * off * t;
+        if (dx * dx + dz * dz < (r.wide[i] ? REACH_WIDE * REACH_WIDE : REACH * REACH)) { r.done[i] = 1; r.cleared++; if (i <= r.at + 12) r.at = i; }
       }
       // A heavy blade slows the truck a little (the plough only).
       if (r.kind === 'plow') {
