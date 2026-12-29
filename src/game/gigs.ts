@@ -30,7 +30,7 @@ import type { Vehicle } from '../core/api';
 import type { Blip } from '../ui/hud';
 import { pinTo } from '../ent/occupants';
 import { isCycleKind, isBoatKind, isPickupKind, type VehicleKind } from '../ent/vehicleSpecs';
-import { places, ARRIVE, type Category, type Place } from '../world/business';
+import { carStop, KERB_SLACK, places, ARRIVE, type Category, type Place } from '../world/business';
 import { BUILDING_SITES } from '../world/buildings';
 import { progress } from '../world/progress';
 import { kid } from '../core/kid';
@@ -38,7 +38,7 @@ import { money } from '../core/util';
 import { save } from './save';
 import { taper } from './activities';
 import { distText } from './nav';
-import { clock, type Markers, type Pt } from './script';
+import { clock, cornerOf, type Markers, type Pt } from './script';
 
 export type Cargo = 'pizza' | 'flowers' | 'hardware' | 'pharmacy' | 'bakery' | 'furniture';
 type Need = 'small' | 'car' | 'big';
@@ -248,7 +248,8 @@ export class Gigs {
     });
     for (let tries = 0; tries < 14 && pool.length; tries++) {
       const n = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
-      const at = { x: n.x + (Math.random() < 0.5 ? -1 : 1) * (n.hx + 1.8), z: n.z + (Math.random() < 0.5 ? -1 : 1) * (n.hz + 1.8) };
+      const at = cornerOf(g, n, Math.random() < 0.5 ? -1 : 1, Math.random() < 0.5 ? -1 : 1);
+      if (!at) continue;
       const len = this.road(from, at);
       if (len < 150 || len > 1100) continue;
       return mk(`${3 + Math.floor(Math.random() * 196)} ${g.plan.streetAt(at.x, at.z)}`, 'civic', at.x, at.z, 0, 1, true, -400);
@@ -317,9 +318,15 @@ export class Gigs {
     return true;
   }
 
+  /** Where the vehicle goes for a counter or a customer: the door, or the kerb when the door is out of reach from the street. (Houses and the island's counters are at the kerb already.) */
+  private stopFor(s: Spot): Pt {
+    const k = s.at === 'house' || s.at === 'gig' ? null : carStop(this.game.plan, s);
+    return k ? { x: k.x, z: k.z } : { x: s.x, z: s.z };
+  }
+
   private begin(gig: Gig): void {
     this.run = { gig, phase: 0, t: 0, heat: 100, cond: 100, hurt: 0 };
-    this.target = { x: gig.from.x, z: gig.from.z }; this.targetName = gig.from.name;
+    this.target = this.stopFor(gig.from); this.targetName = gig.from.name;
     this.cache = null;
   }
 
@@ -383,11 +390,14 @@ export class Gigs {
     const t = this.target as Pt;
     this.markers.put(t.x, t.z, 'job', r.phase === 0 ? 7 : 8, 28);
     const slow = !!v && Math.abs(v.speed) < 3;
+    // At the stop, or at the door itself when that is somewhere else.
+    const door = r.phase === 0 ? d.from : d.to, moved = Math.hypot(t.x - door.x, t.z - door.z) > 1;
+    const off = (q: Pt, slack: number): number => Math.min(Math.hypot(q.x - t.x, q.z - t.z) - (moved ? slack : 0), Math.hypot(q.x - door.x, q.z - door.z));
     if (r.phase === 0) {
       g.hud.objective(`Pick up ${d.item} at ${d.from.name}, ${g.plan.streetAt(t.x, t.z)}.${ok ? '' : ` Needs ${NEED_TEXT[need]}.`}`);
       g.hud.timer(null);
       this.drawMeter(null);
-      const near = v ? Math.hypot(v.x - t.x, v.z - t.z) < ARRIVE + 2 : Math.hypot(p.x - t.x, p.z - t.z) < 6;
+      const near = v ? off(v, KERB_SLACK) < ARRIVE + 2 : off(p, 0) < 6;
       if (v && !ok && near && slow && this.scanT <= 0) { g.hud.toast(`${d.from.name} needs ${NEED_TEXT[need]} for this one.`, 4); this.scanT = 6; }
       this.scanT = Math.max(0, this.scanT - dt);
       if (v && ok && near && slow) { this.pickup(v); return; }
@@ -404,7 +414,7 @@ export class Gigs {
     const pay = this.pay(r);
     g.hud.timer(def.hot ? 'Pizza heat' : 'Order', def.hot ? `${Math.round(r.heat)}% · ${money(pay.total)}` : `${money(pay.total)} · ${eta > 0 ? clock(Math.round(eta)) : 'late'}`, (def.hot && r.heat < 35 && !kid.on) || (!def.hot && eta <= 0 && !kid.on), !def.hot && def.fragile > 0 ? r.cond / 100 : -1);
     this.drawMeter(vv);
-    if (Math.hypot(vv.x - t.x, vv.z - t.z) < ARRIVE + 1 && Math.abs(vv.speed) < 3) this.arrive(vv);
+    if (off(vv, KERB_SLACK) < ARRIVE + 1 && Math.abs(vv.speed) < 3) this.arrive(vv);
   }
 
   /** The cargo's own physics while it rides: the pie cools, the heavy load drags. */
@@ -428,7 +438,7 @@ export class Gigs {
   private pickup(v: Vehicle): void {
     const g = this.game, r = this.run as Run;
     r.phase = 1; r.t = 0; r.heat = 100; r.cond = 100;
-    this.target = { x: r.gig.to.x, z: r.gig.to.z }; this.targetName = r.gig.to.name;
+    this.target = this.stopFor(r.gig.to); this.targetName = r.gig.to.name;
     this.hold(v);
     this.hitCool = 0.6;
     g.hud.toast(`Picked up ${r.gig.item} at ${r.gig.from.name}. ${this.carriedAs(v, r.gig)}`, 5);
@@ -508,9 +518,11 @@ export class Gigs {
     return null;
   }
 
-  private customer(at: Spot, v: Vehicle): void {
+  private customer(to: Spot, v: Vehicle): void {
     try {
       const g = this.game;
+      // Served out at the kerb: they have walked down to it.
+      const k = Math.hypot(to.x - v.x, to.z - v.z) > ARRIVE + 1 ? carStop(g.plan, to) : null, at = k ? { x: k.wx, z: k.wz } : to;
       const dx = at.x - v.x, dz = at.z - v.z, d = Math.hypot(dx, dz) || 1;
       const p = g.people.spawn(at.x + dz / d * 3, at.z - dx / d * 3, Math.atan2(v.x - at.x, v.z - at.z));
       p.pose = 'stand';
@@ -527,6 +539,15 @@ export class Gigs {
 
   // ── At a counter ───────────────────────────────────────────────────────────
 
+  /** Within r of a counter's door, or of the kerb a car stops at for it. (Only a counter out of reach from the street has the second, and none is 200 m from it.) */
+  private atCounter(v: Vehicle, s: Spot, r: number): boolean {
+    const d = Math.hypot(v.x - s.x, v.z - s.z);
+    if (d < r) return true;
+    if (d > 200) return false;
+    const k = this.stopFor(s);
+    return Math.hypot(v.x - k.x, v.z - k.z) < r;
+  }
+
   /** A counter at hand, in a vehicle, stopped: G takes an order from it. */
   private offer(dt: number, v: Vehicle | null): void {
     const g = this.game, p = g.player;
@@ -539,11 +560,11 @@ export class Gigs {
       this.idleT = 0; this.offerSpot = null;
       outer: for (const c of CARGOS) {
         if (!carries(k, CARGO[c].need)) continue;
-        for (const s of this.sources(c, true)) if (Math.hypot(v.x - s.x, v.z - s.z) < ARRIVE + 4) { this.offerSpot = { ...s, c } as Spot; break outer; }
+        for (const s of this.sources(c, true)) if (this.atCounter(v, s, ARRIVE + 4)) { this.offerSpot = { ...s, c } as Spot; break outer; }
       }
     }
     const s = this.offerSpot;
-    if (!s || !s.c || Math.hypot(v.x - s.x, v.z - s.z) > ARRIVE + 6) return;
+    if (!s || !s.c || !this.atCounter(v, s, ARRIVE + 6)) return;
     this.prompt = `[G] Take a ${CARGO[s.c].short} order from ${s.name}`;
     if (g.input.eat('interact')) {
       const gg = this.make(s.c, s);

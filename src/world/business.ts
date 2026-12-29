@@ -227,6 +227,38 @@ export function places(plan: CityPlan, again = false): Place[] {
   return out;
 }
 
+/** Where a car stops for a place: a spot in the street (x, z) and the sidewalk beside it (wx, wz). */
+export interface CarStop { x: number; z: number; wx: number; wz: number }
+/** A door this near to where a car stands at the kerb is served from the kerb as it is. */
+const KERBSIDE = 13;
+/** How much further off a stop at the kerb is still good than a door is: somebody may be parked right at it. */
+export const KERB_SLACK = 8;
+
+/**
+ * Where to send a car that has business at a place, when the door itself is out of reach from the street: Dithers' halls stand
+ * in their lawns, some shops behind their car parks, the athletic centre behind the Thruway's fence. The stop is the kerb lane
+ * of the nearest ordinary street open to traffic, on the door's side and clear of the junctions. Null when the door is by the
+ * kerb already (or there is no such street): the car goes to the door. Used by the taxi and the delivery gigs, which count a
+ * car at the door as arrived as well; the map, the signs and everybody on foot go on using the door.
+ */
+export function carStop(plan: CityPlan, p: { x: number; z: number }): CarStop | null {
+  const G = plan.streets;
+  if (!G) return null;
+  const any = G.nearestEdge(p.x, p.z, (e) => !e.closed);
+  if (!any.edge.closed) {
+    // From a street with a median the far side's traffic has to reach it too.
+    const from = any.edge.divided ? any.d + 6.5 : any.d - (any.edge.hw - 1.9);
+    if (from <= KERBSIDE) return null;
+  }
+  const ne = G.nearestEdge(p.x, p.z, (e) => !e.closed && !e.deck && e.kind !== 'highway' && e.kind !== 'ramp' && e.kind !== 'bridge'), e = ne.edge;
+  if (e.closed) return null;
+  const a = Math.min(e.len * 0.4, G.nodes[e.a].hx + 5), b = Math.min(e.len * 0.4, G.nodes[e.b].hx + 5);
+  const q = G.pointAt(e, Math.max(a, Math.min(e.len - b, ne.s)));
+  const nx = -q.dz, nz = q.dx, side = (p.x - q.x) * nx + (p.z - q.z) * nz >= 0 ? 1 : -1;
+  const lane = side * Math.max(1.5, Math.min(e.hw - 3.2, e.hw * 0.55)), walk = side * (e.hw + 1.2);
+  return { x: q.x + nx * lane, z: q.z + nz * lane, wx: q.x + nx * walk, wz: q.z + nz * walk };
+}
+
 /** Search: every word typed must appear in the name or category, in any order. */
 export function findPlaces(list: readonly Place[], query: string, cat: Category | null): Place[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
