@@ -50,6 +50,7 @@ import { Rentals } from '../world/rentals';
 import { Photo } from '../fx/photo';
 import type { Spectate } from '../fx/spectate';
 import { prefetch } from './lazy';
+import { TownScene } from './townScene';
 import { startPowerTip } from '../ui/powerTip';
 
 const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
@@ -58,7 +59,7 @@ type Handler<K extends keyof GameEvents> = (e: GameEvents[K]) => void;
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
-  readonly scene = new THREE.Scene();
+  readonly scene: THREE.Scene = new TownScene();
   readonly camera: THREE.PerspectiveCamera;
   readonly input: Input;
   readonly plan = new CityPlan();
