@@ -169,8 +169,12 @@ const SKIN = 1.1, ACROSS = 0.36;
 const CELL_M = 0.02, REACH = 0.3, BIT = 0.22, WELL_IN = 0.01;
 /** The lamp class such a face carries, which is no lamp: a dent pushes it in deeper than the skin, and leaves out what would still show (carDamage.ts). */
 const HIDDEN = -0.25;
-/** The class of the taxi's checkered stripe on its far level: no lamp either, but a thing stuck on the paint, which goes on showing where a dent takes it in farther than the few corners of the paint under it. */
-const STUCK = -0.05;
+/**
+ * The class of the trim that does not stand on the paint: the linings of the wheel arches, the cabin, on a far level also what lies behind the paint.
+ * No lamp either, and never let through a dent (carDamage.ts STICK). What does stand on it has paint right beneath it, no farther in than ON;
+ * or it closes an opening in the side (a bus door), no deeper in than SUNK under the paint round it, which is found in cells of RIM of the map's. The faces of one strip lie no farther apart than BESIDE.
+ */
+const UNDER = -0.05, ON = 0.15, SUNK = 0.08, RIM = 8, BESIDE = 0.03;
 
 /**
  * One face (its corners at a, b and c of `q`) drawn from the side into the map of how far out the skin is (Bin.backs), one map
@@ -239,10 +243,10 @@ class Bin {
    * Big flat sides in smaller pieces: a panel four corners big has nothing in its middle for a dent to push in (dents.ts).
    * On the skin (|x| over `skin`) every edge longer than ACROSS along the car is cut, at the same upright planes whatever the
    * layer, so the layers of a side bend alike. Two faces that share an edge cut it at the same place, so no gap opens, and
-   * an undented car looks the same as before. Tall panels are cut at level planes too, `up` apart; the dark plates a
+   * an undented car looks the same as before. Tall panels are cut at level planes too, `up` apart; with `plates` the dark ones a
    * centimeter behind the shutters are marked (lamp class -1, which is no lamp), for the dents to push them in farther.
    */
-  *slice(up: number, skin = SKIN): Slices<void> {
+  *slice(up: number, skin = SKIN, plates = false): Slices<void> {
     const p = this.pos, lists: [number[], number][] = [[p, 3], [this.nor, 3], [this.col, this.alpha ? 4 : 3], [this.pbr, 3], [this.uv, 2]];
     // The tall panels: the corners of each, and what is cut from it, under how high and how long it is and whether it is such a plate.
     const tall = new Map<number, number[]>(), same = new Map<string, number[]>();
@@ -290,7 +294,7 @@ class Bin {
       this.idx = out;
       more = made.size > 0;
     }
-    for (const [k, box] of tall) if (box[4]) this.pbr[k * 3 + 2] = -1;
+    for (const [k, box] of tall) if (plates && box[4]) this.pbr[k * 3 + 2] = -1;
   }
 
   /**
@@ -302,7 +306,6 @@ class Bin {
     for (let i = 0; i < this.idx.length; i += 3) {
       const f = this.idx.slice(i, i + 3), y = f.map((k) => p[k * 3 + 1]), z = f.map((k) => p[k * 3 + 2]);
       const on = f.every((k) => Math.abs(p[k * 3]) >= 0.9) && Math.min(...y) >= 0.55 && Math.max(...y) <= 0.85;
-      if (on) for (const k of f) this.pbr[k * 3 + 2] = STUCK;
       if (!on || Math.max(...z) - Math.min(...z) < 1.2) out.push(...f);
       else for (const k of f) sides[p[k * 3] > 0 ? 0 : 1].add(k);
     }
@@ -322,17 +325,19 @@ class Bin {
    * trim that run on under the panels. They are few and big, so a dent that bends the paint leaves them standing, and they
    * came through it as black holes. The skin is drawn from the side into a map of how far out it is, and every face of
    * the side is held against it. One that is partly hidden is cut up first, with its neighbors at the shared edges; what of
-   * it is in plain sight stays as it was. Where a hidden face meets one in sight, their corners are doubled.
+   * it is in plain sight stays as it was, though marked too if it does not stand on the paint (UNDER). Where faces of two sorts meet, their corners are doubled.
+   * Long pieces of trim that do stand on it are cut across, to bend with it (`strips`; not where slice() has cut everything already). `far`: a far level, where nothing is cut and a hidden face is only told from one in sight (UNDER).
    */
-  *backs(paint: Bin): Slices<void> {
+  *backs(paint: Bin, far = false, strips = true): Slices<void> {
     const P = paint.pos;
     let z0 = Infinity, z1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let i = 0; i < P.length; i += 3) { y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]); }
     const nz = Math.ceil((z1 - z0) / CELL_M) + 2, ny = Math.ceil((y1 - y0) / CELL_M) + 2, skin = [new Float32Array(nz * ny), new Float32Array(nz * ny)];
     // First the paint, with what of the trim is as good as painted, white and no metal (the police car's doors); then, in a copy, all the
     // other trim over it: a seat well in behind a steel panel is hidden as well, though that is no reason to cut it up.
-    let every = skin;
-    for (let layer = 0; layer < 3; layer++) {
+    let every = skin, rims = skin;
+    const nr = Math.ceil(nz / RIM);
+    for (let layer = 0; layer < (far ? 1 : 3); layer++) {
       const q = layer ? this.pos : P, ix = layer ? this.idx : paint.idx;
       if (layer === 2) every = skin.map((m) => m.slice());
       for (let i = 0, work = 0; i < ix.length; i += 3) {
@@ -340,12 +345,18 @@ class Bin {
         if (layer && (Math.abs(this.pbr[a + 2]) > 0.5 || (this.col[a] > 0.6 && this.pbr[a + 1] < 0.3) !== (layer === 1))) continue;
         if ((work += stamp(every, nz, ny, z0, y0, q, a, ix[i + 1] * 3, ix[i + 2] * 3)) > 60000) { work = 0; yield; }
       }
+      // How far out the paint comes in each larger cell or one beside it.
+      if (!layer) rims = skin.map((m) => {
+        const r = new Float32Array(nr * Math.ceil(ny / RIM));
+        for (let v = 0; v < ny; v++) for (let u = 0; u < nz; u++) { const k = Math.floor(v / RIM) * nr + Math.floor(u / RIM); if (m[v * nz + u] > r[k]) r[k] = m[v * nz + u]; }
+        return r.map((x, k) => { for (let v = -nr; v <= nr; v += nr) for (let u = -1; u < 2; u++) x = Math.max(x, r[k + v + u] ?? 0); return x; });
+      });
     }
     yield;
     const p = this.pos, n = this.nor, lists: [number[], number][] = [[p, 3], [n, 3], [this.col, this.alpha ? 4 : 3], [this.pbr, 3], [this.uv, 2]];
     const long = (a: number, b: number): number => { const x = p[a * 3] - p[b * 3], y = p[a * 3 + 1] - p[b * 3 + 1], z = p[a * 3 + 2] - p[b * 3 + 2]; return Math.sqrt(x * x + y * y + z * z); };
     // How much of a face is hidden, 0 to 1, and how close behind the skin it comes.
-    let close = 0;
+    let close = 0, on = 0, deep = 0;
     const hidden = (i: number, j: number, k: number, size: number, maps = skin): number => {
       const a = i * 3, b = j * 3, c = k * 3, m = Math.min(24, Math.max(2, Math.ceil(size / 0.03)));
       // (Its slope along the car and up it, to weigh it against the skin at the very middle of the map's cell: half a cell off, the slanted
@@ -353,7 +364,7 @@ class Bin {
       const by = p[b + 1] - p[a + 1], bz = p[b + 2] - p[a + 2], cy = p[c + 1] - p[a + 1], cz = p[c + 2] - p[a + 2], bx = p[b] - p[a], cx = p[c] - p[a], area = by * cz - bz * cy, flat = Math.abs(area) < 0.3 * Math.hypot(area, bz * cx - bx * cz, bx * cy - by * cx) || !area;
       const sy = flat ? 0 : (bx * cz - bz * cx) / area, sz = flat ? 0 : (by * cx - bx * cy) / area;
       let under = 0, all = 0;
-      close = Infinity;
+      close = Infinity; on = deep = 0;
       for (let u = 0; u < m; u++) {
         for (let v = 0; u + v < m; v++) {
           const A = (u + 1 / 3) / m, B = (v + 1 / 3) / m, C = 1 - A - B;
@@ -361,9 +372,11 @@ class Bin {
           all++;
           if (iy < 0 || iz < 0 || iy >= ny || iz >= nz) continue;
           const x = A * p[a] + B * p[b] + C * p[c] + ((iy - v1) * sy + (iz - u1) * sz) * CELL_M, d = x > 0 ? maps[0][iy * nz + iz] - x : maps[1][iy * nz + iz] + x;
-          if (d > 0.0005) { under++; close = Math.min(close, d); }
+          if (d > 0.0005) { under++; close = Math.min(close, d); } else if (d > -ON) on++;
+          deep = Math.max(deep, rims[x > 0 ? 0 : 1][Math.floor(iy / RIM) * nr + Math.floor(iz / RIM)] - Math.abs(x));
         }
       }
+      on /= all;
       return under / all;
     };
     // Corners at the same place, whatever their normals, have the same number: a shared edge is cut on both its sides.
@@ -381,25 +394,9 @@ class Bin {
     // Of each face: 0 not looked at yet, 1 in sight, 2 hidden.
     let what = new Uint8Array(this.idx.length / 3);
     yield* sit(0);
-    for (let pass = 0; pass < 7; pass++) {
-      yield;
-      const cuts = new Set<number>(), ix = this.idx;
-      for (let i = 0; i < ix.length; i += 3) {
-        if (i % PIECE === PIECE - 3) yield;
-        if (what[i / 3]) continue;
-        const a = ix[i], b = ix[i + 1], c = ix[i + 2], x = p[a * 3] + p[b * 3] + p[c * 3], nx = n[a * 3] + n[b * 3] + n[c * 3];
-        // (Facing in, or nowhere near a side, or a lamp.)
-        if ((nx * x < 0 && Math.abs(nx) >= 1) || Math.max(Math.abs(p[a * 3]), Math.abs(p[b * 3]), Math.abs(p[c * 3])) < 0.3 || Math.abs(this.pbr[a * 3 + 2]) > 0.5) { what[i / 3] = 1; continue; }
-        const ab = long(a, b), bc = long(b, c), ca = long(c, a), size = Math.max(ab, bc, ca), h = hidden(a, b, c, size);
-        // (One that lies flat or stands across the car is seen from the side only once a dent has gone past its edge: no cutting up.)
-        if (Math.abs(nx) < 1) { what[i / 3] = h > 0.05 ? 2 : 1; continue; }
-        if (pass === 6 || size <= BIT || h < 0.05 || h > 0.95 || close > REACH) { what[i / 3] = h >= 0.5 || (hidden(a, b, c, size, every) >= 0.5 && close > WELL_IN) ? 2 : 1; continue; }
-        const from = Math.max(BIT, size * 0.6);
-        if (ab > from) cuts.add(edge(a, b));
-        if (bc > from) cuts.add(edge(b, c));
-        if (ca > from) cuts.add(edge(c, a));
-      }
-      if (!cuts.size) break;
+    // Halves every one of these edges, on all the faces it belongs to; the pieces are what the face was.
+    const split = function* (this: Bin, cuts: Set<number>): Slices<void> {
+      const ix = this.idx;
       // (Most corners are on no such edge, which is quicker asked.)
       const on = new Uint8Array(seats.size);
       for (const e of cuts) { on[Math.floor(e / 1e6)] = 1; on[e % 1e6] = 1; }
@@ -428,22 +425,84 @@ class Bin {
       }
       this.idx = out; what = Uint8Array.from(is);
       yield* sit(first);
+    }.bind(this);
+    for (let pass = 0; pass < 7; pass++) {
+      yield;
+      const cuts = new Set<number>(), ix = this.idx;
+      for (let i = 0; i < ix.length; i += 3) {
+        if (i % PIECE === PIECE - 3) yield;
+        if (what[i / 3]) continue;
+        const a = ix[i], b = ix[i + 1], c = ix[i + 2], x = p[a * 3] + p[b * 3] + p[c * 3], nx = n[a * 3] + n[b * 3] + n[c * 3];
+        // (Facing in, or nowhere near a side, or a lamp.)
+        if ((nx * x < 0 && Math.abs(nx) >= 1) || Math.max(Math.abs(p[a * 3]), Math.abs(p[b * 3]), Math.abs(p[c * 3])) < 0.3 || Math.abs(this.pbr[a * 3 + 2]) > 0.5) { what[i / 3] = 1; continue; }
+        const ab = long(a, b), bc = long(b, c), ca = long(c, a), size = Math.max(ab, bc, ca), h = hidden(a, b, c, size);
+        // (One that lies flat or stands across the car is seen from the side only once a dent has gone past its edge: no cutting up.)
+        if (Math.abs(nx) < 1) { what[i / 3] = h > 0.05 ? 2 : 1; continue; }
+        if (far || pass === 6 || size <= BIT || h < 0.05 || h > 0.95 || close > REACH) { what[i / 3] = h >= 0.5 || (!far && hidden(a, b, c, size, every) >= 0.5 && close > WELL_IN) ? 2 : 1; continue; }
+        const from = Math.max(BIT, size * 0.6);
+        if (ab > from) cuts.add(edge(a, b));
+        if (bc > from) cuts.add(edge(b, c));
+        if (ca > from) cuts.add(edge(c, a));
+      }
+      if (!cuts.size) break;
+      yield* split(cuts);
     }
     yield;
-    const ix = this.idx, seen = new Uint8Array(p.length / 3), twin = new Map<number, number>();
-    for (let i = 0; i < ix.length; i++) if (what[(i / 3) | 0] !== 2) seen[ix[i]] = 1;
+    // 3: in sight, but not standing on the paint.
+    let ix = this.idx;
+    for (let i = 0; i < ix.length; i += 3) {
+      if (i % PIECE === PIECE - 3) yield;
+      const a = ix[i], b = ix[i + 1], c = ix[i + 2];
+      if (what[i / 3] === 2 || Math.abs(this.pbr[a * 3 + 2]) > 0.5) continue;
+      const out = (n[a * 3] + n[b * 3] + n[c * 3]) * Math.sign(p[a * 3] + p[b * 3] + p[c * 3]);
+      if (out < 1 || hidden(a, b, c, Math.max(long(a, b), long(b, c), long(c, a))) > 0.02 || (on < 0.5 && deep > SUNK)) what[i / 3] = 3;
+    }
+    // What stands on the paint and is long and all one piece (a strip along the doors, a rail along the sill) stayed straight where the paint went in.
+    // So is what makes up its edges and its back, seen or hidden (4 and 6): what runs along it, within BESIDE of it.
+    const isLong = (a: number, b: number): boolean => Math.abs(p[a * 3 + 2] - p[b * 3 + 2]) > ACROSS;
+    let more = !far && strips;
+    if (more) {
+      const runs = new Map<string, number[]>(), near = (a: number, b: number, r: number[]): boolean => { const c = p[a * 3 + 2] < p[b * 3 + 2] ? a * 3 : b * 3, d = a * 3 + b * 3 - c; return Math.abs(p[c] - r[0]) < BESIDE && Math.abs(p[c + 1] - r[1]) < BESIDE && Math.abs(p[c + 2] - r[2]) < BESIDE && Math.abs(p[d] - r[3]) < BESIDE && Math.abs(p[d + 1] - r[4]) < BESIDE && Math.abs(p[d + 2] - r[5]) < BESIDE; };
+      for (let i = 0; i < ix.length; i += 3) for (let e = 0; e < 3 && what[i / 3] < 2 && Math.abs(this.pbr[ix[i] * 3 + 2]) <= 0.5; e++) {
+        const a = ix[i + e], b = ix[i + (e + 1) % 3], c = p[a * 3 + 2] < p[b * 3 + 2] ? a * 3 : b * 3, d = a * 3 + b * 3 - c;
+        if (isLong(a, b)) { const r = [p[c], p[c + 1], p[c + 2], p[d], p[d + 1], p[d + 2]]; runs.set(r.map((x) => Math.round(x * 100)).join(), r); }
+      }
+      yield;
+      const all = [...runs.values()];
+      for (let i = 0; i < ix.length; i += 3) {
+        if (i % PIECE === PIECE - 3) yield;
+        for (let e = 0; e < 3 && (what[i / 3] === 2 || what[i / 3] === 3) && Math.abs(this.pbr[ix[i] * 3 + 2]) <= 0.5; e++) { const a = ix[i + e], b = ix[i + (e + 1) % 3]; if (isLong(a, b) && all.some((r) => near(a, b, r))) what[i / 3] = what[i / 3] === 2 ? 6 : 4; }
+      }
+    }
+    while (more) {
+      yield;
+      const cuts = new Set<number>();
+      for (let i = 0; i < ix.length; i += 3) {
+        if (what[i / 3] === 2 || what[i / 3] === 3 || Math.abs(this.pbr[ix[i] * 3 + 2]) > 0.5) continue;
+        for (let e = 0; e < 3; e++) { const a = ix[i + e], b = ix[i + (e + 1) % 3]; if (isLong(a, b)) cuts.add(edge(a, b)); }
+      }
+      more = cuts.size > 0;
+      if (more) { yield* split(cuts); ix = this.idx; }
+    }
+    yield;
+    what = what.map((w) => w === 6 ? 2 : Math.min(w, 3));
+    // (What stands on the paint keeps the corners it shares with the rest; so then does what is in sight of those it shares with what is hidden.)
+    const kept = new Uint8Array(p.length / 3).fill(9), twin = new Map<number, number>();
+    for (let i = 0; i < ix.length; i++) { const w = what[(i / 3) | 0], r = w === 2 ? 2 : w === 3 ? 1 : 0; if (r < kept[ix[i]]) kept[ix[i]] = r; }
     for (let i = 0; i < ix.length; i++) {
-      if (what[(i / 3) | 0] !== 2) continue;
+      const w = what[(i / 3) | 0];
+      if (w < 2) continue;
       let v = ix[i];
-      if (seen[v]) {
-        let t = twin.get(v);
+      if (kept[v] < (w === 2 ? 2 : 1)) {
+        const key = v * 4 + w;
+        let t = twin.get(key);
         if (t === undefined) {
-          twin.set(v, t = p.length / 3);
+          twin.set(key, t = p.length / 3);
           for (const [q, k] of lists) for (let e = 0; e < k; e++) q.push(q[v * k + e]);
         }
         ix[i] = v = t;
       }
-      this.pbr[v * 3 + 2] = HIDDEN;
+      this.pbr[v * 3 + 2] = w === 3 || far ? UNDER : HIDDEN;
     }
   }
 
@@ -518,14 +577,14 @@ function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THRE
     else yield* detail.add(p.mesh.geometry, m, p.rough, p.metal, LAMP[p.name] ?? 0);
   }
   if (big) {
-    for (const b of [paint, detail, glass]) yield* b.slice(wheel ? 0.2 : 0.4);
+    // (No plates on a far level: there it is the bus's own door that is tall and dark.)
+    for (const b of [paint, detail, glass]) yield* b.slice(wheel ? 0.2 : 0.4, SKIN, !!wheel);
   }
   // (The pickup's bed has painted boxes over its wheels, a yard long and four corners each: a dent in the fender beside one went past it.)
   if (wheel && kind === 'pickup') yield* paint.slice(9, 0.55);
   // (A dent took the white checks in and left the band behind them straight, over them.)
   if (!wheel && kind === 'taxi') detail.band();
-  // (Only the near levels are close enough to see it on.)
-  if (wheel) yield* detail.backs(paint);
+  yield* detail.backs(paint, !wheel, !big);
   const pg = yield* paint.build(false, false);
   if (!pg) return null;
   let wg: THREE.BufferGeometry | null = null;

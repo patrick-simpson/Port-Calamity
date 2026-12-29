@@ -373,6 +373,7 @@ vDmgP = vec4(position, 0.0); vDmgS = vec4(0.0); vDmgN = objectNormal; vDmgQ = ve
 vDmgI = vec2(0.0);
 #endif
 float dRow = floor(aDirt * 0.125);
+vec3 dSunk = vec3(0.0);
 if (dRow > 0.5) {
   int ry = int(dRow) - 1;
   vec4 d0 = texelFetch(tDent, ivec2(0, ry), 0), d1 = texelFetch(tDent, ivec2(1, ry), 0);
@@ -421,6 +422,7 @@ if (dRow > 0.5) {
     }
   }
   vec3 d = p - position;
+  dSunk = d;
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
   // What lies hidden behind the paint of a side (vehicleAssets.ts backs()) goes in deeper than the paint does, by up to 3 cm; and FRAG_COLOR
   // is told how far in it is drawn, to leave out what its few corners have not taken along.
@@ -473,10 +475,28 @@ if (dRow > 0.5) {
 }
 `;
 
-/** The stripe on a far taxi (vehicleAssets.ts band()): in a dent it counts as up to 15 cm nearer than it is, or the coarser paint would swallow it. */
+/**
+ * What stands on the paint (a vent, a strip, a bus door and its windows) has other corners than the paint under it, so in a dent the paint, bent
+ * a little less there, came through it, and so did one piece of trim through another. Each point of it is weighed as near (but for a centimeter) as where the line
+ * of sight to it goes in through the side as that was before the dent: then all of it wins or loses as it did then, whatever its corners, and still
+ * loses to the rim of the dent in front of it, which that line goes through no later. Of the trim only what does stand on the paint
+ * (vehicleAssets.ts UNDER), of the glass only that of the sides.
+ */
 const STICK = /* glsl */ `
-if (aPbr.z < -0.01 && aPbr.z > -0.1 && dRow > 0.5) {
-  float near = min(mvPosition.z + 0.15, -0.05);
+#ifdef DMG_GLASS
+if (dRow > 0.5 && dot(dSunk, dSunk) > 1e-6 && abs(objectNormal.x) > 0.7 && abs(position.x) > 0.75 * texelFetch(tDent, ivec2(0, int(dRow) - 1), 0).y) {
+#else
+if (dRow > 0.5 && dot(dSunk, dSunk) > 1e-6 && abs(aPbr.z) < 0.01) {
+#endif
+  vec3 dOut = abs(objectNormal.x) >= abs(objectNormal.z) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  float dIn = dot(dSunk, dOut), dFar;
+  #ifdef USE_INSTANCING
+  dOut = mat3(instanceMatrix) * dOut;
+  #endif
+  dOut = normalize(mat3(modelViewMatrix) * dOut);
+  dFar = dot(mvPosition.xyz, dOut);
+  // (Seen nearly along the side that is very far off: no more than three times as far as it was pushed.)
+  float near = min(mvPosition.z + clamp(-mvPosition.z * dIn / (abs(dFar) < 1e-3 ? 1e-3 : dFar) - 0.01, 0.0, 3.0 * length(dSunk)), -0.05);
   gl_Position.z = (projectionMatrix[2][2] * near + projectionMatrix[3][2]) * gl_Position.w / -near;
 }
 `;
@@ -670,7 +690,7 @@ export function damageShader(mat: THREE.Material, part: 'paint' | 'detail' | 'gl
     prev(sh, r);
     if (uni) sh.uniforms.tDmg = uni;
     sh.uniforms.tDent = dents;
-    sh.vertexShader = def + 'uniform highp sampler2D tDent;\n' + vary + sh.vertexShader.replace('#include <project_vertex>', VERT + '#include <project_vertex>\n' + (part === 'detail' ? STICK : ''));
+    sh.vertexShader = def + 'uniform highp sampler2D tDent;\n' + vary + sh.vertexShader.replace('#include <project_vertex>', VERT + '#include <project_vertex>\n' + (part !== 'paint' ? STICK : ''));
     sh.fragmentShader = def + (lite ? '' : 'uniform sampler2D tDmg;\n') + vary + (lite ? '' : NOISE + '\n') + (part === 'detail' && !lite ? 'uniform highp sampler2D tDent;\n' + PUSH + '\n' : '') + sh.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR)
       .replace('#include <clearcoat_normal_fragment_begin>', (lite ? '' : FRAG_NORMAL) + '#include <clearcoat_normal_fragment_begin>')
