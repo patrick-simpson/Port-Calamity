@@ -20,6 +20,8 @@
 //  8. Every kind of car pushed sideways into a wall 4.6 feet wide at 20 and 34 mph and into a pole a foot thick at 22 and 36, at four
 //     places along it: the dented side stays paint, with no black hole or slit where what lies behind it shows
 //     through (looked for in the picture, the same car in white with its dents and without, from level with the dent and from above). LOOKS_KINDS=hatch,cmax tries those alone.
+//     And what is dark on that side of its own accord stays whole: the sports car's air intake behind the door, the taxi's checkered stripe
+//     and the bus's middle door, which the paint under them used to come through.
 //  9. A few pixels in view that are not a number (the tip of the casino's searchlight was one) stay a few: mirrored in the lacquer
 //     from frame to frame they used to grow into black holes all along a door. (Not on a phone, which mirrors no frame.)
 // Pictures (unless --noshots) in shots/crash-looks-*.png.
@@ -319,6 +321,35 @@ for (const kind of kinds) {
   // (The strip along a door, moved a little by the dent, can count for 3 square centimeters of slit. A real one is 5 to 400.)
   const bad = seen.filter((x) => x.dents < 1 || (!TAG && x.lod !== 0) || x.hole > 15 || x.slit > 5);
   check(near && !bad.length, `a ${kind} pushed in at the side by a wall and by a pole shows dented paint, no black hole`, JSON.stringify(bad.length ? bad : { most: Math.max(...seen.map((x) => x.hole)), slit: Math.max(...seen.map((x) => x.slit)) }) + (near ? '' : ' no near model'));
+}
+
+// 8b. what stands on the paint is not swallowed by it: where it is, back and front, foot and top (m, in the car's frame), the way the car
+// faces (the bus has its doors on the right) and the blows
+for (const [kind, h, box, hits] of [
+  ['sports', 1.5708, [-0.92, -0.48, 0.38, 0.7], [[0.15, 9.8, -1.1], [0.7, 15, -1.1], [0.15, 16, -0.5]]],
+  ['taxi', 1.5708, [-0.9, 0.9, 0.55, 0.85], [[0.15, 16, 0.3], [0.7, 15, 0]]],
+  ['bus', -1.5708, [-1.52, -0.3, 0.42, 0.95], [[0.7, 15, -1.4], [0.15, 16, -0.6], [0.7, 9, 0]]],
+]) {
+  if (!kinds.includes(kind)) continue;
+  const kept = [];
+  for (const [w, v, o] of hits) {
+    await M('cleanup'); await M('car', { h, kind });
+    // (Along x of the place, the car's front is where it faces.)
+    await G((g, a) => { const c = window.__m.c, s = window.__m.spot, x = s.x + a.o * Math.sin(a.h); c.color = 0xf2f2f0; c.stale = true; const z = s.z - c.hw - 0.6, b = g.game.col.addBox(x - a.w, z - (a.w < 0.3 ? 0.3 : 1), x + a.w, z, s.y + 3); (window.__m.dead ??= []).push(b); }, { o, w, h });
+    await M('fire', { vx: 0, vz: -v, n: 160 });
+    kept.push(await G((g, a) => {
+      const c = window.__m.c, s = window.__m.spot, gl = g.game.renderer.getContext(), dn = c.dmg.dents, D = 3.4, f = Math.sin(a.h), [z0, z1, y0, y1] = a.box, cx = c.x + f * (z0 + z1) / 2, cy = s.y + (y0 + y1) / 2;
+      for (const b of window.__m.dead) b.y1 = -100;
+      c.vx = c.vz = c.yawRate = 0; c.driver = null; c.h = a.h; c.dmg.doorL = c.dmg.doorR = 0; g.game.vehicles.loose.clear();
+      g.view(cx, cy, c.z - c.hw - D, cx, cy, c.z); g.step(100);
+      const H = gl.drawingBufferHeight, W = gl.drawingBufferWidth, k = H / 2 / (D * Math.tan(g.game.camera.fov * Math.PI / 360)), w = Math.round((z1 - z0) * k), hh = Math.round((y1 - y0) * k), px = new Uint8Array(w * hh * 4);
+      const dark = () => { dn.rev++; c.stale = true; g.step(3); gl.readPixels(Math.round((W - w) / 2), Math.round((H - hh) / 2), w, hh, gl.RGBA, gl.UNSIGNED_BYTE, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 200) n++; return n; };
+      const on = dark(), n = dn.n; dn.n = 0; const off = dark(); dn.n = n; dark();
+      return { dents: n, of: +(off / w / hh).toFixed(2), kept: +(on / Math.max(1, off)).toFixed(2) };
+    }, { h, box }));
+    await shot(`trim-${kind}-${w < 0.3 ? 'pole' : 'wall'}-${v}-${o}`);
+  }
+  check(kept.every((x) => x.dents > 0 && x.of > 0.2 && x.kept > 0.8), `the dark trim on the side of a ${kind} stays whole in a dent`, JSON.stringify(kept));
 }
 
 // 9. a bad pixel does not spread over a car
