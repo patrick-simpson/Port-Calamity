@@ -2,7 +2,6 @@
 // card: earned ones with what they are and a button (call the car, wear the outfit), the others with the hint and
 // how far along it is. All text is made here from game/unlocksData.ts; the menu wires the clicks.
 
-import './unlocksPage.css';
 import type { Unlocks } from '../game/unlocks';
 import { KIND_NAME, type UnlockKind } from '../game/unlocksData';
 

@@ -9,16 +9,16 @@
 // on the right: a turntable of the real thing, drawn by the game itself, so what is seen here is exactly what every
 // other screen draws. Every change is saved at once and sent to the others (net/index.ts).
 //
+// This page comes after the start (ui/latePanels.ts); putting the paint on the cars is game/looks.ts (dressCar).
+//
 // On a first visit, a few seconds into play, a small slip offers the page once; it never comes back after an answer.
 
-import './wardrobe.css';
 import * as THREE from 'three';
 import type { Game } from '../core/game';
-import type { Vehicle } from '../core/api';
 import {
   BEARD_NAMES, BOTTOM_NAMES, CLOTH_COLORS, CUT_NAMES, FACE_COUNT, FINISH_NAMES, GLASSES_NAMES, HAIR_COLORS, HAT_NAMES,
-  HORN_CHOICES, HORN_NAMES, PAINTS, RIM_COLORS, RIM_NAMES, SHOE_NAMES, SKIN_TONES, TOP_NAMES,
-  myLook, onMyLook, randomPlayerLook, setMyLook, type PlayerLook,
+  HORN_NAMES, PAINTS, RIM_COLORS, RIM_NAMES, SHOE_NAMES, SKIN_TONES, TOP_NAMES,
+  myLook, randomPlayerLook, setMyLook, type PlayerLook,
 } from '../game/looks';
 import { extraPaints, outfits } from '../game/unlocksData';
 
@@ -39,19 +39,7 @@ export class Wardrobe {
   private slip: HTMLElement | null = null;
 
   constructor(private readonly game: Game, private readonly openMenu: () => void) {
-    // The Garage goes with the player into every car they drive.
-    game.on('enter', (e) => this.dress(e.vehicle));
-    onMyLook(() => { const v = this.game.player.vehicle; if (v) this.dress(v); });
     this.watchFirstVisit();
-  }
-
-  /** The player's paint, finish, rims and horn on a car they have just got into (or are in). */
-  dress(v: Vehicle): void {
-    const l = myLook();
-    if (l.finish > 0) { v.color = l.paint; v.finish = l.finish; }
-    else if (v.finish) v.finish = 0;
-    v.rims = l.rims;
-    v.hornKind = HORN_CHOICES[l.horn] ?? null;
   }
 
   // ── The page ───────────────────────────────────────────────────────────────
