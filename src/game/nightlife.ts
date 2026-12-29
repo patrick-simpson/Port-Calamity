@@ -401,6 +401,7 @@ export class Nightlife {
 
   private sitDown(q: SeatSpec): void {
     this.sit = q;
+    this.game.player.atTable = true; // (held on the stool, she would otherwise be falling to the floor under it, and land hard)
     this.msg = '';
     this.openPanel('menu');
   }
@@ -408,6 +409,7 @@ export class Nightlife {
   private standUp(): void {
     const q = this.sit, vn = this.inside ? this.v[this.inside] : null;
     this.sit = null;
+    this.game.player.atTable = false;
     if (!q || !vn) return;
     const p = this.game.player.person;
     let u = q.u - Math.sin(q.h) * 0.85, v = q.v - Math.cos(q.h) * 0.85;
