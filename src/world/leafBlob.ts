@@ -212,6 +212,8 @@ function makeMaterial(): THREE.MeshLambertMaterial {
   return m;
 }
 
+/** The way the shade falls at 9, 11, 13, 15 and 17 o'clock, and how far for each metre of height (as TreeShade.uSun). */
+const SHADE_WAYS = [[-0.9, -0.43, 1.3], [-0.6, -0.8, 0.88], [0.08, -1, 0.7], [0.65, -0.76, 0.93], [0.9, -0.43, 1.3]] as const;
 /**
  * Tilts a patch of shade (`m`, already in its place) to the ground it lies on, or on a slope it sinks into the hill and ends in a
  * hard line. The two slopes go where the shader looks for them; over a hollow the patch is lifted a little instead.
@@ -221,6 +223,11 @@ export function layShade(m: THREE.Matrix4): THREE.Matrix4 {
   const steep = (v: number): number => Math.max(-0.7, Math.min(0.7, v / (2 * D)));
   e[4] = steep(b - a); e[6] = steep(d - c);
   e[13] += Math.min(0.35, Math.max(0, (a + b) / 2 - y, (c + d) / 2 - y));
+  // Where the ground bends or a building's step stands in the way at any hour, the flat patch would end in a hard line: no shade there.
+  for (const [sx, sz, far] of SHADE_WAYS) for (const k of [-0.6, 0, 0.6]) {
+    const l = k * e[0] * (1 + 0.4 * far) + e[5] * far;
+    if (groundAt(x + sx * l, z + sz * l) > e[13] + sx * l * e[4] + sz * l * e[6]) { e[0] = 0; return m; }
+  }
   return m;
 }
 
