@@ -162,6 +162,38 @@ const PIECE = 1500;
 /** Kinds whose sides are a few big flat panels, too few points for a dent to show, with the first level that is so; and how far from the middle (m) their skin is. */
 const BIG_PANELS: Partial<Record<VehicleKind, number>> = { engine: 0, bus: 2 };
 const SKIN = 1.1, ACROSS = 0.36;
+/**
+ * What of the trim lies hidden behind the paint of a side (backs()): the size of a cell of the map of the skin, m; how far behind
+ * the skin a face half hidden still matters; how long the pieces are that such a face is cut into; and how far behind other trim (not paint) one must lie to count.
+ */
+const CELL_M = 0.02, REACH = 0.3, BIT = 0.2, WELL_IN = 0.01;
+/** The lamp class such a face carries, which is no lamp: a dent pushes it in deeper than the skin, and leaves out what would still show (carDamage.ts). */
+const HIDDEN = -0.25;
+
+/**
+ * One face (its corners at a, b and c of `q`) drawn from the side into the map of how far out the skin is (Bin.backs), one map
+ * for the left side and one for the right, if it looks out that way. Returns about how much work it was.
+ */
+function stamp(skin: Float32Array[], nz: number, ny: number, z0: number, y0: number, q: number[], a: number, b: number, c: number): number {
+  const s = q[a] + q[b] + q[c] > 0 ? 1 : -1;
+  const az = (q[a + 2] - z0) / CELL_M, ay = (q[a + 1] - y0) / CELL_M, bz = (q[b + 2] - z0) / CELL_M - az, by = (q[b + 1] - y0) / CELL_M - ay, cz = (q[c + 2] - z0) / CELL_M - az, cy = (q[c + 1] - y0) / CELL_M - ay;
+  const area = bz * cy - cz * by;
+  if (area * s >= -1e-6) return 20;
+  const map = skin[s > 0 ? 0 : 1], v1 = Math.min(ny - 1, ay + Math.max(0, by, cy)), u0 = Math.max(0, Math.ceil(az + Math.min(0, bz, cz))), u1 = Math.min(nz - 1, Math.floor(az + Math.max(0, bz, cz)));
+  // How far out it is, and the weights of its second and third corner, all change evenly along a row.
+  const x0 = q[a] * s, x1 = q[b] * s - x0, x2 = q[c] * s - x0, e1 = cy / area, e2 = -by / area, e0 = -e1 - e2, dx = e1 * x1 + e2 * x2;
+  let work = 60;
+  for (let v = Math.max(0, Math.ceil(ay + Math.min(0, by, cy))); v <= v1; v++) {
+    const w1 = -cz * (v - ay) / area - az * e1, w2 = bz * (v - ay) / area - az * e2, w0 = 1 - w1 - w2;
+    let from = u0, to = u1;
+    if (e1 > 1e-9) from = Math.max(from, Math.ceil(-w1 / e1)); else if (e1 < -1e-9) to = Math.min(to, Math.floor(-w1 / e1)); else if (w1 < 0) continue;
+    if (e2 > 1e-9) from = Math.max(from, Math.ceil(-w2 / e2)); else if (e2 < -1e-9) to = Math.min(to, Math.floor(-w2 / e2)); else if (w2 < 0) continue;
+    if (e0 > 1e-9) from = Math.max(from, Math.ceil(-w0 / e0)); else if (e0 < -1e-9) to = Math.min(to, Math.floor(-w0 / e0)); else if (w0 < 0) continue;
+    for (let u = from, x = x0 + (w1 + e1 * from) * x1 + (w2 + e2 * from) * x2, k = v * nz + from; u <= to; u++, k++, x += dx) if (x > map[k]) map[k] = x;
+    work += 8 + Math.max(0, to - from);
+  }
+  return work;
+}
 
 /** Several primitives poured into one geometry. */
 class Bin {
@@ -259,6 +291,130 @@ class Bin {
     for (const [k, box] of tall) if (box[4]) this.pbr[k * 3 + 2] = -1;
   }
 
+  /**
+   * Marks the faces that lie behind the skin of a side: the lining, the plate behind the fuel door, the ends of the dark
+   * trim that run on under the panels. They are few and big, so a dent that bends the paint leaves them standing, and they
+   * came through it as black holes. The skin is drawn from the side into a map of how far out it is, and every face of
+   * the side is held against it. One that is partly hidden is cut up first, with its neighbors at the shared edges; what of
+   * it is in plain sight stays as it was. Where a hidden face meets one in sight, their corners are doubled.
+   */
+  *backs(paint: Bin): Slices<void> {
+    const P = paint.pos;
+    let z0 = Infinity, z1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < P.length; i += 3) { y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]); }
+    const nz = Math.ceil((z1 - z0) / CELL_M) + 2, ny = Math.ceil((y1 - y0) / CELL_M) + 2, skin = [new Float32Array(nz * ny), new Float32Array(nz * ny)];
+    // First the paint, with what of the trim is as good as painted, white and no metal (the police car's doors); then, in a copy, all the
+    // other trim over it: a seat well in behind a steel panel is hidden as well, though that is no reason to cut it up.
+    let every = skin;
+    for (let layer = 0; layer < 3; layer++) {
+      const q = layer ? this.pos : P, ix = layer ? this.idx : paint.idx;
+      if (layer === 2) every = skin.map((m) => m.slice());
+      for (let i = 0, work = 0; i < ix.length; i += 3) {
+        const a = ix[i] * 3;
+        if (layer && (Math.abs(this.pbr[a + 2]) > 0.5 || (this.col[a] > 0.6 && this.pbr[a + 1] < 0.3) !== (layer === 1))) continue;
+        if ((work += stamp(every, nz, ny, z0, y0, q, a, ix[i + 1] * 3, ix[i + 2] * 3)) > 60000) { work = 0; yield; }
+      }
+    }
+    yield;
+    const p = this.pos, n = this.nor, lists: [number[], number][] = [[p, 3], [n, 3], [this.col, this.alpha ? 4 : 3], [this.pbr, 3], [this.uv, 2]];
+    const long = (a: number, b: number): number => { const x = p[a * 3] - p[b * 3], y = p[a * 3 + 1] - p[b * 3 + 1], z = p[a * 3 + 2] - p[b * 3 + 2]; return Math.sqrt(x * x + y * y + z * z); };
+    // How much of a face is hidden, 0 to 1, and how close behind the skin it comes.
+    let close = 0;
+    const hidden = (i: number, j: number, k: number, size: number, maps = skin): number => {
+      const a = i * 3, b = j * 3, c = k * 3, s = p[a] + p[b] + p[c] > 0 ? 1 : -1, map = maps[s > 0 ? 0 : 1], m = Math.min(24, Math.max(2, Math.ceil(size / 0.03)));
+      let under = 0, all = 0;
+      close = Infinity;
+      for (let u = 0; u < m; u++) {
+        for (let v = 0; u + v < m; v++) {
+          const A = (u + 1 / 3) / m, B = (v + 1 / 3) / m, C = 1 - A - B;
+          const iy = Math.round((A * p[a + 1] + B * p[b + 1] + C * p[c + 1] - y0) / CELL_M), iz = Math.round((A * p[a + 2] + B * p[b + 2] + C * p[c + 2] - z0) / CELL_M);
+          all++;
+          if (iy < 0 || iz < 0 || iy >= ny || iz >= nz) continue;
+          const d = map[iy * nz + iz] - (A * p[a] + B * p[b] + C * p[c]) * s;
+          if (d > 0.0005) { under++; close = Math.min(close, d); }
+        }
+      }
+      return under / all;
+    };
+    // Corners at the same place, whatever their normals, have the same number: a shared edge is cut on both its sides.
+    const seat: number[] = [], seats = new Map<number, number>();
+    const sit = function* (from: number): Slices<void> {
+      for (let i = from; i < p.length / 3; i++) {
+        if (i % PIECE === PIECE - 1) yield;
+        const key = (Math.round(p[i * 3] * 2000) * 65536 + Math.round(p[i * 3 + 1] * 2000)) * 65536 + Math.round(p[i * 3 + 2] * 2000);
+        let k = seats.get(key);
+        if (k === undefined) seats.set(key, k = seats.size);
+        seat[i] = k;
+      }
+    };
+    const edge = (a: number, b: number): number => { const s = seat[a], t = seat[b]; return s < t ? s * 1e6 + t : t * 1e6 + s; };
+    // Of each face: 0 not looked at yet, 1 in sight, 2 hidden.
+    let what = new Uint8Array(this.idx.length / 3);
+    yield* sit(0);
+    for (let pass = 0; pass < 7; pass++) {
+      yield;
+      const cuts = new Set<number>(), ix = this.idx;
+      for (let i = 0; i < ix.length; i += 3) {
+        if (i % PIECE === PIECE - 3) yield;
+        if (what[i / 3]) continue;
+        const a = ix[i], b = ix[i + 1], c = ix[i + 2], x = p[a * 3] + p[b * 3] + p[c * 3], nx = n[a * 3] + n[b * 3] + n[c * 3];
+        // (No part of a side, or a lamp.)
+        if (nx * x <= 0 || Math.abs(nx) < 1 || Math.abs(x) < 0.6 || Math.abs(this.pbr[a * 3 + 2]) > 0.5) { what[i / 3] = 1; continue; }
+        const ab = long(a, b), bc = long(b, c), ca = long(c, a), size = Math.max(ab, bc, ca), h = hidden(a, b, c, size);
+        if (pass === 6 || size <= BIT || h < 0.05 || h > 0.95 || close > REACH) { what[i / 3] = h >= 0.5 || (hidden(a, b, c, size, every) >= 0.5 && close > WELL_IN) ? 2 : 1; continue; }
+        const from = Math.max(BIT, size * 0.6);
+        if (ab > from) cuts.add(edge(a, b));
+        if (bc > from) cuts.add(edge(b, c));
+        if (ca > from) cuts.add(edge(c, a));
+      }
+      if (!cuts.size) break;
+      // (Most corners are on no such edge, which is quicker asked.)
+      const on = new Uint8Array(seats.size);
+      for (const e of cuts) { on[Math.floor(e / 1e6)] = 1; on[e % 1e6] = 1; }
+      const made = new Map<number, number>(), out: number[] = [], is: number[] = [], first = p.length / 3;
+      const cut = (a: number, b: number): number => {
+        if (a >= first || b >= first || !on[seat[a]] || !on[seat[b]] || !cuts.has(edge(a, b))) return -1;
+        const key = Math.min(a, b) * 1e6 + Math.max(a, b);
+        let m = made.get(key);
+        if (m === undefined) {
+          made.set(key, m = p.length / 3);
+          for (const [q, k] of lists) for (let e = 0; e < k; e++) q.push((q[a * k + e] + q[b * k + e]) / 2);
+        }
+        return m;
+      };
+      for (let i = 0; i < ix.length; i += 3) {
+        if (i % PIECE === PIECE - 3) yield;
+        let a = ix[i], b = ix[i + 1], c = ix[i + 2], ab = cut(a, b), bc = cut(b, c), ca = cut(c, a);
+        // Turned until the cut edges come first.
+        for (let k = 0; k < 2 && (ab < 0 || (ca >= 0 && bc < 0)); k++) [a, b, c, ab, bc, ca] = [b, c, a, bc, ca, ab];
+        const from = out.length;
+        if (ab < 0) out.push(a, b, c);
+        else if (bc < 0) out.push(a, ab, c, ab, b, c);
+        else if (ca < 0) out.push(ab, b, bc, a, ab, bc, a, bc, c);
+        else out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+        for (let k = from; k < out.length; k += 3) is.push(what[i / 3]);
+      }
+      this.idx = out; what = Uint8Array.from(is);
+      yield* sit(first);
+    }
+    yield;
+    const ix = this.idx, seen = new Uint8Array(p.length / 3), twin = new Map<number, number>();
+    for (let i = 0; i < ix.length; i++) if (what[(i / 3) | 0] !== 2) seen[ix[i]] = 1;
+    for (let i = 0; i < ix.length; i++) {
+      if (what[(i / 3) | 0] !== 2) continue;
+      let v = ix[i];
+      if (seen[v]) {
+        let t = twin.get(v);
+        if (t === undefined) {
+          twin.set(v, t = p.length / 3);
+          for (const [q, k] of lists) for (let e = 0; e < k; e++) q.push(q[v * k + e]);
+        }
+        ix[i] = v = t;
+      }
+      this.pbr[v * 3 + 2] = HIDDEN;
+    }
+  }
+
   *build(pbr: boolean, sky: boolean): Slices<THREE.BufferGeometry | null> {
     if (!this.idx.length) return null;
     const g = new THREE.BufferGeometry();
@@ -332,6 +488,8 @@ function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THRE
   if (big) {
     for (const b of [paint, detail, glass]) yield* b.slice(wheel ? 0.2 : 0.4);
   }
+  // (Only the near levels are close enough to see it on.)
+  if (wheel) yield* detail.backs(paint);
   const pg = yield* paint.build(false, false);
   if (!pg) return null;
   let wg: THREE.BufferGeometry | null = null;

@@ -89,8 +89,8 @@ export function foldZone(d: Dents, zone: number, z: number, hl: number, hw: numb
   if (zone < 2) fold(d, 0, zone === 0 ? -1 : 1, 0, WIDE, v, hl, hw); else fold(d, zone === 2 ? -1 : 1, 0, 0, 0.7, v, hl, hw);
 }
 
-/** Where a model's metal and glass are, in its own frame: nose and tail, the foot of the windshield and of the rear window, half its width, how high the windows begin and end, and half the way between its axles (below zero: its lining is made of small faces, which bend with its skin). */
-export interface CarShape { zf: number; zr: number; cf: number; cr: number; hw: number; belt: number; top: number; axle: number; /** Its front door's front seam, rear seam and foot (carDamage.ts doorOf). */ door?: readonly [number, number, number] }
+/** Where a model's metal and glass are, in its own frame: nose and tail, the foot of the windshield and of the rear window, half its width, and how high the windows begin and end. */
+export interface CarShape { zf: number; zr: number; cf: number; cr: number; hw: number; belt: number; top: number; /** Its front door's front seam, rear seam and foot (carDamage.ts doorOf). */ door?: readonly [number, number, number] }
 
 /** Numbers in one car's row of the dent texture, and those before the first dent. */
 export const ROW_TEXELS = 16, ROW_N = ROW_TEXELS * 4, ROW_HEAD = 16;
