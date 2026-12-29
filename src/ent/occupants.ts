@@ -18,7 +18,7 @@ import type { Look, Person, Vehicle } from '../core/api';
 import type { Game } from '../core/game';
 import { RNG } from '../core/util';
 import { PlayerMode } from '../net/protocol';
-import { CUSHION, FEET_UP, PASSENGER_SEATS, SEAT_BACK, isBoatKind, isCycleKind, type VehicleKind } from './vehicleSpecs';
+import { CUSHION, FEET_UP, HEADROOM, PASSENGER_SEATS, SEAT_BACK, isBoatKind, isCycleKind, seatDrop, type VehicleKind } from './vehicleSpecs';
 
 /** Cars nearer the camera than this get their occupants drawn, meters. */
 export const OCC_R = 40;
@@ -61,6 +61,30 @@ export function seatSpot(v: Vehicle, i: number, out: { x: number; y: number; z: 
   }
   place(v, seat[0], seat[1], seat[2], out);
   return true;
+}
+
+/** The top of a seated head above the seat point, for a person of height 1: at the wheel, and as a passenger (who sits up straighter). */
+const HEAD_DRIVER = 0.985, HEAD_RIDER = 1.005;
+/** However far a tall person sinks into the seat, this much is left between the seat point and the floor, meters. */
+const LAP = 0.17;
+
+/**
+ * Fit person p, just placed at the seat point (seatSpot, driverSpot), to car v: the floor their feet reach for, and their head
+ * under the roof. Whoever is too tall for it sinks into the cushion a little, as far as the floor allows, and is drawn as much
+ * smaller as is still missing (a few percent; everybody else is left alone). `i`: the passenger seat, -1 at the wheel.
+ */
+export function sitIn(p: Person, v: Vehicle, i: number): void {
+  const kind = v.spec.kind, up = i < 0 ? 0 : PASSENGER_SEATS[kind][i]?.[2] ?? 0, room = HEADROOM[kind];
+  const drop = seatDrop(kind, up);
+  p.feetUp = FEET_UP[kind]; p.drop = drop; p.fit = undefined;
+  if (drop === undefined || room === undefined) return;
+  const L = p.look as Look & { cut?: string }, back = i >= 0 && PASSENGER_SEATS[kind][i][1] < -0.5;
+  const head = ((i < 0 ? HEAD_DRIVER : HEAD_RIDER) + (L.hat !== null ? 0.02 : L.cut === 'afro' ? 0.055 : L.cut === 'curls' ? 0.02 : 0)) * L.height;
+  const over = CUSHION[kind] + up + head - room[back ? 1 : 0];
+  if (over <= 0) return;
+  const sink = Math.min(over, Math.max(0, Math.min(0.08, drop - LAP)));
+  p.y -= sink; p.drop = drop - sink;
+  if (over > sink) p.fit = 1 - (over - sink) / head;
 }
 
 /** Where the driver of car v sits. */
@@ -141,7 +165,7 @@ export class Occupants {
     const g = this.game;
     // Other players riding: seated against the car as it is drawn this frame (net/ride.ts decides who sits where).
     g.net?.ride.seatOthers();
-    for (const d of this.demo) if (!d.v.removed && seatSpot(d.v, d.seat, this.at)) { const p = d.p; p.x = this.at.x; p.y = this.at.y; p.z = this.at.z; p.h = d.v.h; if (p.pose !== 'sit') { p.pose = 'sit'; this.game.people.settle(p); } p.bench = true; p.feetUp = FEET_UP[d.v.spec.kind]; p.speed = 0; p.visible = true; }
+    for (const d of this.demo) if (!d.v.removed && seatSpot(d.v, d.seat, this.at)) { const p = d.p; p.x = this.at.x; p.y = this.at.y; p.z = this.at.z; p.h = d.v.h; if (p.pose !== 'sit') { p.pose = 'sit'; this.game.people.settle(p); } p.bench = true; sitIn(p, d.v, d.seat); p.speed = 0; p.visible = true; }
     // (The rental cycles' riders are drawn on every preset: there is no glass to see them through, and no other way to see who rides.)
     const st = ++this.stamp, eye = g.view ? g.view.pos : g.camera.position, r2 = OCC_R * OCC_R;
     const cand = this.cand, dist = this.dist;
@@ -169,7 +193,7 @@ export class Occupants {
       driverSpot(v, this.at);
       p.x = this.at.x; p.y = this.at.y; p.z = this.at.z; p.h = v.h;
       // A scooter's rider stands on the deck; a bike's sits on the saddle.
-      p.pose = v.spec.kind === 'scooter' ? 'stand' : 'sit'; p.bench = false; p.feetUp = FEET_UP[v.spec.kind]; p.speed = 0; p.visible = true; p.health = 100;
+      p.pose = v.spec.kind === 'scooter' ? 'stand' : 'sit'; p.bench = false; sitIn(p, v, -1); p.speed = 0; p.visible = true; p.health = 100;
     }
     this.drawn = cand.length;
   }

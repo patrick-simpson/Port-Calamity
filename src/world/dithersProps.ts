@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Game } from '../core/game';
 import { groundAt, streetSurface } from './plan';
-import { EXTRA } from './floraAssets';
+import { EXTRA, treeSeason } from './floraAssets';
+import { twigGeo } from './twigs';
 import { CAMPUS_BUILDINGS, CAMPUS_DRIVES, CAMPUS_FIELDS, CAMPUS_PATHS, campusFree } from './dithersPlan';
 import { LOOKOUT } from './dithersPond';
 
@@ -73,7 +74,7 @@ function meshTex(kind: 'chain' | 'net'): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
 }
 
-export interface CampusProps { setNight(n: number): void; dispose(): void }
+export interface CampusProps { setNight(n: number): void; update(): void; dispose(): void }
 
 export function buildCampusProps(game: Game, parent: THREE.Object3D, env: THREE.Texture | null): CampusProps {
   void game;
@@ -150,6 +151,8 @@ export function buildCampusProps(game: Game, parent: THREE.Object3D, env: THREE.
       }
     }
   }
+  /** The stand-in lawn trees' leafy crowns and their bare branches: one or the other is drawn. */
+  let leafy: THREE.InstancedMesh | null = null, bare: THREE.InstancedMesh | null = null;
   let bulbMat: THREE.MeshBasicMaterial | null = null;
   if (lampM.length) {
     const g = new G(), iron = 0x1f2a24;
@@ -217,10 +220,16 @@ export function buildCampusProps(game: Game, parent: THREE.Object3D, env: THREE.
       };
       const crown = mergeGeometries([lobe(0, 6.4, 0, 3.4), lobe(1.8, 5.4, 0.6, 2.4), lobe(-1.7, 5.6, -0.8, 2.5), lobe(0.3, 8.3, -0.3, 2.1)])!;
       const trunkG = new G(); trunkG.box(0, 1.8, 0, 0.45, 3.6, 0.45, 0x5a4330); trunkG.box(0.35, 4.2, 0, 0.2, 2.0, 0.2, 0x5a4330);
+      // In winter: three sprays of bare boughs out of the trunk's top (60 triangles a tree, where the crown is 320).
+      const spray = (y: number, r: number, ry: number, yaw: number): THREE.BufferGeometry => twigGeo().scale(r, ry, r).rotateY(yaw).translate(0, y + 0.6 * ry, 0);
+      const boughs = mergeGeometries([spray(3.4, 4.3, 3.4, 0), spray(3.4, 3.1, 4.3, 1.3), spray(4.3, 3.5, 2.4, 2.9)])!;
+      const bm = new THREE.InstancedMesh(boughs, std({ color: 0x52402f, roughness: 0.95, side: THREE.DoubleSide }), spots.length);
       const cm = new THREE.InstancedMesh(crown, std({ roughness: 0.9, flatShading: true }), spots.length), tm = new THREE.InstancedMesh(trunkG.geometry(), std({ vertexColors: true, roughness: 0.95 }), spots.length);
-      spots.forEach((m, i) => { cm.setMatrixAt(i, m); tm.setMatrixAt(i, m); cm.setColorAt(i, cols[i]); });
+      spots.forEach((m, i) => { cm.setMatrixAt(i, m); bm.setMatrixAt(i, m); tm.setMatrixAt(i, m); cm.setColorAt(i, cols[i]); });
       cm.instanceMatrix.needsUpdate = true; tm.instanceMatrix.needsUpdate = true; if (cm.instanceColor) cm.instanceColor.needsUpdate = true;
       cm.computeBoundingSphere(); tm.computeBoundingSphere(); put(cm); put(tm);
+      bm.instanceMatrix.needsUpdate = true; bm.computeBoundingSphere(); put(bm);
+      bm.visible = false; leafy = cm; bare = bm;
     }
   }
 
@@ -311,6 +320,7 @@ export function buildCampusProps(game: Game, parent: THREE.Object3D, env: THREE.
 
   return {
     setNight(n: number): void { if (bulbMat) bulbMat.color.setRGB(0.6 + 0.4 * n, 0.58 + 0.2 * n, 0.52 - 0.02 * n).multiplyScalar(0.55 + 2.2 * n); },
+    update(): void { if (leafy && bare) { bare.visible = treeSeason.u.value.y > 0.5; leafy.visible = !bare.visible; } },
     dispose(): void { for (const m of mats) m.dispose(); },
   };
 }

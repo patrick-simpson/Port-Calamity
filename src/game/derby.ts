@@ -149,7 +149,7 @@ export class Derby {
   /** Game time, ms: the round runs on the simulation's clock (stepped tests, a paused game). */
   private clk = 0;
 
-  private readonly ui = new DerbyUi();
+  private readonly ui = new DerbyUi(() => { this.podiumUntil = 0; });
   private crowd: Crowd | null = null;
   private plateMats: THREE.MeshStandardMaterial[] | null = null;
   private plateGeo: THREE.PlaneGeometry | null = null;
@@ -1053,10 +1053,12 @@ class DerbyUi {
   private readonly card: HTMLDivElement;
   private paT = 0;
 
-  constructor() {
+  /** shut: the results card was tapped (a phone has no G key). */
+  constructor(shut: () => void) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     this.paEl = document.body.appendChild(document.createElement('div')); this.paEl.id = 'dd-pa';
     this.card = document.body.appendChild(document.createElement('div')); this.card.id = 'dd-card';
+    this.card.addEventListener('click', (e) => { e.stopPropagation(); shut(); });
   }
 
   pa(text: string): void {
@@ -1075,7 +1077,7 @@ class DerbyUi {
     this.card.innerHTML = `<h2>${c.night ? 'DERBY NIGHT' : 'DEMOLITION DERBY'} · RESULTS</h2><div class="pod">${step(b, 46)}${step(a, 70)}${step(d, 30)}</div><table>`
       + c.rows.map((r) => `<tr class="${r.me ? 'me' : ''}"><td>${r.place}.</td><td>#${r.num}</td><td>${esc(r.name)}${r.me ? ' (you)' : ''}</td><td>${esc(r.how)}</td><td>${r.hits} hit${r.hits === 1 ? '' : 's'}</td><td>${r.me ? '$' + r.cash : ''}</td></tr>`).join('')
       + `</table>` + c.notes.map((n) => `<div class="n">${esc(n)}</div>`).join('')
-      + `<div class="f">${c.pay > 0 ? `You earned $${c.pay}. ` : ''}G to close.</div>`;
+      + `<div class="f">${c.pay > 0 ? `You earned $${c.pay}. ` : ''}Tap or press G to close.</div>`;
     this.card.style.display = 'block';
   }
 }

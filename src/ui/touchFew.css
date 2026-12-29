@@ -165,6 +165,12 @@
 #touch.few .t-tray .t-key.on { background: var(--bone); }
 #touch.few .t-tray .t-key svg { width: calc(var(--th) * 0.44); height: calc(var(--th) * 0.44); }
 #touch.few .t-tray .t-key small { font-size: calc(var(--u) * 0.195); letter-spacing: 0.03em; line-height: 1; }
+/* Held sideways at the wheel the lower row is three keys (touch.ts fillTray) and ends there, clear of the car's roof; the others go in the row over it.
+   (--tl: how many the upper row holds.) */
+@media (min-width: 561px) and (max-height: 520px) {
+  #touch.few .t-tray.low { width: calc((var(--tw) + var(--tg)) * var(--tl) - var(--tg) + 1px); }
+  #touch.few .t-tray.low .t-key.low3 { margin-left: calc((var(--tw) + var(--tg)) * (var(--tl) - 3)) !important; }
+}
 @media (prefers-reduced-motion: reduce) { #touch.few .t-tray .t-key { transition: none; transform: none; } }
 body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray .t-key { transition: none; transform: none; }
 
@@ -268,6 +274,13 @@ body.reduced-motion #touch.few .t-tray .t-key, body.acc-calm #touch.few .t-tray 
 }
 /* The radar and the turn line have the corner over MORE, so the tray opens beside them. */
 #touch.few.lefty .t-tray { flex-direction: row; right: auto; left: max(var(--traye), calc(var(--sl) + var(--he) * 12.6)); }
+/* (At the wheel its lower row is under the turn line, so that one starts at the edge like MORE.) */
+@media (min-width: 561px) {
+  #touch.few.lefty .t-tray.low { width: calc((var(--tw) + var(--tg)) * var(--tl) - var(--tg) + 1px); --in: 0px; }
+  #touch.few.lefty .t-tray.low.tuck { --in: calc(max(var(--traye), calc(var(--sl) + var(--he) * 12.6)) - var(--traye)); }
+  #touch.few.lefty .t-tray.low .t-key.low1 { margin-left: calc(var(--in) * -1) !important; }
+  #touch.few.lefty .t-tray.low .t-key.low3 { margin-left: 0 !important; margin-right: calc((var(--tw) + var(--tg)) * (var(--tl) - 3) + var(--in)) !important; }
+}
 
 /* ── Held upright ──────────────────────────────────────────────────────── */
 

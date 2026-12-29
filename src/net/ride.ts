@@ -17,8 +17,8 @@
 
 import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
-import { FEET_UP, PASSENGER_SEATS, isBoatKind } from '../ent/vehicleSpecs';
-import { seatSpot } from '../ent/occupants';
+import { PASSENGER_SEATS, isBoatKind } from '../ent/vehicleSpecs';
+import { seatSpot, sitIn } from '../ent/occupants';
 import { TRAIN_RIDE_BASE } from '../world/coach';
 import { FERRY_RIDE_BASE } from '../world/ferryRoute';
 import { PlayerEvent, PlayerMode, RIDE_OUT, SeatsWhy, decodeRide, decodeSeats, encodeRide, encodeSeats } from './protocol';
@@ -269,7 +269,7 @@ export class TownRide {
         c.seen = now;
         this.jolt(car, now);
         if (p.riding !== car) p.ride(car);   // (their car drawn afresh: a new ghost)
-        if (seatSpot(car, c.seat, this.at)) { const per = p.person; per.x = this.at.x; per.y = this.at.y; per.z = this.at.z; per.h = car.h; per.pose = 'sit'; per.bench = true; per.feetUp = FEET_UP[car.spec.kind]; per.speed = 0; }
+        if (seatSpot(car, c.seat, this.at)) { const per = p.person; per.x = this.at.x; per.y = this.at.y; per.z = this.at.z; per.h = car.h; per.pose = 'sit'; per.bench = true; sitIn(per, car, c.seat); per.speed = 0; }
         if (c.throwAt) { /* thrown: waiting for the crash to show here (above) */ }
         else if (!c.answered && now - c.at > ANSWER_MS) { this.stats.refused++; this.out('safe'); }
         else if (c.answered && now - c.listedAt > GRACE_MS) {
@@ -323,7 +323,8 @@ export class TownRide {
         if (!bus) { body.visible = false; continue; }
         body.visible = true;
         body.x = this.at.x; body.y = this.at.y; body.z = this.at.z; body.h = bus.h;
-        body.pose = 'sit'; body.bench = true; body.feetUp = false; body.speed = 0;
+        body.pose = 'sit'; body.bench = true; body.feetUp = false; body.drop = body.fit = undefined; body.speed = 0;
+        if (o.rideBus < TRAIN_RIDE_BASE && o.rideBus < FERRY_RIDE_BASE) sitIn(body, bus as Vehicle, o.rideSeat);
         o.x = this.at.x; o.y = this.at.y; o.z = this.at.z; o.h = bus.h;
         continue;
       }
@@ -332,7 +333,7 @@ export class TownRide {
       if (!car || !seatSpot(car, seat, this.at)) { body.visible = false; continue; }
       body.visible = true;
       body.x = this.at.x; body.y = this.at.y; body.z = this.at.z; body.h = car.h;
-      body.pose = 'sit'; body.bench = true; body.feetUp = FEET_UP[car.spec.kind]; body.speed = 0;
+      body.pose = 'sit'; body.bench = true; sitIn(body, car, seat); body.speed = 0;
       o.x = this.at.x; o.y = this.at.y; o.z = this.at.z; o.h = car.h;
     }
   }

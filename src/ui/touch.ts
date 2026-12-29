@@ -551,6 +551,7 @@ export class TouchUI {
   private flags(): void {
     const on = this.few && this.shown, b = document.body.classList;
     // Left-handed, on foot with something to fire: the stack reaches the radar, so what the HUD keeps under it goes beside it (hud.css).
+    b.toggle('pc-lowleft', on && touchPrefs.v.left && this.driving === true && !this.upright);
     b.toggle('pc-aside', on && touchPrefs.v.left && this.armed && !this.driving && !this.upright);
     b.toggle('pc-turn', on && this.turnOn);
   }
@@ -614,12 +615,20 @@ export class TouchUI {
 
   /** Put into MORE what is wanted now. Not while it is open: nothing may move under a thumb. */
   private fillTray(): void {
+    // At the wheel held sideways, three keys stand in the row next to MORE and the rest in the row over it: a fourth down there lay on the car's roof.
+    const n0 = this.trayKeys.reduce((c, k) => c + Number(this.wanted(k.id)), 0), low = this.driving === true && n0 > 3 && n0 < 10;
     let n = 0;
     for (const k of this.trayKeys) {
       const here = this.wanted(k.id);
       if (here !== k.el.classList.contains('here')) { k.el.classList.toggle('here', here); if (!here) this.dropKey(k); }
       if (here) n++;
+      k.el.classList.toggle('low1', low && here && n === 1);
+      k.el.classList.toggle('low3', low && here && n === 3);
     }
+    this.tray.classList.toggle('low', low);
+    // (Left-handed that row starts at the edge, but not if a key kept on the glass would stand on the weapon slip there.)
+    this.tray.classList.toggle('tuck', !(this.armed && this.trayKeys.some((k) => this.keeps(k.id))));
+    this.tray.style.setProperty('--tl', String(Math.max(4, n - 3)));
     this.tray.style.setProperty('--tc', String(this.driving ? (n > 8 ? 5 : 4) : n > 6 && !this.armed ? 4 : 3));
     this.moreKey.el.classList.toggle('gone', n === 0);
   }

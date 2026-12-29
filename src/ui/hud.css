@@ -1105,6 +1105,9 @@ body.pc-aside #hud.few .hud-turn { left: 10.3em; top: 4em; }
 body.pc-aside #hud.few .hud-vitals { top: 10.2em; }
 body.pc-aside.pc-tray #hud.few .hud-turn, body.pc-aside.pc-tray #hud.few .hud-vitals, body.pc-aside #hud.few.saytop .hud-turn { visibility: hidden; }
 
+/* Left-handed at the wheel, held sideways: MORE's lower row opens where the weapon slip is. */
+body.pc-lowleft.pc-tray #hud.few .hud-arm { visibility: hidden; }
+
 /* MORE is open over the notices: they wait. The station just tuned to has the top of the column to itself, clear of the tray. */
 body.pc-tray #hud.few .hud-toasts { visibility: hidden; }
 body.pc-tray #hud.few.tuned .hud-objective, body.pc-tray #hud.few.tuned .hud-timer, body.pc-tray #hud.few.tuned .hud-cc, body.pc-tray #hud.few.tuned .hud-place { display: none; }

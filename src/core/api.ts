@@ -192,6 +192,10 @@ export interface Person {
   bench?: boolean;
   /** With pose 'sit', in a car that sits low inside but stands high off the road: knees up and feet forward, so they stay above its floor. */
   feetUp?: boolean;
+  /** With pose 'sit' in a car: how far below the seat point the floor is, meters. The legs fold to put the soles on it, and a dress or skirt lies along the thighs instead of hanging. Unset: the old fixed pose. */
+  drop?: number;
+  /** With pose 'sit' in a car: drawn this much smaller (1: full size), so a tall head stays under a low roof. Unset: full size. */
+  fit?: number;
   /** Horizontal speed in m/s. Drives the stride rate. */
   speed: number;
   look: Look;

@@ -13,7 +13,9 @@
 //    when the town project is open, and takes nothing when it is not.
 // 6. Depot: the departure board matches the rail sim's next train (both ways) and is drawn live; the ticket window sells a
 //    ride (the fare is paid, the player comes out on the other platform); a ticket with no money is refused.
-// 7. The night: an open door glows; at noon, not; leaving drops it.
+// 7. The night: an open door glows; at noon, not; leaving drops it. The museum shuts at 20:00, and in high summer it is still
+//    broad daylight then (world/sky.ts keeps the light about an hour longer), so there its door must NOT glow; its glow is
+//    looked for in an autumn town, where 19:24 is dusk.
 
 import { boot } from '../pw.mjs';
 import fs from 'node:fs';
@@ -216,8 +218,9 @@ for (const id of ids) {
 for (const [id, hour] of [['library', 20.4], ['museum', 19.4], ['depot', 22]]) {
   await toDoor(id, hour);
   await t.step(20);
-  const n = await info();
-  check(n[id].facade, `${id}: at ${hour}:00 the open door glows`, JSON.stringify(n[id]));
+  const n = await info(), sky = await t.page.evaluate(() => ({ night: +window.__G.sky.night.toFixed(3), summer: window.__G.sky.phase === 'summer' }));
+  if (id === 'museum' && sky.summer) check(!n[id].facade && sky.night < 0.05, `${id}: at ${hour}:00 in high summer it is still day, no glow`, JSON.stringify([n[id], sky]));
+  else check(n[id].facade, `${id}: at ${hour}:00 the open door glows`, JSON.stringify([n[id], sky]));
   await t.game((g) => { g.setTime(12); g.step(30); });
   const d = await info();
   check(!d[id].facade, `${id}: at noon there is no glow`);
@@ -233,5 +236,16 @@ if (SHOTS) {
   await t.step(3); await t.shot('shots/cv_library_facade.png');
 }
 await t.close();
+{
+  const a = await boot({ query: 'net=0&stage=4&season=fall', width: 1100, height: 620 });
+  const r = await a.game((g) => {
+    const G = g.game, cv = G.todo.civic, w = cv.where('museum'), at = (h) => { g.setTime(h); g.teleport(w.x, w.z, 0); g.step(50); return cv.info().museum.facade; };
+    g.setWeather('clear');
+    return { noon: at(12), dusk: at(19.4), night: +G.sky.night.toFixed(3), shut: at(20.4) };
+  });
+  check(!r.noon && r.dusk && !r.shut, 'museum: in autumn the open door glows at 19.4:00, not at noon and not once it has shut', JSON.stringify(r));
+  if (a.errors.length) check(false, 'no page errors (autumn)', a.errors[0]);
+  await a.close();
+}
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED');
 process.exit(failed ? 1 : 0);

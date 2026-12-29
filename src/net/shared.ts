@@ -33,11 +33,12 @@
 import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import { angleDiff } from '../core/util';
-import { SPECS, fromWire, paintFromWire, wireKind } from '../ent/vehicleSpecs';
+import { SPECS, fromWire, paintFromWire, wireKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { paintOf } from '../ent/weapons';
 import { Ambient } from '../sim/ambient';
 import type { Anchor, RoadPed, Traffic } from '../sim/traffic';
 import {
+  PAINTS_HEADER_BYTES, decodePaints, encodePaints,
   CAR_HIT_BYTES, CAR_HIT_HZ, CRUISER_ON_DUTY, PlayerMode, TRAFFIC_CAR_BYTES, TRAFFIC_DAMAGE_SHIFT, TRAFFIC_HEADER_BYTES, TRAFFIC_MAX_CARS, ToHostKind, TrafficFlag, WORLD_HZ, WorldKind,
   DAMAGE_WRECK, blankTrafficCar, blankTrafficFrame, damageNibble, decodeCarHit, decodeTraffic, encodeCarHit, encodeTraffic, frameSender, type TrafficCar,
 } from './protocol';
@@ -67,6 +68,14 @@ const BURNT_MS = 250;
 
 /** A car's place in its kind's list of paints (a burnt one: the paint it had). */
 export function paintIndex(v: Vehicle): number { return Math.max(0, v.spec.colors.indexOf(paintOf(v))); }
+/** Its colour when that is not in its kind's list (a visitor's car, a paint job), so no paint number can say it; else -1. */
+export function oddPaint(v: Vehicle): number { const c = paintOf(v); return v.spec.colors.includes(c) ? -1 : c & 0xffffff; }
+
+/** The colour a record's kind and paint number mean. */
+function listColor(kind: number, paint: number): number {
+  const k = fromWire(kind, paint), colors = k ? SPECS[k].colors : [0];
+  return colors[paintFromWire(kind, paint)] ?? colors[0];
+}
 
 interface Sample { t: number; x: number; y: number; z: number; yaw: number; speed: number; steer: number; pitch: number; roll: number; flags: number }
 const blank = (): Sample => ({ t: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, steer: 0, pitch: 0, roll: 0, flags: 0 });
@@ -106,7 +115,7 @@ export class SharedTraffic {
   mode: 'local' | 'host' | 'guest' = 'local';
   /** The host's cars shown here, by their number on the wire. Empty unless a guest. */
   readonly cars = new Map<number, Shown>();
-  readonly stats = { framesSent: 0, bytesSent: 0, framesGot: 0, bytesGot: 0, adopted: 0, dropped: 0, takeovers: 0, handovers: 0, hitsSent: 0, hitBytesSent: 0, hitsGot: 0, hitsDone: 0 };
+  readonly stats = { framesSent: 0, bytesSent: 0, framesGot: 0, bytesGot: 0, adopted: 0, dropped: 0, takeovers: 0, handovers: 0, hitsSent: 0, hitBytesSent: 0, hitsGot: 0, hitsDone: 0, paintsSent: 0, paintBytesSent: 0 };
 
   private readonly traffic: Traffic | null;
   // Sending.
@@ -115,6 +124,9 @@ export class SharedTraffic {
   private force = true;
   private sendSeq = 0;
   private readonly sent = new Map<number, Sent>();
+  /** Cars in a colour outside their kind's list, by number (protocol.ts, Paints): as they are now, and as last told. */
+  private odd = new Map<number, number>();
+  private oddSent = new Map<number, number>();
   private readonly recs: TrafficCar[] = [];
   private readonly order: TrafficCar[] = [];
   private readonly still = new Uint8Array(TRAFFIC_MAX_CARS);
@@ -128,6 +140,9 @@ export class SharedTraffic {
   private readonly walkerPool: RoadPed[] = [];
   // Receiving.
   private readonly inFrame = blankTrafficFrame();
+  /** The same as the host tells it, and which host: a new one starts its own list. */
+  private readonly paints = new Map<number, number>();
+  private paintsFrom = 0;
   private seq = 0;
   private from = 0;
   private sendT = 0;
@@ -159,6 +174,8 @@ export class SharedTraffic {
   onAsk: ((buf: ArrayBuffer, now: number) => void) | null = null;
   /** Guest: this browser's car has struck a shared car that is not in the traffic frames. */
   onOtherHit: ((b: Vehicle, cvx: number, cvz: number, rx: number, rz: number) => void) | null = null;
+  /** Guest: is this record the town's copy of a car this player is sitting in (cars.ts)? Then it is not put on this street. */
+  onRecord: ((c: TrafficCar, kind: VehicleKind, color: number) => boolean) | null = null;
   /** The police's cars (police.ts). */
   police: CarOwner | null = null;
   /** The Fire Department's engines (sim/fire.ts): the same kind of owner, after the police. */
@@ -183,6 +200,8 @@ export class SharedTraffic {
   /** The service's clock, from its welcome (ms since 1970). now: this browser's clock at that moment. */
   welcome(serviceNow: number, now: number): void {
     if (Number.isFinite(serviceNow)) this.svcOff = serviceNow - now;
+    // (What a host said before this connection is about other cars by now; and the players' numbers start again with the service.)
+    this.paints.clear(); this.paintsFrom = 0;
   }
 
   /** Switch the lamps onto the town clock or back, and ease a guest's clock toward the host's. */
@@ -218,6 +237,9 @@ export class SharedTraffic {
   get sim(): Traffic | null { return this.traffic; }
 
   // ── Stage 2, step 3: one car changing between the host's and a player's (cars.ts) ──
+
+  /** Guest: when the host's last traffic frame came, performance.now(); -1 for none yet. */
+  get heardAt(): number { return this.lastArrive; }
 
   /** Guest: the number a shown car has in the traffic frames, or 0 when it is not one of them. */
   widOf(v: Vehicle): number { return this.byVeh.get(v)?.wid ?? 0; }
@@ -296,7 +318,9 @@ export class SharedTraffic {
       this.cars.clear();
       this.byVeh.clear(); this.struck.clear();
       this.stats.takeovers++;
+      tr.numberLeft();
     }
+    if (want === 'local') tr.outOfTown();
     if (want === 'host') { this.force = true; this.sendAt = 0; } else this.clearHost();
     this.onMode?.(was, want);
   }
@@ -307,6 +331,7 @@ export class SharedTraffic {
     if (tr) { tr.extra = []; tr.others = []; tr.walkers = []; }
     this.anchors.clear();
     this.sent.clear();
+    this.oddSent.clear();
     this.hitFrom.clear();
   }
 
@@ -344,8 +369,12 @@ export class SharedTraffic {
   private send(now: number): void {
     const tr = this.traffic as Traffic, recs = this.recs, sent = this.sent, seq = ++this.sendSeq;
     let n = 0;
+    const odd = this.odd;
+    odd.clear();
     const add = (wid: number, v: Vehicle, driverless: boolean, paint = -1): void => {
       if (n >= TRAFFIC_MAX_CARS) return;
+      const own = paint >= 0 ? -1 : oddPaint(v);
+      if (own >= 0) odd.set(wid, own);
       const r = recs[n] ?? (recs[n] = blankTrafficCar());
       n++;
       const sp = v.speed, ctl = v.ctl;
@@ -367,6 +396,7 @@ export class SharedTraffic {
     this.police?.each(add);
     this.fire?.each(add);
     tr.eachShared(add);
+    this.sendPaints();
     // Whole records first, then the numbers of the cars that have not moved since theirs.
     const order = this.order, still = this.still;
     let nFull = 0, nStill = 0;
@@ -392,6 +422,21 @@ export class SharedTraffic {
       this.force = false;
       this.stats.framesSent++; this.stats.bytesSent += len;
     }
+  }
+
+  /**
+   * Host: the cars whose colour no paint number says, before the frame that shows them. Nothing when nothing is new. An empty list
+   * goes out too when somebody arrives or this browser has just become the host: a guest may still have one from the last time.
+   */
+  private sendPaints(): void {
+    const odd = this.odd, was = this.oddSent;
+    let news = odd.size !== was.size || this.force;
+    if (!news) for (const [id, c] of odd) if (was.get(id) !== c) { news = true; break; }
+    if (!news) return;
+    const f = encodePaints(odd);
+    if (!this.conn.send(f)) return;
+    this.stats.paintsSent++; this.stats.paintBytesSent += f.length;
+    this.odd = was; this.oddSent = odd;
   }
 
   /**
@@ -428,6 +473,18 @@ export class SharedTraffic {
     this.cars.delete(s.wid);
     this.byVeh.delete(s.v);
     this.struck.delete(s.wid);
+  }
+
+  /** Guest: the host's list of cars in a colour of their own. */
+  private paintsFrame(buf: ArrayBuffer): void {
+    const from = frameSender(buf), had = this.paintsFrom === from ? new Set(this.paints.keys()) : null;
+    if (buf.byteLength < PAINTS_HEADER_BYTES || !decodePaints(buf, this.paints)) return;
+    this.paintsFrom = from;
+    for (const s of this.cars.values()) {
+      const own = this.paints.get(s.wid);
+      if (s.v.wreck || (own === undefined && !had?.has(s.wid))) continue;
+      s.v.color = own ?? listColor(s.kind, s.paint);
+    }
   }
 
   // ── Knocks: a guest's car against one of the host's ─────────────────────────
@@ -489,6 +546,7 @@ export class SharedTraffic {
     this.sync();
     // Only the host's, and only while this browser is showing them.
     if (this.mode !== 'guest' || frameSender(buf) !== this.conn.host) return;
+    if (what === WorldKind.Paints) { this.paintsFrame(buf); return; }
     if (what !== WorldKind.Traffic) { this.onWorld?.(buf, now); return; }
     const f = this.inFrame;
     if (!decodeTraffic(buf, f)) return;
@@ -528,8 +586,9 @@ export class SharedTraffic {
       // (Or the car shown is burnt out and this one is not: nothing mends a wreck.)
       if (s && s.v.wreck && (c.flags >> TRAFFIC_DAMAGE_SHIFT) < DAMAGE_WRECK) { this.unshow(s); s = undefined; }
       if (!s) {
-        const colors = SPECS[kind].colors;
-        const v = g.vehicles.spawn(kind, c.x, c.z, c.yaw, colors[paintFromWire(c.kind, c.paint)] ?? colors[0]);
+        const color = (this.paintsFrom === from ? this.paints.get(c.id) : undefined) ?? listColor(c.kind, c.paint);
+        if (this.onRecord?.(c, kind, color)) continue;
+        const v = g.vehicles.spawn(kind, c.x, c.z, c.yaw, color);
         g.vehicles.setShared(v, true);
         s = this.show(c.id, c.kind, c.paint, v);
         this.place(s, c, 0);

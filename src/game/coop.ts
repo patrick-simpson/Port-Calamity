@@ -114,7 +114,7 @@ export class Coop {
   private readonly invites = new Map<number, Invite>();
   private geoCache = new Map<number, Geo>();
   private uiAt = 0;
-  private readonly ui = new CoopUi();
+  private readonly ui = new CoopUi(() => { this.cardUntil = 0; });
 
   constructor(private readonly game: Game, private readonly markers: Markers,
     private readonly isFree: () => boolean, private readonly setBusy: (id: string | null) => void) {}
@@ -594,12 +594,14 @@ class CoopUi {
   private readonly cardEl: HTMLDivElement;
   private barKey = '';
 
-  constructor() {
+  /** shut: the card was tapped (a phone has no G key). */
+  constructor(shut: () => void) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     this.barEl = document.body.appendChild(document.createElement('div')); this.barEl.id = 'co-bar';
     this.label = this.barEl.appendChild(document.createElement('span'));
     this.fill = this.barEl.appendChild(document.createElement('i')).appendChild(document.createElement('b'));
     this.cardEl = document.body.appendChild(document.createElement('div')); this.cardEl.id = 'co-card';
+    this.cardEl.addEventListener('click', (e) => { e.stopPropagation(); shut(); });
   }
 
   bar(b: { text: string; k: number } | null): void {
@@ -616,7 +618,7 @@ class CoopUi {
     if (!c) { this.cardEl.style.display = 'none'; return; }
     const esc = (s: string): string => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
     this.cardEl.innerHTML = `<h2>${esc(c.head)}</h2><h3>${esc(c.title)} · CO-OP</h3><table>${c.rows.map((r) => `<tr class="${r.me ? 'me' : ''}"><td>${esc(r.role)}</td><td>${esc(r.name)}${r.me ? ' (you)' : ''}</td><td>${c.pay > 0 ? `$${c.pay}` : ''}</td></tr>`).join('')}</table>`
-      + `<div class="n">${esc(c.note)}</div><div class="f">${c.pay > 0 ? `Everybody on the crew was paid $${c.pay}. ` : ''}G to close.</div>`;
+      + `<div class="n">${esc(c.note)}</div><div class="f">${c.pay > 0 ? `Everybody on the crew was paid $${c.pay}. ` : ''}Tap or press G to close.</div>`;
     this.cardEl.style.display = 'block';
   }
 }

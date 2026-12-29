@@ -150,11 +150,13 @@ try {
   let D = null;
   {
     const label = 'C (host) leaves mid chase';
+    // (A cannot host from here on, not only once D is in: starting a fourth page slows this machine so much that the town
+    // often went back to A, the quicker one, and C had nothing left to leave behind.)
+    await A.pin(true);
     D = await S.visitor('D', S.viaMain);
     await D.pin(true);
     await D.go(SPOT.x - 6, SPOT.z + 3, Math.PI / 2);
     n = await D.until((x) => x.status === 'online' && x.count === 4, 60000);
-    await A.pin(true);
     r = await rolesSoon([A, B, C, D], 60000);
     check(!!n && !!r && r.host === C, 'D joins: four in town, C still the host', await modes([A, B, C, D]));
     await keepWanted(B);

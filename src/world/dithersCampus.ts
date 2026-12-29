@@ -613,6 +613,6 @@ export function buildDithersCampus(game: Game, mats: CityMaterials, parent: THRE
 
   return {
     setNight(n: number): void { wallMat.emissiveIntensity = mats.facade[1].emissiveIntensity; setHeroNight(n); props.setNight(n); },
-    update(): void { const e = (mats.flat as THREE.MeshStandardMaterial).envMap ?? null; if (wallMat.envMap !== e) { wallMat.envMap = e; solidMat.envMap = e; } },
+    update(): void { props.update(); const e = (mats.flat as THREE.MeshStandardMaterial).envMap ?? null; if (wallMat.envMap !== e) { wallMat.envMap = e; solidMat.envMap = e; } },
   };
 }

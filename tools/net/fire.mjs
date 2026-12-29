@@ -564,7 +564,9 @@ try {
       const goneG = await G.when((g, [x, z]) => g.vehicles.list.some((v) => v.wreck && Math.hypot(v.x - x, v.z - z) < 140) ? null : true, [SPOT.x, SPOT.z], 20000);
       if (!gone && (await roles([A, B]))?.host !== H) { detail = 'the host changed'; continue; }
       done = true;
-      check(kept.length === before.length && keptG.length === before.length, 'with the host far away and a guest still near, the wrecks stay', `${before.length} wreck(s) near the spot; 8 s after the host left: host ${kept.length}, guest ${keptG.length}`);
+      // (Every one of them, by its place. The number may grow: since Dec 24 a burning car sets light to the one parked behind it.)
+      const still = (l) => before.filter((o) => l.some((k) => Math.hypot(k.x - o.x, k.z - o.z) < 3)).length;
+      check(still(kept) === before.length && still(keptG) === before.length && kept.length === keptG.length, 'with the host far away and a guest still near, the wrecks stay', `${before.length} wreck(s) near the spot; 8 s after the host left: host ${still(kept)} of them, guest ${still(keptG)}; wrecks there now: host ${kept.length}, guest ${keptG.length}`);
       check(gone === true && goneG === true, 'once nobody is near they are tidied away, on both screens', `host: ${gone === true ? 'gone' : JSON.stringify(await H.ask(wrecksNear, [SPOT.x, SPOT.z, 140]))}; guest: ${goneG === true ? 'gone' : JSON.stringify(await G.ask(wrecksNear, [SPOT.x, SPOT.z, 140]))}`);
     }
     if (!done) check(false, 'a wreck is tidied away once nobody is near', `the last: ${detail}`);
@@ -637,7 +639,8 @@ try {
     const pe = p ? await E.ask(downAt, [p.x, p.z]) : null;
     check(!!p && pe === false && nd2.props.sent === 0 && ne2.props.got === 0, 'a prop knocked over there stays private', p ? `a ${p.kind} down on D: ${await D.ask(downAt, [p.x, p.z])}, on E: ${pe}; prop events sent by D: ${nd2.props.sent}` : 'no prop standing on both screens to try');
     check(dw.length === 1 && ew.length === 0, 'and so does the wreck: it is left on its owner\'s screen alone', `wrecks: D ${JSON.stringify(dw)}, E ${JSON.stringify(ew)}`);
-    const toHost = (t) => Object.keys(t.out.n).filter((k) => k.startsWith('2.') || k.startsWith('4.') || k === '5' || k === '3.8');
+    // (4.200 is an offer to the town's leaderboard, net/leaderboard.ts: no word about a fire. Anything else to a host counts.)
+    const toHost = (t) => Object.keys(t.out.n).filter((k) => k.startsWith('2.') || (k.startsWith('4.') && k !== '4.200') || k === '5' || k === '3.8');
     check(toHost(D).length === 0 && toHost(E).length === 0 && nd2.traffic.mode === 'local' && ne2.people.mode === 'local', 'and nothing is sent to or by any host there', `kinds on the wire: ${[...new Set([...Object.keys(D.out.n), ...Object.keys(E.out.n)])].join(', ')}`);
     const errs2 = [...D.errors, ...E.errors];
     check(errs2.length === 0, 'no errors on the backup pages', errs2.slice(0, 2).join(' | ').slice(0, 300) || '"errors": []');

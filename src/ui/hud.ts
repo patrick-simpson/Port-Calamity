@@ -1471,7 +1471,7 @@ export class Hud implements HudApi {
     // Clock and weather.
     const mins = Math.floor(g.sky.hour * 60) % 1440;
     if (mins !== this.mins) { this.mins = mins; this.clock.textContent = clock12(mins); }
-    const w = g.sky.weather;
+    const w = g.sky.showing;
     // Item 45: the road's state rides on the weather word (wet in rain, black ice on a freezing night).
     const rc = roads.cond;
     if (w !== this.weather || rc !== this.roadCond) { this.weather = w; this.roadCond = rc; this.wx.textContent = (WEATHER_WORD[w] ?? w) + (rc === 2 ? ' · black ice' : rc === 1 ? ' · wet roads' : ''); this.wx.classList.toggle('fair', w === 'clear' && !rc); }
@@ -1564,7 +1564,7 @@ export class Hud implements HudApi {
       const p = g.player, name = g.plan.placeName(p.x, p.z);
       const street = OFF_GRID[name] ? '' : ', ' + g.plan.streetAt(p.x, p.z);
       this.pauseVals[0].textContent = name + street;
-      this.pauseVals[1].textContent = `${clock12(Math.floor(g.sky.hour * 60) % 1440).trim()}, ${(WEATHER_WORD[g.sky.weather] ?? '').toLowerCase()}`;
+      this.pauseVals[1].textContent = `${clock12(Math.floor(g.sky.hour * 60) % 1440).trim()}, ${(WEATHER_WORD[g.sky.showing] ?? '').toLowerCase()}`;
       this.pauseVals[2].textContent = cashText(Math.round(p.money * 100));
       const ar = Math.max(0, Math.ceil(p.armor)), heat = Math.ceil(clamp(p.heat, 0, 5));
       this.pauseVals[3].textContent = `${Math.max(0, Math.ceil(p.health))} of 100, ${ar > 0 ? 'padding ' + ar : 'no padding'}`;

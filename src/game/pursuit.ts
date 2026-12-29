@@ -94,7 +94,7 @@ export class Pursuit {
   /** The town's records as they stood at the start of the round: every screen's podium notes compare with these. */
   private recBefore: PursuitRecord | null = null;
 
-  private readonly ui = new PursuitUi();
+  private readonly ui = new PursuitUi(() => { this.podiumUntil = 0; });
   private readonly bars: Beacons;
   private voice: { v: Vehicle; s: Siren; g: GainNode; pan: StereoPannerNode } | null = null;
 
@@ -559,7 +559,8 @@ class PursuitUi {
   private keyText: string | null = '';
   private barKey = '';
 
-  constructor() {
+  /** shut: the results card was tapped (a phone has no G key). */
+  constructor(shut: () => void) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     this.barEl = document.body.appendChild(document.createElement('div')); this.barEl.id = 'hp-bar';
     this.label = this.barEl.appendChild(document.createElement('span'));
@@ -567,6 +568,7 @@ class PursuitUi {
     this.keyEl = document.body.appendChild(document.createElement('button')); this.keyEl.id = 'hp-key';
     this.keyEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.onKey(); });
     this.card = document.body.appendChild(document.createElement('div')); this.card.id = 'hp-card';
+    this.card.addEventListener('click', (e) => { e.stopPropagation(); shut(); });
     this.key(null);
   }
 
@@ -592,7 +594,7 @@ class PursuitUi {
     const esc = (s: string): string => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
     this.card.innerHTML = `<h2>HOT PURSUIT · RESULTS</h2><table>${c.rows.map((r) => `<tr class="${r.me ? 'me' : ''}"><td>${r.cop ? 'COP' : 'WANTED'}</td><td>${esc(r.name)}${r.me ? ' (you)' : ''}</td><td>${esc(r.how)}</td><td>$${r.cash}</td></tr>`).join('')}</table>`
       + c.notes.map((n) => `<div class="n">${esc(n)}</div>`).join('')
-      + `<div class="f">${c.pay > 0 ? `You earned $${c.pay}. ` : ''}G to close.</div>`;
+      + `<div class="f">${c.pay > 0 ? `You earned $${c.pay}. ` : ''}Tap or press G to close.</div>`;
     this.card.style.display = 'block';
   }
 }

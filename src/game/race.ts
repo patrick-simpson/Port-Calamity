@@ -91,7 +91,7 @@ export class Racing {
   private lastWall = 0;
   private awayT = 0;
   private leaderMs = 0;
-  private firstDoneWall = 0;
+  private firstDoneWall = 0; private meDoneWall = 0;
   private recBefore: TownRecord | null = null;
   private podiumUntil = 0;
   private lastResults: { id: number; name: string; place: number; total: number; best: number; how: number; cash: number }[] = [];
@@ -109,7 +109,7 @@ export class Racing {
 
   constructor(private readonly game: Game, private readonly markers: Markers, private readonly races: () => RaceDef[],
     private readonly isFree: () => boolean, private readonly setBusy: (id: string | null) => void) {
-    this.ui = new RaceUi();
+    this.ui = new RaceUi(() => { this.podiumUntil = 0; });
     this.gfx = new RaceGfx(game.scene);
     this.rivals = new Rivals(game);
   }
@@ -268,8 +268,13 @@ export class Racing {
   /** A race frame from another player (net/race.ts). */
   got(from: number, m: RaceWire): void {
     this.stats.got++;
-    const now = performance.now(), r = this.byIdx(m.route);
-    this.bets(from, m, r);
+    const r = this.byIdx(m.route);
+    // (An invitation is good for half a minute: its notice goes up before the one about betting on the same race.)
+    if (m.kind === RK.Call) { this.take(from, m, r); this.bets(from, m, r); } else { this.bets(from, m, r); this.take(from, m, r); }
+  }
+
+  private take(from: number, m: RaceWire, r: RaceDef | null): void {
+    const now = performance.now();
     if (m.kind === RK.Call) {
       if (from !== m.caller || !r) return;
       if (this.phase === 'joined' && this.caller === m.caller) { this.until = now + m.secs * 1000; return; }
@@ -402,7 +407,7 @@ export class Racing {
       if (this.rivals.count) this.rt += wall;
       this.tickRivals(dt);
       const all = [...this.racers.values()].every((x) => x.how) && this.rivals.allDone();
-      if (all || (this.leaderMs && now - this.firstDoneWall > (LATE_S + 20) * 1000)) this.podium();
+      if (all || (this.leaderMs && now - (this.rivals.count ? Math.max(this.firstDoneWall, this.meDoneWall) : this.firstDoneWall) > (LATE_S + 20) * 1000)) this.podium();
     } else if (this.phase === 'podium') {
       if (now > this.podiumUntil || g.input.eat('interact')) { this.ui.podium(null); this.phase = 'idle'; this.route = null; this.racers.clear(); this.rivals.clear(); }
     }
@@ -435,9 +440,9 @@ export class Racing {
   private tickRace(dt: number): void {
     const g = this.game, p = g.player, v = p.vehicle, me = this.racers.get(this.me) as Racer, r = this.route as RaceDef;
     if (!me) { this.end(); return; }
-    // Out of the car, dead, or a long way behind the winner: out.
+    // Out of the car, dead, or a long way behind the winner: out. (Rivals can wait: a careful player always has twice par.)
     if (!v) this.awayT += dt; else this.awayT = 0;
-    if (this.awayT > AWAY_S || !(p.health > 0) || (this.leaderMs && this.rt > this.leaderMs + LATE_S * 1000)) { this.finish(me, 2); return; }
+    if (this.awayT > AWAY_S || !(p.health > 0) || (this.leaderMs && this.rt > Math.max(this.leaderMs + LATE_S * 1000, this.rivals.count ? r.par * 2000 : 0))) { this.finish(me, 2); return; }
     const k = me.count, c = this.cpAt(k), x = v ? v.x : p.x, z = v ? v.z : p.z;
     this.showCp(k);
     const n = r.cps.length, lap = Math.floor(k / n) + 1;
@@ -467,7 +472,7 @@ export class Racing {
     const total = how === 1 ? Math.round(this.rt) : 0;
     this.send({ kind: RK.Done, how, ms: total, lap: best });
     this.done(me, how, total, best);
-    this.phase = 'done';
+    this.phase = 'done'; this.meDoneWall = performance.now();
     this.game.hud.timer(null);
     this.game.hud.objective(how === 1 ? 'Finished. Waiting for the others.' : 'Out of the race.');
     if (how === 1) { beep(this.game, 1320, 0.4); this.stats.finished++; }
@@ -515,7 +520,7 @@ export class Racing {
   private end(): void {
     const was = this.phase;
     this.phase = 'idle'; this.route = null; this.racers.clear(); this.rivals.clear();
-    this.ui.lights(-1, ''); this.ui.panel(null);
+    this.ui.lights(-1, ''); this.ui.panel(null); this.ui.podium(null);
     this.game.hud.objective(null); this.game.hud.timer(null);
     if (was !== 'idle' && was !== 'podium') this.setBusy(null);
   }
@@ -744,10 +749,12 @@ class RaceUi {
   private readonly podEl: HTMLDivElement;
   private boardHtml = '';
 
-  constructor() {
+  /** shut: the results card was tapped (a phone has no G key). */
+  constructor(shut: () => void) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     const mk = (id: string): HTMLDivElement => { const d = document.createElement('div'); d.id = id; document.body.appendChild(d); return d; };
     this.lightsEl = mk('rc-lights'); this.boardEl = mk('rc-board'); this.podEl = mk('rc-pod');
+    this.podEl.addEventListener('click', (e) => { e.stopPropagation(); shut(); });
   }
 
   /** n: red lights lit (0..3), 4: all green; -1 hides. */
@@ -779,7 +786,7 @@ class RaceUi {
     const rows = c.rows.map((r) => `<tr class="${r.me ? 'me' : ''}"><td class="p${r.place}">${r.how === 1 ? ord(r.place) : 'DNF'}</td><td class="n">${esc(r.name)}${r.me ? ' (you)' : ''}</td><td>${r.how === 1 ? fmt(r.total) : 'out'}</td><td>${r.best ? 'lap ' + fmt(r.best) : ''}</td><td>${r.cash ? money(r.cash) : ''}</td></tr>`).join('');
     e.innerHTML = `<div class="chq"></div><h2>${c.solo ? 'TIME TRIAL' : 'RACE RESULTS'}</h2><div class="sub">${esc(c.title)} · par ${fmt(c.par)}</div><table>${rows}</table>`
       + c.notes.map((n) => `<div class="note">${esc(n)}</div>`).join('')
-      + `<div class="foot">${c.pay ? `You were paid ${money(c.pay)}. ` : ''}G to close.</div>`;
+      + `<div class="foot">${c.pay ? `You were paid ${money(c.pay)}. ` : ''}Tap or press G to close.</div>`;
     e.style.display = 'block';
   }
 }

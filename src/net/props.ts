@@ -28,7 +28,7 @@ import type { Game } from '../core/game';
 import type { Prop } from '../world/collide';
 import {
   PROPS_HEADER_BYTES, PROPS_MAX, PROP_BYTES, PROP_EVENT_MAX, PROP_MS,
-  decodeProp, decodeProps, encodeProp, encodeProps, frameSender, propKey, propKeyX, propKeyZ,
+  decodeProp, decodeProps, encodeProp, encodeProps, frameSender, propKey, propKeyNorthZ, propKeyX, propKeyZ,
 } from './protocol';
 import type { Connection } from './conn';
 import type { Remote } from './remote';
@@ -92,9 +92,10 @@ export class TownProps {
 
   /** The prop of this browser's that stands at that place, if it is still standing and is one that breaks. */
   private at(k: number): Prop | null {
-    const x = propKeyX(k), z = propKeyZ(k);
+    const x = propKeyX(k);
     this.found = null; this.foundD = NEAR;
-    this.game.col.forProps(x, z, NEAR, (p) => {
+    // (The number may mean a place in the far north or one in the south: whichever has something standing there.)
+    for (const z of [propKeyZ(k), propKeyNorthZ(k)]) this.game.col.forProps(x, z, NEAR, (p) => {
       if (!p.breakable && !p.hard) return;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < this.foundD) { this.foundD = d; this.found = p; }
@@ -124,7 +125,7 @@ export class TownProps {
     const host = m.id === this.conn.host;
     for (const k of m.keys) {
       // The host's traffic may be anywhere in town. A guest's car is where the guest is.
-      if (!host && (!r.seen || Math.hypot(propKeyX(k) - r.x, propKeyZ(k) - r.z) > REACH)) { st.refused++; continue; }
+      if (!host && (!r.seen || Math.hypot(propKeyX(k) - r.x, Math.min(Math.abs(propKeyZ(k) - r.z), Math.abs(propKeyNorthZ(k) - r.z))) > REACH)) { st.refused++; continue; }
       if (this.fell(k, m.vx, m.vz, false)) st.felled++;
     }
   }

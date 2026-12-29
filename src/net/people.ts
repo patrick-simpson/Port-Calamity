@@ -118,7 +118,7 @@ export class TownPeople {
   private readonly sent = new Map<number, Sent>();
   private readonly recs: PedRec[] = [];
   private readonly scratch = blankPed();
-  private readonly out = new Uint8Array(PEOPLE_HEADER_BYTES + PEOPLE_MAX * PED_BYTES);
+  private readonly out = new Uint8Array(PEOPLE_HEADER_BYTES + PEOPLE_MAX * PED_BYTES + Math.ceil(PEOPLE_MAX / 8));
   // Guest.
   private readonly shown = new Map<number, Shown>();
   private readonly byBody = new Map<Person, Shown>();

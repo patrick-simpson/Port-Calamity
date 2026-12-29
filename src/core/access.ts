@@ -121,6 +121,7 @@ export function chunks(text: string): string[] {
 class Subtitles {
   private q: Cue[] = [];
   private cur: Cue | null = null;
+  private shownAt = 0;
   private shownUntil = 0;
   /** For the tests: lines taken, pieces shown. */
   stats = { lines: 0, shown: 0, dropped: 0 };
@@ -145,13 +146,19 @@ class Subtitles {
   /** The piece to show now (null: none). The same object until it changes. */
   poll(now: number): Cue | null {
     if (this.cur && now >= this.shownUntil) this.cur = null;
-    if (this.cur) return this.cur;
     for (let i = this.q.length - 1; i >= 0; i--) if (this.q[i].end <= now) { this.q.splice(i, 1); this.stats.dropped++; }
     let pick: Cue | null = null;
     for (const c of this.q) if (c.start <= now && (!pick || c.pri > pick.pri || (c.pri === pick.pri && c.start < pick.start))) pick = c;
+    if (this.cur) {
+      // Something that matters more has been said meanwhile (a police shout over the radio's host): it takes the strip, once
+      // this piece has been up long enough to be seen, and this one comes back after it if it is still being spoken.
+      // (Waiting its turn, a shout shorter than the host's sentence was over before it was ever shown.)
+      if (!pick || pick.pri <= this.cur.pri || now - this.shownAt < MIN_SHOW) return this.cur;
+      this.q.push(this.cur);
+    }
     if (!pick) return null;
     this.q.splice(this.q.indexOf(pick), 1);
-    this.cur = pick; this.shownUntil = Math.max(pick.end, now + MIN_SHOW); this.stats.shown++;
+    this.cur = pick; this.shownAt = now; this.shownUntil = Math.max(pick.end, now + MIN_SHOW); this.stats.shown++;
     return pick;
   }
 

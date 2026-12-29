@@ -26,6 +26,13 @@
 // last saw it. Standing cars are in the traffic frames, so a new host inherits them like the rest; the bits for the
 // parked cars every browser already has.
 //
+// Dropping out and coming back (Dec 24). A player whose connection falls away carries on alone among copies of the town's
+// cars, and may take one, or leave one. Back in town as a guest: the copy they are sitting in is the car, so the host is asked
+// to take the town's own off the street (a Take from somebody AT THE WHEEL of a car of that kind; an older host refuses, and
+// there are two, as before). The same goes for the car they were driving when they dropped out, which the host stood where it
+// last saw it, and for one of the town's moving cars they took, which drives on there with its driver in it (found by the
+// number it had, its kind and its colour). And a car they left in the street meanwhile is handed to the host like any other, once they are near it.
+//
 // Stage 3, step 4. A car that burns out under its player (or beside them, once they have run) is handed over the
 // same way, as a wreck: the Leave says "burnt out" in the damage it always carried, and the host stands a wreck
 // there, which nobody blows up a second time. So the town sees what is left of it for as long as the host keeps it.
@@ -44,14 +51,14 @@ import { angleDiff } from '../core/util';
 import { KINDS, SPECS, baseKind, fromWire, paintFromWire, wireKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { charCar } from '../ent/weapons';
 import {
-  CAR_HIT_HZ, CarClass, GRANT_BYTES, LEAVE_BYTES, LEFT_BYTES, PARKED_CHANGE_BYTES, PARKED_HEADER_BYTES, PARKED_MAX_CHANGES, PARKED_REFRESH_MS,
+  CAR_HIT_HZ, CarClass, GRANT_BYTES, LEAVE_BYTES, LEAVE_COLOR_BYTES, LEFT_BYTES, PARKED_CHANGE_BYTES, PARKED_HEADER_BYTES, PARKED_MAX_CHANGES, PARKED_REFRESH_MS,
   PARKED_TOWN_SHARE, PARK_HIT_BYTES, TAKE_BYTES, TRAFFIC_DAMAGE_SHIFT, ToHostKind, ToPlayerKind, TrafficFlag, WorldKind, Frame,
   DAMAGE_WRECK, blankTrafficCar, damageNibble, decodeGrant, decodeLeave, decodeLeft, decodeParkHit, decodeTake, encodeGrant, encodeLeave, encodeLeft, encodeParkHit,
   encodeTake, frameSender, type TrafficCar,
 } from './protocol';
 import type { Connection } from './conn';
 import type { Remote } from './remote';
-import { paintIndex, type SharedTraffic } from './shared';
+import { oddPaint, paintIndex, type SharedTraffic } from './shared';
 
 /** A parked car further than this from its place (meters, |dx| + |dz|), or turned more than that (radians), has been moved. */
 const MOVED = 0.15, TURNED = 0.03;
@@ -81,9 +88,20 @@ const BOLT_NEAR = 40, BOLT_FRONT = 140;
 /** Unattended Bolts away from the bay kept at most; the oldest unseen one goes beyond that. */
 const BOLT_SPARES = 3;
 
+/** Back in town: a car of the town's this near where this player last had theirs, of its kind and colour, is that car. Meters, and seconds of the speed it had. */
+const COPY_REACH = 4, COPY_S = 1.5;
+/** How often the host is asked for such a copy, ms, and how many times. */
+const COPY_MS = 1000, COPY_ASKS = 20;
+/** This many of the host's frames after coming back, every car the town has has been told. */
+const COPY_FRAMES = 20;
+/** Cars left while away: handed over once this player is this near (the host believes 60 m), and at most this many of them. */
+const AWAY_REACH = 45, AWAY_MAX = 24;
+
 type Mode = 'local' | 'host' | 'guest';
 interface Pending { v: Vehicle; cls: number; n: number; at: number; refused: boolean }
-interface Handed { id: number; token: number; car: TrafficCar; health: number; wreck: boolean; at: number }
+interface Handed { id: number; token: number; car: TrafficCar; health: number; color: number; wreck: boolean; at: number }
+/** A car of this player's that the town may have too: where the town has it, and its number or place once that is known (-1). was: the number it was driven under (0: it stood). */
+interface Copy { v: Vehicle; cls: number; n: number; was: number; kind: VehicleKind; color: number; x: number; z: number; reach: number; asks: number; at: number }
 interface Stray { id: number; kind: VehicleKind; color: number; x: number; z: number; h: number; at: number }
 
 export class TownCars {
@@ -93,6 +111,8 @@ export class TownCars {
     /** Guest: cars asked for, granted, refused, and bytes of asking. Host: asked of it, given, refused, and bytes of answers. */
     asks: 0, grants: 0, refusals: 0, askBytes: 0, asked: 0, given: 0, refused: 0, answerBytes: 0,
     /** Cars handed to the host on getting out, and numbers received for them; host: cars stood for a leaver, and for somebody who dropped out. */
+    /** Guest: the town's copies of cars this player had, asked for and gone; cars left while away and handed over. */
+    copyAsks: 0, copiesGone: 0, awayHanded: 0,
     leaves: 0, lefts: 0, leaveBytes: 0, stood: 0, strays: 0, twins: 0,
     parkHitsSent: 0, parkHitsDone: 0,
     /** Host: why the last ask was refused (for the tests' failure lines). */
@@ -123,6 +143,13 @@ export class TownCars {
   private readonly struck = new Map<number, { vx: number; vz: number; rx: number; rz: number }>();
   private hitAt = 0;
   private slice = 0;
+  /** Cars this player has that the town may have as well, since coming back to it. */
+  private readonly copies: Copy[] = [];
+  private copyFrames = -1;
+  /** The car this player was driving when the town was last heard, and how fast. */
+  private wheel: { v: Vehicle; x: number; z: number; speed: number } | null = null;
+  /** Cars this player got out of with no town to give them to. */
+  private readonly away: Vehicle[] = [];
   // Anybody in town.
   private readonly rolling: { v: Vehicle; at: number }[] = [];
   private readonly rec = blankTrafficCar();
@@ -145,6 +172,7 @@ export class TownCars {
     shared.onTick = (now) => this.tick(now);
     shared.onWorld = (buf) => this.world(buf);
     shared.onAsk = (buf, now) => this.asked(buf, now);
+    shared.onRecord = (c, kind, color) => this.copyOf(c, kind, color);
     shared.onOtherHit = (b, cvx, cvz, rx, rz) => {
       const i = this.spotOf.get(b);
       if (i === undefined) return;
@@ -198,6 +226,8 @@ export class TownCars {
     this.struck.clear(); this.hitFrom.clear();
     this.changes.length = 0;
     this.handed.length = 0;
+    if (now === 'local') this.wentAway();
+    if (was === 'local') this.cameBack(now === 'guest'); else if (now === 'host') this.copies.length = 0;
     if (now === 'guest') {
       if (was === 'host') {
         // Still in town: the places stay as they are, and the cars in them are the new host's to push.
@@ -214,6 +244,7 @@ export class TownCars {
           this.unspot(i);
           // (Nor one a job of theirs is holding: held.ts.)
           if (v.driver !== 'player' && !v.held && !v.removed) vs.remove(v);
+          else if (!v.removed && this.town(s)) { this.copies.push(this.copy(v, CarClass.Parked, i, s.x, s.z, 0)); gone[i] = 1; continue; }
           v = null;
         }
         if (this.town(s)) vs.setShared(v ?? this.put(i), true);
@@ -247,6 +278,83 @@ export class TownCars {
       else this.put(i);
     }
     this.force = true;
+  }
+
+  // ── Dropping out of the town, and coming back to it ──────────────────────────
+
+  private copy(v: Vehicle, cls: number, n: number, x: number, z: number, speed: number): Copy {
+    return { v, cls, n, was: 0, kind: v.spec.kind, color: v.color, x, z, reach: COPY_REACH + Math.abs(speed) * COPY_S, asks: 0, at: 0 };
+  }
+
+  /** The town is gone. It may keep a car where it last saw this player drive, and one they had just got out of. */
+  private wentAway(): void {
+    const l = this.copies, w = this.wheel;
+    l.length = 0;
+    if (w && !w.v.removed) l.push(this.copy(w.v, CarClass.Traffic, -1, w.x, w.z, w.speed));
+    for (const { v } of [...this.lefts.values(), ...this.rolling]) if (!v.removed && w?.v !== v) l.push(this.copy(v, CarClass.Traffic, -1, v.x, v.z, v.speed));
+    for (const { v } of [...this.lefts.values(), ...this.rolling]) this.keepAway(v);
+    this.rolling.length = 0;
+    this.wheel = null;
+  }
+
+  private cameBack(guest: boolean): void {
+    const l = this.copies, tr = this.shared.sim, away = this.away;
+    this.copyFrames = this.shared.stats.framesGot;
+    // (As the host, this browser's streets are the town's: there is no other copy.)
+    if (!guest) l.length = 0;
+    else if (tr) for (const t of tr.taken) {
+      if (l.some((c) => c.v === t.v)) continue;
+      const c = this.copy(t.v, CarClass.Traffic, t.moving ? -1 : t.wid || -1, t.x, t.z, 0);
+      // (One that was moving is somewhere else by now, or its number is another car's: asked for only once it has been seen.)
+      if (t.moving) { c.was = t.wid; c.reach = 0; }
+      l.push(c);
+    }
+    if (guest && tr) for (const v of tr.left) this.keepAway(v);
+    if (tr) tr.taken.length = tr.left.length = 0;
+    if (!guest) for (const v of away.splice(0)) this.exited(v);
+  }
+
+  /** A car this player has left in the street where there is no town to give it to. */
+  private keepAway(v: Vehicle): void {
+    const l = this.away;
+    if (v.removed || v.held || l.includes(v)) return;
+    l.push(v);
+    if (l.length > AWAY_MAX) l.shift();
+  }
+
+  /** Guest: the host has a car this browser does not show. Is it the one this player has? Then it stays off this street. */
+  private copyOf(r: TrafficCar, kind: VehicleKind, color: number): boolean {
+    if (this.copies.length === 0 || (r.flags >> TRAFFIC_DAMAGE_SHIFT) >= DAMAGE_WRECK) return false;
+    const stands = (r.flags & TrafficFlag.Driverless) !== 0;
+    const c = this.copies.find((q) => q.cls === CarClass.Traffic && q.kind === kind && q.color === color && !q.v.removed
+      && (q.was > 0 ? q.was === r.id : stands && (q.n === r.id || Math.hypot(q.x - r.x, q.z - r.z) < q.reach)));
+    if (!c) return false;
+    if (c.v.driver === 'player' || c.v.held) { c.n = r.id; c.reach = 0; return true; }
+    // They have got out of it since: the town's is the car, and this one goes.
+    this.copies.splice(this.copies.indexOf(c), 1);
+    this.game.vehicles.remove(c.v);
+    return false;
+  }
+
+  /** Guest, every frame: ask the host for the copies, and hand over what was left in the street while the town was away. */
+  private settle(now: number): void {
+    const l = this.copies, st = this.stats, p = this.game.player, told = this.shared.stats.framesGot - this.copyFrames >= COPY_FRAMES;
+    for (let k = l.length - 1; k >= 0; k--) {
+      const c = l[k];
+      // The town has none of it: it is this player's alone, and goes to the town when they leave it, or now if they have.
+      if (c.v.removed || (c.n < 0 && told) || c.asks >= COPY_ASKS) { l.splice(k, 1); continue; }
+      if (c.n < 0 || this.shared.heardAt < 0 || now - c.at < COPY_MS) continue;
+      if (this.conn.send(encodeTake(c.cls, c.n))) { c.asks++; c.at = now; st.copyAsks++; st.askBytes += TAKE_BYTES; }
+    }
+    if (!told) return;
+    const a = this.away;
+    for (let k = a.length - 1; k >= 0; k--) {
+      const v = a[k];
+      if (v.removed || v.sunk || v.held || v.driver !== null) { a.splice(k, 1); continue; }
+      if (Math.hypot(v.x - p.x, v.z - p.z) > AWAY_REACH) continue;
+      a.splice(k, 1); st.awayHanded++;
+      this.exited(v);
+    }
   }
 
   // ── Host ───────────────────────────────────────────────────────────────────
@@ -319,6 +427,17 @@ export class TownCars {
       if (!a) return;
       this.stats.asked++;
       const r = this.remotes.get(a.id);
+      // From the wheel (Dec 24): "this car is the one I am in". They were out of town and are back in it.
+      if (r && r.seen && r.vehicle) {
+        const s = a.cls === CarClass.Parked && !this.gone[a.car] ? this.spots[a.car] : undefined;
+        const v = a.cls === CarClass.Traffic ? this.shared.findCar(a.car) : s && this.town(s) ? s.v : null;
+        // (With a driver in it, it is one they took while away: the traffic's own, in the very colour of theirs.)
+        const same = !!v && !v.wreck && v.spec.kind === r.kind && (v.driver === null || (v.driver === 'ai' && a.cls === CarClass.Traffic && v.color === r.color && tr.find(a.car) === v));
+        if (same && v) { if (s) this.lose(a.car, 0, 'taken'); else tr.give(v); vs.remove(v); this.stats.given++; } else { this.stats.refused++; this.stats.lastRefused = 'the asker is in another car'; }
+        this.conn.send(encodeGrant(a.id, a.cls, a.car, same, 100));
+        this.stats.answerBytes += GRANT_BYTES;
+        return;
+      }
       let ok = false, health = 100, why = !r ? 'nobody by that number' : !r.seen ? 'the asker is not shown here' : r.vehicle ? 'the asker is in a car' : '';
       // Somebody known, on foot, and near enough to have a hand on the door.
       if (r && r.seen && !r.vehicle) {
@@ -354,7 +473,7 @@ export class TownCars {
       if (!l || !KINDS[l.car.kind] || this.handed.length > 32) return;
       const r = this.remotes.get(l.id);
       if (!r || !r.seen || Math.hypot(l.car.x - r.x, l.car.z - r.z) > 60) return;
-      this.handed.push({ id: l.id, token: l.token, car: l.car, health: l.health, wreck: (l.car.flags >> TRAFFIC_DAMAGE_SHIFT) >= DAMAGE_WRECK, at: now });
+      this.handed.push({ id: l.id, token: l.token, car: l.car, health: l.health, color: l.color, wreck: (l.car.flags >> TRAFFIC_DAMAGE_SHIFT) >= DAMAGE_WRECK, at: now });
     }
   }
 
@@ -411,11 +530,15 @@ export class TownCars {
       const i = u8[o] | (u8[o + 1] << 8);
       if (i < spots.length) this.vanish(i, u8[o + 2]);
     }
+    const mine = this.copies;
     if (len - o < Math.ceil(spots.length / 8)) return;
     for (let i = 0; i < spots.length; i++) {
       const bit = (u8[o + (i >> 3)] >> (i & 7)) & 1;
       if (bit && !gone[i]) this.vanish(i, 0);
-      else if (!bit && gone[i]) {
+      else if (bit) { for (let k = mine.length - 1; k >= 0; k--) if (mine[k].cls === CarClass.Parked && mine[k].n === i) mine.splice(k, 1); }
+      else if (gone[i]) {
+        // (The one this player is sitting in: asked for, and not put there a second time.)
+        if (mine.some((c) => c.cls === CarClass.Parked && c.n === i)) continue;
         // Back in its place (a host that knows better than the last one).
         gone[i] = 0;
         if (this.town(spots[i]) && !spots[i].v) this.game.vehicles.setShared(this.put(i), true);
@@ -449,6 +572,12 @@ export class TownCars {
     if (what === ToPlayerKind.Grant) {
       const g = decodeGrant(buf);
       if (!g) return;
+      const own = this.copies.findIndex((c) => c.cls === g.cls && c.n === g.car);
+      if (own >= 0) {
+        // The town's copy of this player's own car: off the street everywhere now. (Refused: asked again, for a while.)
+        if (g.ok) { this.copies.splice(own, 1); this.stats.copiesGone++; }
+        return;
+      }
       const p = this.pending, mine = !!p && p.cls === g.cls && p.n === g.car;
       if (!g.ok) { this.stats.refusals++; if (mine && p) p.refused = true; return; }
       const v = mine && p ? p.v : g.cls === CarClass.Traffic ? this.shared.carOf(g.car) : this.spots[g.car]?.v ?? null;
@@ -486,7 +615,8 @@ export class TownCars {
 
   private exited(v: Vehicle): void {
     // (A car a mission or a job is holding stays its player's: held.ts.)
-    if (!this.shared.town || v.removed || v.sunk || v.held) return;
+    if (v.removed || v.sunk || v.held) return;
+    if (!this.shared.town) { this.keepAway(v); return; }
     if (this.granted && this.granted.v === v) this.granted = null;
     if (!this.rolling.some((r) => r.v === v)) this.rolling.push({ v, at: performance.now() });
   }
@@ -518,8 +648,10 @@ export class TownCars {
     r.x = v.x; r.y = v.y; r.z = v.z; r.yaw = v.h; r.speed = 0; r.steer = 0; r.pitch = v.pitch; r.roll = v.roll;
     r.flags = TrafficFlag.Driverless | (damageNibble(v.health, !!v.wreck) << TRAFFIC_DAMAGE_SHIFT);
     const token = this.tok = (this.tok + 1) & 0xff;
-    if (!this.conn.send(encodeLeave(token, r, v.health))) return;
-    this.stats.leaves++; this.stats.leaveBytes += LEAVE_BYTES;
+    // (A visitor's car taken for a drive, a paint job: the host stands it in the colour it has.)
+    const own = oddPaint(v);
+    if (!this.conn.send(encodeLeave(token, r, v.health, own))) return;
+    this.stats.leaves++; this.stats.leaveBytes += LEAVE_BYTES + (own >= 0 ? LEAVE_COLOR_BYTES : 0);
     // It is not this browser's to push about any more.
     this.game.vehicles.setShared(v, true);
     this.lefts.set(token, { v, at: now });
@@ -529,6 +661,12 @@ export class TownCars {
 
   update(now: number): void {
     const sh = this.shared, mode = sh.mode, vs = this.game.vehicles;
+    if (mode === 'host' || (mode === 'guest' && sh.heardAt >= 0 && now - sh.heardAt < 1000)) {
+      const v = this.game.player.vehicle, w = this.wheel;
+      if (!v) this.wheel = null;
+      else if (w) { w.v = v; w.x = v.x; w.z = v.z; w.speed = v.speed; } else this.wheel = { v, x: v.x, z: v.z, speed: v.speed };
+    }
+    if (mode === 'guest') this.settle(now);
     // Cars this player got out of: handed over once they stand still.
     const ro = this.rolling;
     for (let k = ro.length - 1; k >= 0; k--) {
@@ -570,7 +708,7 @@ export class TownCars {
       if (r && r.vehicle && now - l.at < GHOST_MS) continue;
       ha.splice(k--, 1);
       const kind = fromWire(l.car.kind, l.car.paint) ?? 'sedan', colors = SPECS[kind].colors;
-      const w = this.stand(kind, colors[paintFromWire(l.car.kind, l.car.paint)] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck);
+      const w = this.stand(kind, l.color >= 0 ? l.color : colors[paintFromWire(l.car.kind, l.car.paint)] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck);
       if (w) this.stats.stood++;
       if (r) { this.conn.send(encodeLeft(l.id, l.token, w)); this.stats.answerBytes += LEFT_BYTES; }
     }

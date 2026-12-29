@@ -63,6 +63,8 @@ try {
   await A.page.keyboard.up('KeyW');
   const seen = await C.until(async () => { const a = await C.remote(A.id), b = await C.remote(B.id); return a?.seen && b?.seen; });
   check(!!seen, 'C sees A and B in town');
+  // (Its script comes in a quiet moment after the start, core/game.ts: on a busy machine that takes a while.)
+  check(!!(await C.until(() => C.page.evaluate(() => !!window.__game.game.spectate), 60000)), 'watching is ready on C');
   await sleep(1500);
 
   // ── 1. Watch A ──

@@ -65,10 +65,11 @@ async function visitor(tag, query, size = [480, 270], again = false) {
   // What this page sends, counted on the wire itself. Binary: by kind, and ToHost frames by what they ask ('4.10' is
   // a Give, '4.11' a Mine). Text: every fact written, whole.
   t.out = { n: {}, bytes: {} };
-  t.facts = [];
+  // (Beside: the season and the leaderboard are facts of the town too since late November, with checks of their own.)
+  t.facts = []; t.beside = [];
   t.page.on('websocket', (ws) => ws.on('framesent', (f) => {
     const p = f.payload;
-    if (typeof p === 'string') { if (p.includes('"fact"')) t.facts.push(p); return; }
+    if (typeof p === 'string') { if (p.includes('"fact"')) (/"k":"(season|board)/.test(p) ? t.beside : t.facts).push(p); return; }
     if (p.length === 0) return;
     const k = p[0] === 2 || p[0] === 4 || p[0] === 5 ? `${p[0]}.${p[2]}` : String(p[0]);
     t.out.n[k] = (t.out.n[k] ?? 0) + 1; t.out.bytes[k] = (t.out.bytes[k] ?? 0) + p.length;
@@ -138,12 +139,12 @@ try {
 
   // ── 3. Nothing changes, nothing is sent ──
   {
-    const fa = A.facts.length, fb = B.facts.length, ga = wire(A, '4.10') + wire(A, '4.11'), gb = wire(B, '4.10') + wire(B, '4.11');
+    const sa = A.beside.length, sb = B.beside.length, fa = A.facts.length, fb = B.facts.length, ga = wire(A, '4.10') + wire(A, '4.11'), gb = wire(B, '4.10') + wire(B, '4.11');
     const [a0, b0] = await Promise.all([A.town(), B.town()]);
     await sleep(12000);
     const [a1, b1] = await Promise.all([A.town(), B.town()]);
     const sent = A.facts.length - fa + B.facts.length - fb + wire(A, '4.10') + wire(A, '4.11') - ga + wire(B, '4.10') + wire(B, '4.11') - gb;
-    check(sent === 0 && a1.factsGot === a0.factsGot && b1.factsGot === b0.factsGot, '12 s with nothing changing: no fact, Give or Mine from either', `sent ${sent}; facts heard A ${a1.factsGot - a0.factsGot}, B ${b1.factsGot - b0.factsGot}`);
+    check(sent === 0 && a1.factsGot - a0.factsGot <= B.beside.length - sb && b1.factsGot - b0.factsGot <= A.beside.length - sa, '12 s with nothing changing: no fact, Give or Mine from either', `sent ${sent} ${A.facts.slice(fa).concat(B.facts.slice(fb)).join(' ')}; facts heard A ${a1.factsGot - a0.factsGot}, B ${b1.factsGot - b0.factsGot}; beside ${A.beside.slice(sa).concat(B.beside.slice(sb)).join(' ') || 'nothing'}`);
     const moved = apart(a1.hour, a0.hour);
     check(moved > 0.12 && moved < 0.4 && apart(b1.hour, b0.hour) > 0.12, 'yet the hour has moved on by itself on both (about 0.2 game hours in 12 s)', `A ${f2(a0.hour)} to ${f2(a1.hour)}, B ${f2(b0.hour)} to ${f2(b1.hour)}`);
   }
@@ -324,7 +325,7 @@ try {
     await E.earn(30);
     await sleep(8000);
     const kinds = [...new Set([...Object.keys(E.out.n), ...Object.keys(F.out.n)])];
-    check(kinds.every((k) => k === '0' || k === '1' || k === '3') && E.facts.length + F.facts.length === 0, 'and nothing about hour, weather or bridge is sent there, points earned or not', `kinds on the wire: ${kinds.join(', ') || 'none'} (0 keepalive, 1 state, 3 event); facts ${E.facts.length + F.facts.length}`);
+    check(kinds.every((k) => k === '0' || k === '1' || k === '3' || k === '4.200') && E.facts.length + F.facts.length === 0, 'and nothing about hour, weather or bridge is sent there, points earned or not', `kinds on the wire: ${kinds.join(', ') || 'none'} (0 keepalive, 1 state, 3 event, 4.200 an offer to the leaderboard); facts ${E.facts.concat(F.facts).join(' ') || 'none'}`);
     const H = E, G = F;
     const t0 = Date.now();
     await H.setTime(7);

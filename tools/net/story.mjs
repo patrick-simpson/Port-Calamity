@@ -115,13 +115,14 @@ async function read(t, tries = 60) {
   }
   return t.todo();
 }
-/** PUT the car this player sits in near `at`, standing still, clear of walls and cars (as mission.mjs does). */
-const put = (t, at, reach = 7) => t.page.evaluate(async ([at, reach]) => {
+/** PUT the car this player sits in near `at`, standing still, clear of walls and cars (as mission.mjs does). by: { x, z, r }, and no farther than r from that. */
+const put = (t, at, reach = 7, by = null) => t.page.evaluate(async ([at, reach, by]) => {
   const g = window.__game.game, v = g.player.vehicle;
   if (!v) return null;
   const { groundAt, isWater } = await import('/src/world/plan.ts');
   const all = [...g.vehicles.list, ...g.vehicles.ghostList];
   const free = (x, z) => {
+    if (by && Math.hypot(x - by.x, z - by.z) > by.r) return false;
     if (isWater(x, z)) return false;
     const y = groundAt(x, z);
     for (const o of all) if (o !== v && !o.removed && Math.hypot(o.x - x, o.z - z) < 6.5) return false;
@@ -136,7 +137,7 @@ const put = (t, at, reach = 7) => t.page.evaluate(async ([at, reach]) => {
   g.vehicles.wake(v);
   g.cam.snap();
   return { x: +spot.x.toFixed(2), z: +spot.z.toFixed(2), far: +Math.hypot(spot.x - at.x, spot.z - at.z).toFixed(1) };
-}, [at, reach]);
+}, [at, reach, by]);
 
 const g1 = (c) => c.guest ? `${c.guest.who}'s ${c.guest.mission}, objective "${c.guest.objective ?? '(none)'}", timer ${c.guest.timer ?? 'none'}, ${c.guest.marks} marks (${c.guest.blips} blips, ${c.guest.targets} targets), people ${JSON.stringify(c.extras)}` : `not on a crew (last: ${c.lastEnd}, "${c.lastLine}")`;
 const STORY = (upTo) => (t) => t.page.evaluate((upTo) => { const d = window.__game.game.todo.save.data.missions; d.length = 0; for (let k = 1; k <= upTo; k++) d.push(`m0${k}`); }, upTo);
@@ -351,7 +352,8 @@ try {
     // Taxi.
     await ownCar(C, 'taxi');
     const started = await C.page.evaluate(() => window.__game.game.todo.jobs.startJob('taxi'));
-    const fare = await C.page.evaluate(() => { const j = window.__game.game.todo.jobs, r = j.rider; return r ? { x: +r.x.toFixed(2), z: +r.z.toFixed(2), top: r.look.top, skin: r.look.skin, hair: r.look.hair, dest: j.dest } : null; });
+    // (The shift is game/taxi.ts's since Nov 25: jobs.cab. This looked for the fare in the jobs themselves, and found nobody.)
+    const fare = await C.page.evaluate(() => { const j = window.__game.game.todo.jobs.cab, r = j.rider; return r ? { x: +r.x.toFixed(2), z: +r.z.toFixed(2), top: r.look.top, skin: r.look.skin, hair: r.look.hair, dest: j.dest } : null; });
     const [aj, bj] = await Promise.all([
       wait(async () => { const j = await jobsOf(A); const t = j.theirs.find((x) => x.id === cn.id); return t && t.rider ? t : null; }, 10000),
       wait(async () => { const j = await jobsOf(B); const t = j.theirs.find((x) => x.id === cn.id); return t && t.rider ? t : null; }, 10000),
@@ -384,11 +386,30 @@ try {
     await sleep(2500);
     const seen0 = tw ? await shownHeld(A, tw.x, tw.z) : null;
     check(towOk && !!tw && !!seen0 && seen0.d < 1.5, `${who}: a tow: the car to be towed is shown on A where C has it`, `C's: ${JSON.stringify(tw)}; on A: ${JSON.stringify(seen0)}`);
-    await put(C, { x: tw.x + Math.sin(tw.h) * 9, z: tw.z + Math.cos(tw.h) * 9 }, 2);
+    // (The game hooks within half the truck, half the car and 4.5 m (game/activities.ts tickTow): 9.5 m for the smallest car. Where
+    // the place in front of it is taken, another ANYWHERE round the car, but inside that. put() used to step up to 2 m farther off.)
+    const reach = await C.page.evaluate(() => { const g = window.__game.game, j = g.todo.jobs; return g.player.vehicle.hl + j.towed.hl + 4.5; });
+    const stood = await put(C, { x: tw.x + Math.sin(tw.h) * 8.5, z: tw.z + Math.cos(tw.h) * 8.5 }, 18, { x: tw.x, z: tw.z, r: reach - 0.5 });
+    const gap = stood ? Math.hypot(stood.x - tw.x, stood.z - tw.z) : 99;
     await wait(async () => (await towed(C))?.hooked, 15000);
     await A.go(tw.x + 20, tw.z + 20); await B.go(tw.x - 20, tw.z + 20);
     const hooked = await wait(async () => { const j = await jobsOf(A); const r = await remoteOf(A, cn.id); return j.hookedShown >= 1 && r && r.job === 'towing' ? j : null; }, 15000);
-    check(!!hooked && (await towed(C))?.hooked, `${who}: hooked: A puts the car behind C's truck (the Job frame says so) and C's tag says "towing"`, JSON.stringify(hooked ?? await jobsOf(A)));
+    check(!!hooked && (await towed(C))?.hooked, `${who}: hooked: A puts the car behind C's truck (the Job frame says so) and C's tag says "towing"`, `the truck stopped ${gap.toFixed(1)} m from it, within ${reach.toFixed(1)}; ${JSON.stringify(hooked ?? await jobsOf(A))}`);
+    // Facing the way with the most room: the truck was put down facing north whatever stood there, and now and then never moved.
+    const room = await C.page.evaluate(async () => {
+      const g = window.__game.game, v = g.player.vehicle, { groundAt } = await import('/src/world/plan.ts');
+      const all = [...g.vehicles.list, ...g.vehicles.ghostList].filter((o) => o !== v && !o.removed && o !== g.todo.jobs.towed);
+      let best = 0, far = -1;
+      for (let k = 0; k < 16; k++) {
+        const h = k / 16 * Math.PI * 2, s = Math.sin(h), c = Math.cos(h);
+        let d = 2;
+        for (let ok = true; ok && d < 90; d += 1) for (const w of [-1.5, 0, 1.5]) { const x = v.x + s * d + c * w, z = v.z + c * d - s * w; if (g.col.pointBlocked(x, z, groundAt(x, z) + 0.6) || all.some((o) => Math.hypot(o.x - x, o.z - z) < 3)) ok = false; }
+        if (d > far) { far = d; best = h; }
+      }
+      v.h = best; v.vx = v.vz = v.yawRate = 0; g.vehicles.wake(v);
+      return far;
+    });
+    await sleep(1000);
     // Drive with it on the hook, the cheap way and the old way, 6 s each: what the towed car costs C to show.
     const drive = async (cheap) => {
       await C.page.evaluate((cheap) => { window.__game.game.net.jobs.cheapTow = cheap; }, cheap);
@@ -407,7 +428,7 @@ try {
     await C.page.evaluate(() => { window.__game.game.net.jobs.cheapTow = true; });
     const ct = await C.car();
     check(cheap.bytes < old.bytes && !!onA && onA.d < 4, `${who}: on the hook, the towed car's moves are not sent: Held bytes in 6 s of driving ${cheap.bytes} (the old way: ${old.bytes}); A still draws it behind C's truck`,
-      `cheap ${JSON.stringify(cheap)}; old ${JSON.stringify(old)}; C's truck ${JSON.stringify(ct)}; the towed car on C ${JSON.stringify(tw)}, on A ${JSON.stringify(onA)}`);
+      `${room.toFixed(0)} m of clear way ahead; cheap ${JSON.stringify(cheap)}; old ${JSON.stringify(old)}; C's truck ${JSON.stringify(ct)}; the towed car on C ${JSON.stringify(tw)}, on A ${JSON.stringify(onA)}`);
     console.log(`      bytes: towing, 6 s of driving: Held ${cheap.frames} frames ${cheap.bytes} bytes now, ${old.frames} frames ${old.bytes} bytes the old way; Job frames over all three jobs on C: ${wire(C, '3.11') - w0.C} frames, ${wire(C, '3.11', 'bytes') - w0.Cb} bytes (14 a frame)`);
     await C.page.evaluate(() => window.__game.game.todo.jobs.stop('test'));
     await onFoot(C);

@@ -433,7 +433,7 @@ try {
   r = await rolesSoon([A, B, C], 40000);
   if (!r) throw new Error('three browsers, no host');
   {
-    const gone = r.host, goneId = r.hn.id, rest = r.guests, lists = r.gn.map((x) => x.people.people), took = r.gn.map((x) => x.people.adopted);
+    const gone = r.host, goneId = r.hn.id, rest = r.guests, lists = r.gn.map((x) => x.people.people), took = r.gn.map((x) => x.people.adopted), listed = Date.now();
     await leave(gone);
     let r2 = null;
     for (const end = Date.now() + 30000; Date.now() < end && !r2;) { const q = await roles(rest); if (q && q.hn.host !== goneId && q.hn.count === 2) r2 = q; else await sleep(150); }
@@ -441,9 +441,11 @@ try {
     if (!r2) throw new Error('nobody took over');
     const H = r2.host, G = r2.guests[0], hi = rest.indexOf(H), was = lists[hi];
     const now = r2.hn.people.people;
+    // (Failed 2 times in 7 on Dec 25 with the laptop very busy, and nothing in the line said why: hence the time and the rest of it.)
+    const secs = (Date.now() - listed) / 1000, same = now.filter((c) => was.some((o) => o.id === c.id && o.look === c.look)), hAt = await H.info();
     const kept = now.filter((c) => was.some((o) => o.id === c.id && o.look === c.look && dist(o, c) < 25)).length;
     const adopted = r2.hn.people.adopted - took[hi];
-    check(adopted >= was.length * 0.8 && kept >= was.length * 0.8, 'the new host carries on the people it was showing, where they were, under the same numbers', `${adopted} taken over, ${kept} of ${was.length} still there with the same number and look`);
+    check(adopted >= was.length * 0.8 && kept >= was.length * 0.8, 'the new host carries on the people it was showing, where they were, under the same numbers', `${adopted} taken over, ${kept} of ${was.length} still there with the same number and look; ${secs.toFixed(1)} s after the list was read, ${same.length} wherever they are, of ${now.length} out; ${H.tag} at ${hAt.x.toFixed(0)},${hAt.z.toFixed(0)}`);
     await sleep(8000);
     let cmp = { common: 0, wrong: 0, worst: 99, worstStill: 99 }, walking = 0, count = 0;
     for (let k = 0; k < 20; k++) {

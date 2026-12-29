@@ -237,6 +237,8 @@ export const KINDS = Object.keys(SPECS) as VehicleKind[];
  * (`paint` and up, `n` of them) where a record has a paint number. A page that knows them reads the car itself; an older one
  * reads the older kind and, not knowing the paint number, gives it that kind's first colour (it has `colors[paint] ?? colors[0]`).
  * The pickup has 6 paints of its own, the sedan 7, the C-Max 1, so 6..13 and 8..13 were free. 14 and 15 are still free on all three.
+ * (Dec 24) The bicycle and the scooter too: their own numbers, 16 and 17, do not fit in four bits and arrived as a sedan and a
+ * hatchback. They go as the hatchback with paints 6..14, so an older page still shows a hatchback; 15 is left.
  * Where a message has a whole byte for the kind it carries the older kind and one spare bit: kindCode / kindFrom.
  */
 interface Disguise { as: VehicleKind; paint: number; n: number }
@@ -245,6 +247,8 @@ const DISGUISE: Partial<Record<VehicleKind, Disguise>> = {
   f150: { as: 'pickup', paint: 6, n: 8 },
   outback: { as: 'sedan', paint: 8, n: 6 },
   rav4: { as: 'cmax', paint: 8, n: 6 },
+  bike: { as: 'hatch', paint: 6, n: 5 },
+  scooter: { as: 'hatch', paint: 11, n: 4 },
 };
 const DISGUISED = Object.keys(DISGUISE) as VehicleKind[];
 
@@ -285,32 +289,34 @@ export function kindFrom(index: number, real: boolean): VehicleKind | undefined 
  * is from the car's middle line, + toward the passenger side (the driver sits on the left); `along` is from the
  * driver's seat (+ forward); `up` raises the sitter above the kind's CUSHION.
  */
-const FRONT = (up = 0): [number, number, number] => [0.4, 0, up];
+const FRONT = (up = 0, w = 0.4): [number, number, number] => [w, 0, up];
 const REAR2 = (back: number, up = 0, w = 0.4): [number, number, number][] => [[-w, -back, up], [w, -back, up]];
 export const PASSENGER_SEATS: Record<VehicleKind, readonly (readonly [number, number, number])[]> = {
   sedan: [FRONT(), ...REAR2(0.92)],
-  hatch: [FRONT(), ...REAR2(0.85)],
+  hatch: [FRONT(), ...REAR2(0.85, 0, 0.34)],
   coupe: [FRONT()],
   muscle: [FRONT()],
   sports: [FRONT()],
   pickup: [FRONT(), [0, 0, 0]],
-  van: [FRONT(), [0.02, 0, 0]],
+  van: [[0.33, 0, 0], [-0.02, 0, 0]],
   taxi: [FRONT(), ...REAR2(0.92)],
   tow: [FRONT()],
-  bus: [[0.65, -1.6, 0], [-0.65, -1.6, 0], [0.65, -2.7, 0], [-0.65, -2.7, 0], [0.65, -3.8, 0], [-0.65, -3.8, 0], [0.65, -4.9, 0], [-0.65, -4.9, 0]],
+  // Four of the model's rows of benches (the driver sits at 4.04): the first stands on the front wheels' housings, and the rows
+  // whose feet would be in a housing or whose bench gives way to the back door are left empty.
+  bus: [[0.65, -1.12, 0.3], [-0.65, -1.12, 0.3], [0.65, -3.12, 0], [-0.65, -3.12, 0], [0.65, -4.12, 0], [-0.65, -4.12, 0], [0.65, -6.12, 0], [-0.65, -6.12, 0]],
   cruiser: [FRONT()],
-  bolt: [FRONT(), ...REAR2(0.88, 0, 0.48), [0, -0.88, 0]],
-  cmax: [FRONT(-0.02), ...REAR2(0.88, 0, 0.43), [0, -0.88, 0]],
+  bolt: [FRONT(0, 0.36), ...REAR2(0.88, 0, 0.4), [0, -0.88, 0]],
+  cmax: [FRONT(-0.02, 0.36), ...REAR2(0.88, 0, 0.43), [0, -0.88, 0]],
   // The runabout's passenger seat beside the helm and its stern bench; the jet ski's pillion behind the rider.
   speedboat: [[1.0, 0, 0], [0.5, -1.55, 0], [-0.2, -1.55, 0]],
   jetski: [[0.4, -0.6, 0.06]],
   train: [], bike: [], scooter: [],
-  // The officer's seat across the cab and the two forward-facing crew seats behind.
-  engine: [[0.85, 0, 0], [-0.55, -1.1, 0], [0.55, -1.1, 0]],
+  // The officer's seat across the cab and the two forward-facing crew seats behind, a step up over the wheels.
+  engine: [[0.55, 0, 0], [-0.55, -0.72, 0.17], [0.55, -0.72, 0.17]],
   // Two in front (the driver is one), three behind.
   f150: [FRONT(), ...REAR2(0.9, 0, 0.48), [0, -0.9, 0]],
-  outback: [FRONT(), ...REAR2(0.92, 0.09, 0.38), [0, -0.92, 0.09]],
-  rav4: [FRONT(), ...REAR2(0.86, 0, 0.48), [0, -0.86, 0]],
+  outback: [FRONT(0, 0.36), ...REAR2(0.92, 0.09, 0.38), [0, -0.92, 0.09]],
+  rav4: [FRONT(0, 0.36), ...REAR2(0.86, 0, 0.48), [0, -0.86, 0]],
 };
 
 /**
@@ -318,8 +324,8 @@ export const PASSENGER_SEATS: Record<VehicleKind, readonly (readonly [number, nu
  * draws drivers there, net/ride.ts passengers). Tuned by eye through the windows: heads under the roof lining.
  */
 export const CUSHION: Record<VehicleKind, number> = {
-  sedan: 0.42, hatch: 0.47, coupe: 0.33, muscle: 0.35, sports: 0.2, pickup: 0.8, van: 1.0, taxi: 0.45,
-  tow: 0.9, bus: 1.25, cruiser: 0.44, bolt: 0.55, cmax: 0.48,
+  sedan: 0.42, hatch: 0.47, coupe: 0.33, muscle: 0.35, sports: 0.2, pickup: 0.8, van: 0.8, taxi: 0.45,
+  tow: 0.9, bus: 0.85, cruiser: 0.44, bolt: 0.55, cmax: 0.48,
   // Above the waterline (a boat's y): the helm seat and the jet ski's saddle.
   speedboat: 0.46, jetski: 0.7, train: 2.6,
   // Saddle height; the scooter rider stands on the deck (its top, 0.19 m).
@@ -330,8 +336,36 @@ export const CUSHION: Record<VehicleKind, number> = {
 };
 /** Cars whose floor is closer than usual under the seat: whoever sits there has the feet further up and forward (Person.feetUp), or the shoes hang out below the sills. */
 export const FEET_UP: Partial<Record<VehicleKind, boolean>> = { outback: true, rav4: true };
-/** Seats this far behind the driver's door (the model's seat), meters: the tow truck's door line is ahead of its cab's seats. */
-export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75 };
+/**
+ * The top of the floor in the footwell of each car, meters above the road: where the soles of whoever sits there rest, and where
+ * the dashboard view's floor is (fx/cabView.ts). The cars tools/blender/cars.py builds have their floor a hair above the sill
+ * (sill + 0.012), but the bus has its cabin's own floor and the fire engine a raised one, a leg's length under its high seats; the five real cars' files (Bolt, C-Max, F-150, Outback, RAV4) were measured where their own floor panel is.
+ */
+export const FLOOR: Partial<Record<VehicleKind, number>> = {
+  sedan: 0.182, hatch: 0.182, coupe: 0.182, muscle: 0.182, sports: 0.142, taxi: 0.182, cruiser: 0.182,
+  pickup: 0.372, van: 0.312, tow: 0.512, bus: 0.45, engine: 0.95,
+  bolt: 0.215, cmax: 0.205, f150: 0.615, outback: 0.293, rav4: 0.325,
+};
+/** `?floor=0`: the cars as they were before the floors (legs on a fixed pose, no floor in the dashboard view): for side-by-side pictures. */
+export const NO_FLOOR = typeof location !== 'undefined' && new URLSearchParams(location.search).get('floor') === '0';
+/** How far below the sitter's seat point the floor is, for Person.drop (what the legs are folded to reach); undefined for a kind with no floor (boats, cycles). `up`: how much a seat is raised above the kind's cushion. */
+export function seatDrop(kind: VehicleKind, up = 0): number | undefined {
+  const f = NO_FLOOR ? undefined : FLOOR[kind];
+  // (Never further than a seat is high: whoever sits higher than that has a step under the feet, not legs hanging down.)
+  return f === undefined ? undefined : Math.min(0.46, CUSHION[kind] + up - f);
+}
+/**
+ * How high above the road the top of a head may be in each car, meters: in the front seats and in the back ones, a finger under
+ * the roof as it is drawn over that seat (measured by tools/cars/seated.mjs --roofs). Whoever is taller is fitted in: sitIn in
+ * ent/occupants.ts. The van, the bus and the fire engine have room for anybody.
+ */
+export const HEADROOM: Partial<Record<VehicleKind, readonly [number, number]>> = {
+  sedan: [1.43, 1.36], hatch: [1.47, 1.45], coupe: [1.29, 1.29], muscle: [1.325, 1.325], sports: [1.14, 1.14], pickup: [1.8, 1.8],
+  taxi: [1.38, 1.33], tow: [2.01, 2.01], cruiser: [1.36, 1.36],
+  bolt: [1.565, 1.56], cmax: [1.57, 1.595], f150: [1.885, 1.885], outback: [1.515, 1.575], rav4: [1.565, 1.63],
+};
+/** Seats this far behind the driver's door (the model's seat), meters: the tow truck's, the bus's and the fire engine's door line is ahead of the cab's seats. */
+export const SEAT_BACK: Partial<Record<VehicleKind, number>> = { tow: 0.75, bus: 0.57, engine: 1.2 };
 
 /**
  * THE SWITCH for the F-150, the Outback and the RAV4 in this page's own streets: on since Dec 23, 2026, when their models came in. Off, nothing

@@ -85,17 +85,27 @@ check(farSaid === 0, 'no bubble over somebody far away', `${f1.shown} shown, ${f
 // 3. Flinch
 await t.page.evaluate(([x, z]) => { window.__game.teleport(x - 30, z - 1.4, Math.PI / 2); window.__game.drive('sedan'); }, [LANE.x, LANE.z]);
 await t.game((g) => g.step(10));
-await ev(() => { for (const w of window.__X.P.walkers) { w.react = 0; w.cheer = 0; } });
-await ev(([x, z]) => { const P = window.__X.P; P.stand(x + 10, z + 0.6, 0, 120); }, [LANE.x, LANE.z]);
+// (The crowd of part 1 still stands along here, and two of them passed in the same moment made two flinches. They go away to the
+// end of the street, and it is counted by person: the one the car passes jumps back once, and not again before it is by.)
+await ev(([x, z]) => {
+  const P = window.__X.P, flinch = P.onFlinch;
+  let k = 0;
+  for (const w of P.walkers) { w.react = 0; w.cheer = 0; if (w.active && Math.abs(w.p.z - z) < 6 && Math.abs(w.p.x - x) < 45) w.p.x = x + 90 + k++ * 2; }
+  P.stand(x + 10, z + 0.6, 0, 120);
+  window.__one = P.walkers.find((w) => w.active && Math.abs(w.p.x - x - 10) < 0.1 && Math.abs(w.p.z - z - 0.6) < 0.1);
+  window.__flinched = [];
+  P.onFlinch = (w, v) => { window.__flinched.push(w === window.__one ? 'the one' : 'somebody else'); flinch(w, v); };
+}, [LANE.x, LANE.z]);
 const fl0 = (await stats()).flinches;
 await t.page.keyboard.down('KeyW');
 for (let i = 0; i < 40; i++) {
   await t.game((g) => g.step(12));
-  if ((await stats()).flinches > fl0) break;
+  if (await ev((x) => window.__X.G.player.vehicle.x > x + 16, LANE.x)) break;
 }
 await t.page.keyboard.up('KeyW');
 const fl1 = await stats();
-check(fl1.flinches === fl0 + 1, 'driving close past somebody makes them flinch, once', `${fl0} -> ${fl1.flinches}`);
+const who = await ev(() => window.__flinched);
+check(who.filter((w) => w === 'the one').length === 1 && fl1.flinches === fl0 + who.length, 'driving close past somebody makes them flinch, once', `${who.join(', ') || 'nobody'}; counted ${fl0} -> ${fl1.flinches}`);
 const cool = await ev(() => window.__X.P.walkers.filter((w) => w.react > 0).length);
 check(cool >= 1, 'the flinching person is on a reaction cooldown', String(cool));
 

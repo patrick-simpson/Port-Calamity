@@ -17,7 +17,7 @@
 
 process.env.TZ = 'America/New_York'; // Chromium takes its time zone from here
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -37,10 +37,11 @@ const check = (ok, what, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 
 // ── The local service ──
 const persist = mkdtempSync(path.join(tmpdir(), 'pc-notices-'));
-const child = spawn(path.join(serverDir, 'node_modules', '.bin', 'wrangler'),
-  ['dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', persist, '--show-interactive-dev-session=false', '--var', `TEST_BUDGET:${JSON.stringify(LIMITS)}`],
-  { cwd: serverDir, detached: true, stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } });
-const stopServer = () => { try { process.kill(-child.pid, 'SIGTERM'); } catch { /* gone */ } rmSync(persist, { recursive: true, force: true }); };
+const child = spawn(process.execPath, // (Its own script, not the .bin link: Windows cannot start that one.)
+  [path.join(serverDir, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', persist, '--show-interactive-dev-session=false', '--var', `TEST_BUDGET:${JSON.stringify(LIMITS)}`],
+  { cwd: serverDir, detached: process.platform !== 'win32', windowsHide: true, stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } });
+const treeKill = (pid) => { if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-pid, 'SIGTERM'); };
+const stopServer = () => { try { treeKill(child.pid); } catch { /* gone */ } try { rmSync(persist, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* still in use: a folder in temp */ } };
 const probe = async (q = '') => (await fetch(`${HTTP}/__test${q}`)).json();
 for (let i = 0; ; i++) {
   try { if ((await fetch(HTTP + '/')).ok) break; } catch { /* not up yet */ }
@@ -162,6 +163,8 @@ try {
   // A reload must not ask either: the resume time is remembered by the browser.
   const fresh = [];
   C.page.on('websocket', (ws) => { if (ws.url().startsWith(NET)) fresh.push(ws.url()); });
+  // (Playwright tells a late listener of the sockets the page had before: those are not new ones.)
+  await sleep(500); fresh.length = 0;
   await C.page.reload({ waitUntil: 'load' });
   await C.page.waitForFunction(() => window.__game && window.__game.ready, null, { timeout: 90000 });
   await C.page.evaluate(() => window.__game.start());
@@ -181,8 +184,8 @@ try {
     await sleep(5000);
     lay = await M.layout();
     const m = await M.net();
-    // (The one socket was opened while the page booted, before this script could listen for it: count the attempts.)
-    check(lay.shown && lay.inside && lay.overlaps.length === 0 && m.attempts === 1 && M.sockets.length === 0, 'a new visitor on a phone: one ask, the notice, and no more', `${m.attempts} attempt, ${JSON.stringify(lay)}`);
+    // (The one socket was opened while the page booted; an older Playwright does not tell of it: count the attempts.)
+    check(lay.shown && lay.inside && lay.overlaps.length === 0 && m.attempts === 1 && M.sockets.length <= 1, 'a new visitor on a phone: one ask, the notice, and no more', `${m.attempts} attempt, ${JSON.stringify(lay)}`);
     console.log('shot', await M.shot('shots/net/notice-rest-mobile.png'));
   }
   const own = (e) => /WebSocket connection to 'ws:\/\/127\.0\.0\.1/.test(e);

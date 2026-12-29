@@ -54,7 +54,11 @@ async function visitor(tag, query, size = [480, 270]) {
   t.tag = tag;
   // Binary frames this page sends, by kind (first byte): 2 is a World frame, 4 a ToHost frame.
   t.out = { 2: 0, 4: 0 };
-  t.page.on('websocket', (ws) => ws.on('framesent', (f) => { const p = f.payload; if (typeof p !== 'string' && p.length > 0 && p[0] in t.out) t.out[p[0]]++; }));
+  // (And what each ToHost frame was about: its third byte, protocol.ts ToHostKind.)
+  t.kinds = [];
+  // (And each knock it told of: which car, and how hard, m/s. protocol.ts encodeCarHit.)
+  t.knocks = [];
+  t.page.on('websocket', (ws) => ws.on('framesent', (f) => { const p = f.payload; if (typeof p !== 'string' && p.length > 0 && p[0] in t.out) { t.out[p[0]]++; if (p[0] === 4) { t.kinds.push(p[2]); if (p[2] === 1 && p.length === 10) t.knocks.push({ car: p[3], hard: Math.hypot(p.readInt16LE(4), p.readInt16LE(6)) / 100 }); } } }));
   t.net = () => t.page.evaluate(() => window.__game.net());
   t.info = () => t.page.evaluate(() => window.__game.info());
   t.until = async (fn, ms = 45000) => { const end = Date.now() + ms; for (;;) { const n = await t.net(); if (fn(n)) return n; if (Date.now() > end) return null; await sleep(200); } };
@@ -126,7 +130,9 @@ async function headOn(P, Q, where) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const x0 = where.x + attempt * 30, z = where.z;
     await P.go(x0, z, Math.PI / 2);
-    await Q.go(x0 + 44, z, -Math.PI / 2);
+    // (22 m apart, so that they meet at some 16 m/s between them. Above 22 a crash throws both drivers out of their cars
+    // (ent/player.ts DRIVER_THROW, since Dec 5), and then nobody is left to keep the throttle down; from 44 m it always did.)
+    await Q.go(x0 + 22, z, -Math.PI / 2);
     await Promise.all([P.page.evaluate(() => window.__game.drive('sedan')), Q.page.evaluate(() => window.__game.drive('sedan'))]);
     // Each must see the other in a car before they set off.
     const seen = async (t) => !!(await t.until((n) => n.remotes.some((r) => r.vehicle === 'sedan'), 20000));
@@ -160,12 +166,14 @@ async function headOn(P, Q, where) {
       if (pp && pq) { into = Math.max(into, pp.into, pq.into); looks++; }
     }
     const [cp, cq] = await Promise.all([P.car(), Q.car()]);
+    if (!cp || !cq) return { gone: true, top };
     return { into, looks, minTrue, minP, minQ, top, held, crossed, gap: cq.x - cp.x, sp: Math.max(Math.abs(cp.speed), Math.abs(cq.speed)), hp: cp.health, hq: cq.health, side: Math.max(Math.abs(cp.z - z), Math.abs(cq.z - z)) };
   }
   return null;
 }
 function judgeHeadOn(m, home) {
   if (!m) { check(false, `${home}: two players drive at each other and both are stopped`, 'the two never met'); return; }
+  if (m.gone) { check(false, `${home}: two players drive at each other and both are stopped`, `a driver was no longer in the car afterwards; top speed ${m.top.toFixed(1)} m/s`); return; }
   // (A sedan is about 4.5 m long: nose to nose the middles are that far apart. Through a car that is not solid the gap goes to 0 and negative.)
   check(!m.crossed && m.held >= HOLD_S && m.minTrue > 2.5 && m.gap < 30, `${home}: two players drive at each other and both are stopped`, `top speed ${m.top.toFixed(1)} m/s; then ${HOLD_S} s of full throttle on both sides and neither got through: never under ${m.minTrue.toFixed(1)} m middle to middle, ${m.gap.toFixed(1)} m apart at the end`);
   check(m.minP > 2.5 && m.minQ > 2.5, `${home}: and on each screen the other car was never driven into`, `nearest the other was drawn to this player's own car: ${m.minP.toFixed(1)} m on one screen, ${m.minQ.toFixed(1)} m on the other`);
@@ -270,6 +278,7 @@ try {
       await G.go(start.x, start.z, c.h + Math.PI / 2);
       await G.page.evaluate(() => window.__game.drive('sedan'));
       await G.page.keyboard.down('KeyW');
+      const told = G.knocks.length;
       let hit = false, guest = true, top = 0, nearest = 99;
       // (Game time runs several times slower than the wall here: frames are slow and a step is capped.)
       for (const end = Date.now() + 45000; Date.now() < end;) {
@@ -284,6 +293,13 @@ try {
       await G.page.keyboard.up('KeyW');
       if (!guest) { detail = 'the host changed in the middle'; continue; }
       if (!hit) { detail = `the guest never reached the car (nearest ${nearest.toFixed(1)} m)`; await G.go(hSpot.x + 4, hSpot.z + 1.5, 0); continue; }
+      // Was it that car? With cars all round, one in the next lane is at times in the way and takes the knock, and then nothing
+      // has happened to this one (Dec 25: 5 of 20 crashes; this looked at the untouched car and called it a fault). And a brush
+      // at under 3 m/s (ent/vehicle.ts HARD_HIT) does no damage to anybody's car, alone or in town. Either way: another try.
+      for (let k = 0; k < 20 && G.knocks.length === told; k++) await sleep(50);
+      const first = G.knocks[told];
+      if (!first || first.car !== c.id) { detail = `another car was in the way (${first ? first.car : 'none'} was struck, not ${c.id})`; console.log(`NOTE  ${detail}: another try`); await G.go(hSpot.x + 4, hSpot.z + 1.5, 0); continue; }
+      if (first.hard < 3.3) { detail = `the guest only brushed the car, at ${first.hard.toFixed(1)} m/s`; console.log(`NOTE  ${detail}: another try`); await G.go(hSpot.x + 4, hSpot.z + 1.5, 0); continue; }
       // The lamps may have changed while the guest drove up (game time crawls here): a car that had already set off
       // when it was struck is not the standing car this part is about. Look for another.
       const hk = (await H.net()).traffic.cars.find((k) => k.id === c.id);
@@ -316,7 +332,7 @@ try {
       if (after.h.mode !== 'host' || after.g.mode !== 'guest') { detail = 'the host changed in the middle'; continue; }
       done = true;
       const sent = after.g.hitsSent - before.g.hitsSent, bytes = after.g.hitBytesSent - before.g.hitBytesSent, dealt = after.h.hitsDone - before.h.hitsDone;
-      check(sent >= 1 && dealt >= 1 && G.out[4] >= sent, 'the guest told the host about the knock, and the host dealt it', `${G.tag} hit car ${c.id} (a ${c.kind}) at up to ${top.toFixed(1)} m/s: ${sent} report(s), ${bytes} bytes, ${dealt} dealt by ${H.tag}`);
+      check(sent >= 1 && dealt >= 1 && G.out[4] >= sent, 'the guest told the host about the knock, and the host dealt it', `${G.tag} hit car ${c.id} (a ${c.kind}) at up to ${top.toFixed(1)} m/s (${first.hard.toFixed(1)} m/s square on): ${sent} report(s), ${bytes} bytes, ${dealt} dealt by ${H.tag}`);
       check(sent <= 12, 'in a handful of small messages', `${sent} frames of 10 bytes for one crash`);
       check((sideH > 0.1 || turnH > 0.04) && healthH < 100, 'on the HOST\'s screen the car is knocked sideways and damaged', `${sideH.toFixed(2)} m sideways, turned ${turnH.toFixed(2)} rad, health ${healthH}`);
       check((sideG > 0.1 || turnG > 0.04) && healthG < 100, 'on the GUEST\'s screen the same car is knocked sideways and damaged', `${sideG.toFixed(2)} m sideways, turned ${turnG.toFixed(2)} rad, health ${healthG} (shown in steps of 5)`);
@@ -368,7 +384,9 @@ try {
     }
     [nd, ne] = await Promise.all([D.net(), E.net()]);
     check(rammed, 'on the backup a player rams a car of its own private traffic', `at up to ${top.toFixed(1)} m/s`);
-    check(D.out[4] === 0 && E.out[4] === 0 && D.out[2] === 0 && E.out[2] === 0 && nd.traffic.hitsSent === 0 && ne.traffic.hitsGot === 0, 'and nothing about it is sent: no ToHost frame, no World frame', `on the wire: ToHost ${D.out[4] + E.out[4]}, World ${D.out[2] + E.out[2]}`);
+    // (An offer to the town's leaderboard, kind 200 of net/leaderboard.ts, is no word about a crash: every other ToHost frame counts.)
+    const told = [...D.kinds, ...E.kinds].filter((k) => k !== 200);
+    check(told.length === 0 && D.out[2] === 0 && E.out[2] === 0 && nd.traffic.hitsSent === 0 && ne.traffic.hitsGot === 0, 'and nothing about it is sent: no ToHost frame about a car, no World frame', `on the wire: ToHost ${told.length} besides leaderboard offers, World ${D.out[2] + E.out[2]}; ToHost kinds ${[...D.kinds, ...E.kinds].join(', ') || 'none'}`);
   }
   judgeHeadOn(await headOn(D, E, { x: -340, z: 291.8 }), 'backup');
   {
