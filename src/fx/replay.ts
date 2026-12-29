@@ -248,6 +248,8 @@ export class Replay {
   private readonly looks: CarDamage[] = [];
   private readonly lookAt = new Float64Array(NC * 3).fill(-9);
   private partsUp = false;
+  /** Up to when (`wall`) the cars' engines have smoked. */
+  private smoked = 0;
   private readonly liveCars: (CarLive | null)[] = new Array<CarLive | null>(NC).fill(null);
   private readonly liveB: (BodyLive | null)[] = new Array<BodyLive | null>(NP).fill(null);
   private readonly liveBX = new Float32Array(NP * 3);
@@ -537,6 +539,7 @@ export class Replay {
     this.from = from; this.to = to; this.playT = from;
     this.rate = this.manual ? 1 : 0.8;
     this.lookAt.fill(-9);
+    g.fx.replaying(true); this.smoked = 0;
     this.wall = 0; this.shotT = 0; this.shotI = 0;
     this.shots = kind === 'manual' ? ['game', 'low', 'orbit', 'tv']
       : kind === 'crash' ? ['tv', 'low', 'orbit']
@@ -563,6 +566,7 @@ export class Replay {
     const g = this.game;
     this.playing = false;
     this.gap = true;
+    g.fx.replaying(false);
     this.hide();
     g.camera.fov = this.liveFov;
     g.camera.updateProjectionMatrix();
@@ -704,7 +708,8 @@ export class Replay {
 
   private pose(): void {
     const g = this.game, { i0, i1, a } = this.sample(this.playT);
-    const cf = this.carF, lc = this.liveC;
+    const cf = this.carF, lc = this.liveC, smoke = Math.min(0.1, this.wall - this.smoked), end = this.index(this.count - 1) * NC;
+    this.smoked = this.wall;
     for (let s = 0; s < NC; s++) {
       this.liveCars[s] = null;
       const r0 = this.carRef[i0 * NC + s], r1 = this.carRef[i1 * NC + s];
@@ -736,6 +741,12 @@ export class Replay {
         const run = Math.hypot(cf[B] - cf[A], cf[B + 2] - cf[A + 2]), slid = Math.hypot(cf[A + 8], cf[A + 9]) < 0.002 ? Math.hypot(cf[B + 8], cf[B + 9]) : 0;
         const met = slid > 0.01 ? Math.min(0.99, run / (run + slid)) : 0;
         c.then = this.look(s, A === q0 ? i0 : i1, B === q1 ? i1 : i0, Math.max(0, (k - met) / (1 - met)));
+        if (smoke > 0) {
+          // (Its health is not recorded: once it wears the damage it has now it has the health it has now, and before that it is well.)
+          let now = false;
+          for (let j = 0; j < NC; j++) now ||= this.carRef[end + j] === ref && this.carD[end + j] === this.carD[(A === q0 ? i0 : i1) * NC + s];
+          g.fx.replayCar(ref, smoke, now ? ref.health : 100, c.then === undefined ? (c as unknown as { dmg: CarDamage | null }).dmg : c.then);
+        }
       }
       c.steerAng = lerp(cf[A + 6], cf[B + 6], k);
       // The wheels turn with the recorded speed over recorded time.

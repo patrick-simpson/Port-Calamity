@@ -39,11 +39,11 @@ import { PARDONS_AT, PARDONS_RED, radarPrefs } from './hud';
 import { CASINO_MAP } from '../world/casinoSite';
 import { cloud } from '../core/cloud';
 import { FEW_KEYS, HIDEABLE, touchPrefs, viaMore, type TouchSize } from './touch';
-import { Wardrobe } from './wardrobe';
+import type { Wardrobe } from './wardrobe';
 import type { PlacesPanel } from './places';
-import { unlocksHtml } from './unlocksPage';
+import type { unlocksHtml } from './unlocksPage';
 import { outfits } from '../game/unlocksData';
-import { myLook, setMyLook } from '../game/looks';
+import { dressCar, myLook, onMyLook, setMyLook } from '../game/looks';
 import type { RaceBuilderPanel } from './raceBuilder';
 import { CAT_COLOR } from '../world/shopSigns';
 import type { Place } from '../world/business';
@@ -119,10 +119,12 @@ export class Menu {
   private ulMsg = '';
   private readonly labels: { text: string; x: number; z: number; vert: boolean }[] = [];
   private readonly districts: { text: string; x: number; z: number }[] = [];
+  // These four are null until their script has come (ui/latePanels.ts).
   /** The Wardrobe page (ui/wardrobe.ts): the player's own look and car. */
-  readonly wardrobe: Wardrobe;
+  private wardrobe: Wardrobe | null = null;
+  /** The Unlocks page (ui/unlocksPage.ts). */
+  private unlocksPage: typeof unlocksHtml | null = null;
   /** The Places panel on the map (ui/places.ts). */
-  /** Null until their script has come (ui/latePanels.ts). */
   private placesPanel: PlacesPanel | null = null;
   /** The Race Builder on the map (ui/raceBuilder.ts). */
   private rbPanel: RaceBuilderPanel | null = null;
@@ -164,7 +166,9 @@ export class Menu {
     this.canvas = root.querySelector('canvas') as HTMLCanvasElement;
     this.confirmEl = root.querySelector('.mn-confirm') as HTMLElement;
     this.buildLabels();
-    this.wardrobe = new Wardrobe(game, () => { this.tab = TABS.indexOf('Wardrobe'); game.setPaused(true); });
+    // The Garage goes with the player into every car they drive.
+    game.on('enter', (e) => dressCar(e.vehicle));
+    onMyLook(() => { const v = game.player.vehicle; if (v) dressCar(v); });
 
     root.addEventListener('click', (e) => {
       const t = e.target as HTMLElement, tab = t.closest<HTMLElement>('.mn-tab');
@@ -182,14 +186,14 @@ export class Menu {
       if (call) {
         const r = this.todo.unlocks.call(call.dataset.call as string);
         this.ulMsg = r.text;
-        if (r.ok) { this.resume(); this.game.hud.toast(r.text + ' Get in when you are ready.', 5); } else this.panes[6].innerHTML = unlocksHtml(this.todo.unlocks, this.ulMsg);
+        if (r.ok) { this.resume(); this.game.hud.toast(r.text + ' Get in when you are ready.', 5); } else this.drawUnlocks();
         return;
       }
       const wear = t.closest<HTMLElement>('[data-wear]');
       if (wear) {
         const o = outfits().find((q) => q.id === wear.dataset.wear);
         if (o && o.on) { const l = { ...myLook(), ...o.look, picked: true }; if (l.top === 3 || l.top === 4) l.jacket = 0; setMyLook(l); this.ulMsg = `You are wearing: ${o.name}.`; } else this.ulMsg = 'Not yet unlocked.';
-        this.panes[6].innerHTML = unlocksHtml(this.todo.unlocks, this.ulMsg);
+        this.drawUnlocks();
         return;
       }
       const cl = t.closest<HTMLElement>('[data-cloud]');
@@ -212,7 +216,7 @@ export class Menu {
     game.on('pause', (e) => { if (e.on) this.show(); else this.hide(); });
   }
 
-  /** The map's two panels: fetched once the title card can be lifted, or when the menu is first opened if that is sooner. */
+  /** The map's two panels, the Wardrobe and the Unlocks page: fetched once the title card can be lifted, or when the menu is first opened if that is sooner. */
   panels(): void {
     if (this.panelsAsked) return;
     this.panelsAsked = true;
@@ -222,8 +226,15 @@ export class Menu {
       const redraw = (): void => this.drawMap();
       this.placesPanel = new m.PlacesPanel(map, this.game, this.todo, { focus, redraw });
       this.rbPanel = new m.RaceBuilderPanel(map, this.game, this.todo, { focus, redraw, resume: () => this.resume() });
+      this.wardrobe = new m.Wardrobe(this.game, () => { this.tab = TABS.indexOf('Wardrobe'); this.game.setPaused(true); });
       if (this.open && this.tab === 0) { this.drawMap(); this.placesPanel.refresh(); }
-    }).catch((e: unknown) => { this.panelsAsked = false; console.warn('the map panels did not load', e); });
+      this.unlocksPage = m.unlocksHtml;
+      if (this.open && this.tab >= 5) this.setTab(this.tab);
+    }).catch((e: unknown) => {
+      this.panelsAsked = false;
+      for (const i of [5, 6]) this.panes[i].innerHTML = '<p class="mn-note">This page did not load. Check your connection, then open it again.</p>';
+      console.warn('the menu panels did not load', e);
+    });
   }
 
   // ── Opening and closing ────────────────────────────────────────────────────
@@ -254,7 +265,7 @@ export class Menu {
     if (!fade) this.root.classList.remove('wd');
     clearTimeout(this.bye);
     this.bye = window.setTimeout(() => this.root.classList.remove('bye', 'wd'), 170);
-    this.wardrobe.hide();
+    this.wardrobe?.hide();
     cancelAnimationFrame(this.raf);
   }
 
@@ -270,14 +281,27 @@ export class Menu {
     const wd = this.tab === TABS.indexOf('Wardrobe');
     this.root.classList.toggle('wd', wd && this.open);
     if (!this.open) return;
-    if (!wd) this.wardrobe.hide();
-    if (wd) this.wardrobe.show(this.panes[this.tab]);
+    if (!wd) this.wardrobe?.hide();
+    if (wd) {
+      if (this.wardrobe) this.wardrobe.show(this.panes[this.tab]);
+      else this.notYet();
+    }
     else if (this.tab === 0) { if (!this.fitted) this.fit(); this.drawMap(); this.placesPanel?.refresh(); }
     else if (this.tab === 1) this.panes[1].innerHTML = this.progressHtml();
     else if (this.tab === 2) this.panes[2].innerHTML = this.statsHtml();
     else if (this.tab === 3) this.panes[3].innerHTML = this.settingsHtml();
     else if (this.tab === 4) this.panes[4].innerHTML = this.controlsHtml();
-    else if (this.tab === 6) this.panes[6].innerHTML = unlocksHtml(this.todo.unlocks, this.ulMsg);
+    else if (this.tab === 6) this.drawUnlocks();
+  }
+
+  private drawUnlocks(): void {
+    if (this.unlocksPage) this.panes[6].innerHTML = this.unlocksPage(this.todo.unlocks, this.ulMsg); else this.notYet();
+  }
+
+  /** The Wardrobe or the Unlocks page was opened before its script came: it is drawn when it does. */
+  private notYet(): void {
+    this.panes[this.tab].innerHTML = '<p class="mn-note">One moment.</p>';
+    this.panels();
   }
 
   // ── Keys and pad ───────────────────────────────────────────────────────────

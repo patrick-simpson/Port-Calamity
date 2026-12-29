@@ -4,7 +4,6 @@
 // setting a waypoint (ui/menu.ts asks `active`). Nothing is typed: names come from a list. Big buttons for phones.
 // The race itself is game/raceBuilder.ts (turning checkpoints into a race) and game/race.ts (running it).
 
-import './raceBuilder.css';
 import type { Game } from '../core/game';
 import type { ThingsToDo } from '../game/index';
 import { distText, Navigator } from '../game/nav';

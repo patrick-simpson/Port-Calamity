@@ -2,7 +2,6 @@
 // Picking one centres the map on its door and sets the waypoint (the route and the turns come from game/nav.ts).
 // Works by touch: big rows, chips that scroll sideways, a tab that folds the panel away on a phone.
 
-import './places.css';
 import type { Game } from '../core/game';
 import type { ThingsToDo } from '../game/index';
 import { distText } from '../game/nav';

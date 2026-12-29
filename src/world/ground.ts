@@ -20,8 +20,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { MARKS, TILE_M } from './textures';
 import { signalState } from './signals';
 import type { LiveTrees, StandIn } from './liveTrees';
-import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, liveTrees, type FloraFile, type Planting, type Rect4 } from './floraAssets';
-import { DROPS, Sprays, TreeShade, lumps, leafGeo, leafMaterial, leafyFor } from './leafBlob';
+import { CELL, Cover, EXTRA, LAWN, TreeField, loadFlora, floraEnv, liveTrees, type FloraFile, type Planting, type Rect4 } from './floraAssets';
+import { DROPS, Sprays, layShade, lumps, treeShade, type TreeShade, leafGeo, leafMaterial, leafyFor } from './leafBlob';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RNG, TAU, clamp, hash2, noise2, smooth } from '../core/util';
 import { assets } from '../core/assets';
@@ -1033,7 +1033,7 @@ class Ground implements WorldPart {
     const flat = mats.flat;
     this.leafy = leafyFor(game.quality.name);
     this.crown = this.leafy ? [leafGeo(), leafMaterial()] : [blobGeo(), flat];
-    if (this.leafy) { this.shade = new TreeShade(); this.sprays = new Sprays(this.root); game.flip.mesh(this.sprays.mesh, true); }
+    if (this.leafy) { this.shade = treeShade(); this.sprays = new Sprays(this.root); game.flip.mesh(this.sprays.mesh, true); }
     this.trunks = new Inst(trunkGeo(), flat, WIDE_REGION, true);
     this.blobs = new Inst(...this.crown, WIDE_REGION, true);
     this.shades = this.newShades();
@@ -1140,8 +1140,14 @@ class Ground implements WorldPart {
 
   /** Low, with every tree planted: the models can be brought in from here on. */
   private growable(): void {
-    const pieces = this.pieces;
-    if (pieces) liveTrees.load = async () => { const m = await import('./liveTrees'); this.live = liveTrees.it = new m.LiveTrees(this.game, this.root, this.planted, pieces); };
+    const pieces = this.pieces, p = this.planted;
+    if (pieces) liveTrees.load = async () => {
+      // The college lawns' own (dithersProps.ts) stand after the ground's.
+      const n = p.kind.length;
+      for (const s of LAWN.pieces) pieces.push({ ...s, of: s.of + n });
+      p.kind.push(...LAWN.kind); p.m.push(...LAWN.m); p.c.push(...LAWN.c);
+      const m = await import('./liveTrees'); this.live = liveTrees.it = new m.LiveTrees(this.game, this.root, p, pieces);
+    };
   }
 
   private newShades(): Inst | null { return this.shade && new Inst(this.shade.geo, this.shade.mat, WIDE_REGION, true); }
@@ -1440,7 +1446,7 @@ class Ground implements WorldPart {
       if (road[3]) curb.quad(r.x0, y0, r.z0, r.x0, y0, r.z1, r.x0, CURB, r.z1, r.x0, CURB, r.z0, STONE, 0, 0, 1, 1, 0.78);
       ring(r1, r2, (x0, z0, x1, z1) => wf(surf.sidewalk, x0, z0, x1, z1, CURB, 0xffffff, TILE_M.sidewalk));
       const [kind, hex] = FILL[b.district];
-      wf(surf[kind], r2.x0, r2.z0, r2.x1, r2.z1, CURB, hex, tile[kind]);
+      wf(surf[kind], r2.x0, r2.z0, r2.x1, r2.z1, CURB, b.district === 'suburb' && this.game.quality.name === 'low' ? FILL.park[1] : hex, tile[kind]);
 
       // Working yards are never clean.
       if (b.district === 'industrial' || b.district === 'port' || b.district === 'arena') {
@@ -2568,13 +2574,13 @@ class Ground implements WorldPart {
     this.stood.push([sp, x, z]);
     let tint = -1;
     // What reaches out over the ground, and the height of its middle: the patch of shade.
-    let wide = 0, mid = 0;
+    let wide = 0, mid = 0, low = 1e9;
     const drops = this.leafy && sp !== 'palm' && sp !== 'cypress' && shape !== 'pine' && shape !== 'spruce' ? DROPS : 0;
     const blob = (dx: number, dy: number, dz: number, r: number, ry: number, hex: number): void => {
       if (tint < 0) tint = hex;
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
       this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, rng.range(0.9, 1.08), drops));
-      wide = Math.max(wide, Math.hypot(dx, dz) * 0.6 + r); mid = Math.max(mid, dy);
+      wide = Math.max(wide, Math.hypot(dx, dz) * 0.6 + r); mid = Math.max(mid, dy); low = Math.min(low, dy - 0.5 * ry);
     };
     let th = 3, tr = 0.25, bark = 0x6b4a36;
     const a = rng.range(0, TAU), ax = Math.cos(a), az = Math.sin(a);
@@ -2627,7 +2633,8 @@ class Ground implements WorldPart {
     }
     if (sp !== 'palm') {
       // The trunk runs a little way into the canopy so no gap opens between them.
-      xf(x, y, z, a, tr, th + 0.9, tr);
+      // (A leafy lump is smaller at heart than the plain one, so there the trunk goes up to where the lowest is solid.)
+      xf(x, y, z, a, tr, this.leafy ? Math.max(th + 0.9, low) : th + 0.9, tr);
       // (Under Low's plain light the browns came out as red as a new fence.)
       this.piece(this.trunks, x, z, this.trunks.add(x, z, this.leafy && bark !== 0xe6e2d6 ? 0x574b40 : bark));
       // The models are their species' own size; each stands a little off plumb, by where it is and not by the dice.
@@ -2637,7 +2644,7 @@ class Ground implements WorldPart {
     }
     if (this.shades) {
       if (sp === 'palm') { wide = 2.6 * k; mid = th; }
-      M.makeScale(wide * 1.15, mid, 1).setPosition(x, y + 0.29, z);
+      layShade(M.makeScale(wide * 1.15, mid, drops ? 2 : 1).setPosition(x, y + 0.29, z));
       this.shades.add(x, z);
     }
     this.game.col.addProp(x, z, tr + 0.08, y + 8, 'tree', false);

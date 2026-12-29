@@ -2,7 +2,6 @@
 // at a stool or booth, the short menu (click, tap, or press 1-5; Esc or G to leave the seat); at the dartboard, the timing bar
 // and the three throws (G, Space, Enter or the Throw button). Input is switched off while it is up, like the bet slip.
 
-import './nightPanel.css';
 import type { Game } from '../core/game';
 import type { Nightlife } from '../game/nightlife';
 import { DARTS } from '../game/nightData';

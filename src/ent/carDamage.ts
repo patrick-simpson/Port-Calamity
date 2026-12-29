@@ -46,6 +46,8 @@ const DOORS: Record<string, readonly [number, number, number]> = {
   muscle: [0.55, -0.68, 0.36], sports: [0.85, -0.31, 0.32], pickup: [1.02, -0.45, 0.58],
   bolt: [0.84, -0.21, 0.36], cmax: [0.85, -0.23, 0.33], f150: [1.22, 0, 0.48], outback: [0.87, -0.21, 0.36], rav4: [0.84, -0.2, 0.46],
 };
+/** The real cars whose grille stands down in a painted bumper (the VERT below). */
+export function smoothNose(kind: string): boolean { return kind === 'bolt' || kind === 'cmax' || kind === 'outback' || kind === 'rav4'; }
 export function doorOf(kind: string): readonly [number, number, number] { return DOORS[kind] ?? DOORS.sedan; }
 /** Bits in dent()'s `dropped` (1, 2 the bumpers): doors, bonnet, and 32 << wheel (front left, front right, rear left, rear right). */
 export const DROP_DOOR_L = 4, DROP_DOOR_R = 8, DROP_HOOD = 16, DROP_WHEEL = 32;
@@ -250,11 +252,11 @@ const _all = new Dents();
 /**
  * A car's row of the dent table (dentTex.ts), ROW_N numbers: half length, half width, the packed glass/lamp/bumper bits,
  * scrapes; where the windows begin, how many dents, the foot of the windshield; where the cracks start in each pane; how high
- * they start and how far they run beside a sedan's, and the front door's seams, back and front (with its foot, in cm, times 8 on top); then the dents. (hl, hw) the car's, `m` the model it is drawn with and (sx, sz) that model's stretch to this car.
+ * they start and how far they run beside a sedan's, whether its nose is a smooth one, and the front door's seams, back and front (with its foot, in cm, times 8 on top); then the dents. (hl, hw) the car's, `m` the model it is drawn with and (sx, sz) that model's stretch to this car.
  */
 export function rowValues(d: CarDamage | null, hl: number, hw: number, m: CarShape, sx: number, sz: number, out: Float32Array, burnt = false): void {
   out.fill(0);
-  out[0] = hl / sz; out[1] = hw / sx; out[4] = m.belt; out[6] = m.cf;
+  out[0] = hl / sz; out[1] = hw / sx; out[4] = m.belt; out[6] = m.cf; out[7] = m.smooth ? 1 : 0;
   out[10] = out[11] = 99;
   // A bus has a windshield three times as tall: its star sits higher and is larger.
   out[12] = m.belt + 0.4 * (m.top - m.belt); out[13] = Math.max(1, Math.min(3, (m.top - m.belt) / 0.5));
@@ -431,18 +433,30 @@ if (dRow > 0.5) {
     d.x -= si * clamp(-3.0 * d.x * si, 0.0, 0.03);
     vDmgI = vec3(dRow, d.x, (-0.12 - aPbr.z) * 4.0);
   }
+  // And so does the plate behind a grille (vehicleAssets.ts grille()), of a few big faces too: it came through the bent chrome as black triangles.
+  if (nd > 0 && aPbr.z <= -0.5 && aPbr.z > -0.75) d.z -= min(0.05, 1.5 * length(d.xz));
 #endif
 #ifndef DMG_GLASS
   float bz = smoothstep(0.84, 0.93, abs(u)) * (1.0 - smoothstep(0.62, 0.8, position.y));
   float bst = u > 0.0 ? mod(floor(bits / 4096.0), 4.0) : mod(floor(bits / 16384.0), 4.0);
   if (bz > 0.0 && bst > 0.5) {
     if (bst < 1.5) { d.y -= bz * (0.04 + 0.14 * (0.5 + 0.5 * sd)); d.z += sign(u) * bz * 0.07; }
-    else { d.z += (sign(u) * 0.84 * hl - position.z) * bz; d.x -= position.x * 0.06 * bz; vDmgB.y = bz; }
+#ifdef DMG_LITE
+    else if (d1.w < 0.5)
+#else
+    else
+#endif
+    { d.z += (sign(u) * 0.84 * hl - position.z) * bz; d.x -= position.x * 0.06 * bz; vDmgB.y = bz; }
   }
+#ifdef DMG_LITE
+  // The real cars' noses are smooth, with a grille down in the bumper: on a phone's few corners the push took the grille along and left a smudge.
+  // So theirs stays, and the edge of what is gone is for FRAG_COLOR to draw, at the end this is below 0.
+  if (d1.w > 0.5 && bst > 1.5) vDmgB.y = clamp(2.0 - 4.0 * abs(u), -1.0, 0.0);
+#endif
 #endif
 #ifdef DMG_DETAIL
   // A plate right behind shutters (vehicleAssets.ts slice()): farther in than they go, or it would show through them.
-  if (aPbr.z < -0.5 && nd > 0) d.x -= sign(position.x) * 0.09;
+  if (aPbr.z < -0.75 && nd > 0) d.x -= sign(position.x) * 0.09;
 #endif
   transformed += d;
 #ifndef FLAT_SHADED
@@ -499,10 +513,19 @@ if (dRow > 0.5 && dot(dSunk, dSunk) > 1e-6 && abs(aPbr.z) < 0.01) {
   float near = min(mvPosition.z + clamp(-mvPosition.z * dIn / (abs(dFar) < 1e-3 ? 1e-3 : dFar) - 0.01, 0.0, 3.0 * length(dSunk)), -0.05);
   gl_Position.z = (projectionMatrix[2][2] * near + projectionMatrix[3][2]) * gl_Position.w / -near;
 }
+#if defined(DMG_LITE) && defined(DMG_DETAIL)
+// On a phone, which has no HIDDEN of its own, the linings of the wheel arches count as 2 cm farther off in a dent: they showed through the paint as a dotted line.
+if (dRow > 0.5 && aPbr.z < -0.01 && aPbr.z > -0.32 && position.y < texelFetch(tDent, ivec2(1, int(dRow) - 1), 0).x - 0.1) {
+  float back = mvPosition.z - min(0.02, 2.0 * length(dSunk));
+  gl_Position.z = (projectionMatrix[2][2] * back + projectionMatrix[3][2]) * gl_Position.w / -back;
+}
+#endif
 `;
 
 const FRAG_COLOR = /* glsl */ `
-float dMetal = 0.0, dRel = 0.5, dHole = 0.0, dShine = 1.0;
+float dMetal = 0.0, dHole = 0.0, dShine = 1.0;
+// How the sheet's relief rises to the next pixel on the right and to the one above (FRAG_NORMAL).
+vec2 dSlope = vec2(0.0);
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
 // The lining and what else is hidden behind the paint of a side stands on a few big faces, whose corners are often out of a dent's reach: where
 // the dent pushes the paint in past where such a face is drawn, it would come through as a black hole. So there, and up to 3 cm behind the paint, it is left out.
@@ -514,7 +537,7 @@ if (vDmgI.x > 0.5) {
     && (vDmgP.x + vDmgI.y - dmgIn(vec3(si * vDmgI.z, vDmgP.yz), ry)) * si > vDmgI.z - 0.03) discard;
 }
 #endif
-if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x + vDmgB.y > 0.0) {
+if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x + abs(vDmgB.y) > 0.0) {
 #ifdef DMG_GLASS
 #ifndef DMG_LITE
   // Burnt out: the glass has slumped and fallen in.
@@ -527,8 +550,17 @@ if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x
   if (pq > 0.5 && abs(vDmgN.x) > 0.6 && ((mod(pq, 2.0) > 0.5 && vDmgP.x > 0.0) || (mod(floor(pq / 2.0), 2.0) > 0.5 && vDmgP.x < 0.0))) st = 3.0;
 #ifdef DMG_LITE
   // The far model has no cabin behind its glass: a pane that is out is the dark of the inside, one that is cracked a paler one.
-  if (st > 1.5 && pane > 0.5) { diffuseColor.rgb *= 0.12; dShine = 0.2; }
-  else if (st > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.64, 0.66), st > 1.5 ? 0.55 : 0.34);
+  // Either way there are cracks in it, and of one that is out some pointed bits still stand, more of them low down.
+  if (st > 0.5) {
+    vec2 gp = pane < 1.5 ? vDmgP.xy : vDmgP.zy;
+    vec3 wv = abs(fract(vec3(dot(gp, vec2(1.9, 0.8)), dot(gp, vec2(-1.3, 2.3)) + 0.3, dot(gp, vec2(3.1, 1.2)) + 0.6)) - 0.5);
+    vec3 cw = abs(fract(wv.yzx * 3.0 + wv * 2.0) - 0.5);
+    float px = length(fwidth(gp)), line = (1.0 - smoothstep(0.012, 0.04 + 10.0 * px, min(cw.x, min(cw.y, cw.z)))) * (0.35 + 0.65 * exp(-60.0 * px));
+    vec3 craze = mix(diffuseColor.rgb, vec3(0.6, 0.64, 0.66), (st > 1.5 ? 0.5 : 0.28) + 0.36 * line);
+    float gone = st > 1.5 && pane > 0.5 ? smoothstep(-0.02, 0.02 + 3.0 * px, wv.x + wv.y + wv.z - 0.6 + 2.4 * (vDmgP.y - vDmgB.y)) : 0.0;
+    diffuseColor.rgb = mix(craze, diffuseColor.rgb * 0.16, gone);
+    dShine = 1.0 - 0.8 * gone;
+  }
 #else
   if (st > 2.5) discard;
   if (vDmgS.w > 0.25) {
@@ -565,10 +597,21 @@ if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x
 #else
   vec3 an = abs(vDmgN);
 #ifndef DMG_LITE
-  vec2 uvD = (an.x > 0.6 ? vDmgP.zy : an.y > 0.6 ? vDmgP.xz : vDmgP.xy) * 0.6;
   if (vDmgP.w > 0.001) {
-    dRel = texture2D(tDmg, uvD, 1.6).r;
+    vec3 dPx = dFdx(vDmgP.xyz), dPy = dFdy(vDmgP.xyz);
+    vec2 uvD, uvX, uvY;
+    if (an.x > 0.6) { uvD = vDmgP.zy; uvX = dPx.zy; uvY = dPy.zy; } else if (an.y > 0.6) { uvD = vDmgP.xz; uvX = dPx.xz; uvY = dPy.xz; } else { uvD = vDmgP.xy; uvX = dPx.xy; uvY = dPy.xy; }
+    uvD *= 0.6; uvX *= 0.6; uvY *= 0.6;
+    float dRel = texture2D(tDmg, uvD, 1.6).r;
     diffuseColor.rgb *= 1.0 - vDmgP.w * (0.1 + 0.34 * (1.0 - dRel));
+    // The slope is the sheet's own, from here to a texel or so along and up (of the copy that is read here: three pixels wide at this
+    // bias, never finer than the sheet). Taken from pixel to pixel instead, it is the same for four pixels at a time, and what
+    // shines showed it as small squares that swarmed as the car went by. Too far off to see, it is not asked for.
+    float dStep = max(4.0 * sqrt(max(dot(uvX, uvX), dot(uvY, uvY))), 0.003);
+    if (vDmgP.w > 0.01 && dStep < 0.09) {
+      vec2 g = (vec2(texture2D(tDmg, uvD + vec2(dStep, 0.0), 1.6).r, texture2D(tDmg, uvD + vec2(0.0, dStep), 1.6).r) - dRel) * ((1.0 - smoothstep(0.045, 0.09, dStep)) / dStep);
+      dSlope = vec2(dot(g, uvX), dot(g, uvY));
+    }
   }
 #else
   diffuseColor.rgb *= 1.0 - 0.26 * vDmgP.w;
@@ -607,6 +650,13 @@ if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x
 #endif
   // A bumper that has come off leaves the crash beam and its foam showing: dark, matte, no paint.
   if (vDmgB.y > 0.01) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.036, 0.04), vDmgB.y); dMetal = 0.0; }
+#if defined(DMG_LITE) && !defined(DMG_DETAIL)
+  // (A torn edge, in the paint alone: what stands in it, a grille or a plate, stays.)
+  if (vDmgB.y < -0.5) {
+    float px = fwidth(vDmgP.y) + 0.004, top = 0.47 + 0.09 * abs(fract(vDmgP.x * 2.3 + 0.2) - 0.5) + 0.05 * abs(fract(vDmgP.x * 7.1) - 0.5);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.036, 0.04), smoothstep(px, -px, vDmgP.y - top) * smoothstep(0.85, 0.87, abs(vDmgP.z) / max(vDmgQ.y, 0.1)));
+  }
+#endif
   // Parts that have come off (item 44): the hole they leave is the dark of the inside.
   if (vDmgQ.x > 0.5) {
     float uu = vDmgP.z / max(vDmgQ.y, 0.1), pq = floor(vDmgQ.x + 0.5);
@@ -634,14 +684,14 @@ if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x
 }
 `;
 
-/** The creases: the sheet's relief as a bump a centimeter or so deep, by its slope from pixel to pixel (the read above, no other), and a little of the flat facets of torn-straight metal. */
+/** The creases: the sheet's relief as a bump a centimeter or so deep, by its slope (dSlope, above), and a little of the flat facets of torn-straight metal. */
 const FRAG_NORMAL = /* glsl */ `
 if (vDmgP.w > 0.01) {
   vec3 dfx = dFdx(-vViewPosition), dfy = dFdy(-vViewPosition);
   vec3 r1 = cross(dfy, normal), r2 = cross(normal, dfx);
   float dDet = dot(dfx, r1);
   float dHs = 0.035 * min(1.0, vDmgP.w * 1.4);
-  vec3 dGr = sign(dDet) * (dFdx(dRel) * r1 + dFdy(dRel) * r2) * dHs;
+  vec3 dGr = sign(dDet) * (dSlope.x * r1 + dSlope.y * r2) * dHs;
   float dLim = 0.8 * abs(dDet) / max(length(dGr), 1e-9);
   normal = normalize(max(abs(dDet), 1e-12) * normal - dGr * min(1.0, dLim));
   vec3 dfn = normalize(cross(dfx, dfy));
@@ -653,6 +703,10 @@ const FRAG_LIGHT = /* glsl */ `
 #ifndef DMG_GLASS
   roughnessFactor = mix(roughnessFactor, 0.42, dMetal);
   metalnessFactor = mix(metalnessFactor, 1.0, dMetal);
+#ifndef DMG_LITE
+  // Crumpled metal is a duller mirror than straight metal: a sharp one in every crease is a swarm of sparks as the car goes by.
+  roughnessFactor = max(roughnessFactor, 0.2 * min(1.0, vDmgP.w * 2.0));
+#endif
   if (vDmgB.x > 0.5) { roughnessFactor = 0.9; metalnessFactor = 0.1; }
   if (dHole > 0.5) { roughnessFactor = 0.95; metalnessFactor = 0.0; }
 #else
@@ -663,9 +717,12 @@ const FRAG_LIGHT = /* glsl */ `
 const FRAG_COAT = /* glsl */ `
 #ifdef USE_CLEARCOAT
   material.clearcoat *= 1.0 - max(dMetal, 0.0);
-  material.clearcoat *= (1.0 - vDmgB.y) * (1.0 - dHole);
+  material.clearcoat *= (1.0 - max(vDmgB.y, 0.0)) * (1.0 - dHole);
   if (vDmgB.x > 0.5) material.clearcoat = 0.0;
   if (vDmgP.w > 0.01) clearcoatNormal = normalize(mix(clearcoatNormal, normal, min(1.0, vDmgP.w * 2.0)));
+#ifndef DMG_LITE
+  material.clearcoatRoughness = max(material.clearcoatRoughness, 0.28 * min(1.0, vDmgP.w * 2.0));
+#endif
 #endif
 `;
 

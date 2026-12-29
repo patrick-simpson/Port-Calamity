@@ -5,7 +5,6 @@
 //   another player's     -> what they have, the price, a Buy button.
 // Input is switched off while it is up (the town goes on behind it); Esc or the Close button puts it away.
 
-import './storePanel.css';
 import type { Game } from '../core/game';
 import type { Stores } from '../game/stores';
 import { NAME_MIN, buyChance, valueOf } from '../game/stores';

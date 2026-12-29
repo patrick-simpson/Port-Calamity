@@ -3,7 +3,6 @@
 // Your bet and its result stay on the card; before the start you can take a bet back. Play money only. Input is switched off
 // while it is up (the town goes on behind it); Esc or Close puts it away.
 
-import './betPanel.css';
 import type { Game } from '../core/game';
 import { BET_MAX, BET_MIN, STAKES, multText, returns, type Betting, type Win } from '../game/betting';
 import { money } from '../core/util';

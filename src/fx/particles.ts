@@ -54,7 +54,7 @@ import { coastSD } from '../world/mainland';
 import { roads } from '../world/roadCond';
 import { clamp, clamp01, noise2 } from '../core/util';
 import { assets } from '../core/assets';
-import { damageOf } from '../ent/carDamage';
+import { type CarDamage, damageOf } from '../ent/carDamage';
 import { frontPush } from '../ent/dents';
 import { RUBBER, SAND, SNOW, SPRAY, TURF, TyreSmoke } from './smoke';
 
@@ -343,6 +343,9 @@ class Pool {
    *  run of seqN frames from cell seq. */
   readonly anim: Float32Array;
   readonly seq: Float32Array; readonly seqN: Float32Array;
+  /** What comes out of a car's engine is 1, or 2 when it is a car of the replay's; all else 0. Only the 0s and these are drawn. */
+  readonly tag: Uint8Array;
+  show = 1;
 
   readonly aPos: THREE.InstancedBufferAttribute;
   readonly aCol: THREE.InstancedBufferAttribute;
@@ -357,7 +360,7 @@ class Pool {
     this.age = f(); this.life = f(); this.s0 = f(); this.s1 = f(); this.rot = f(); this.rotV = f();
     this.r = f(); this.g = f(); this.b = f(); this.a = f();
     this.drag = f(); this.grav = f(); this.wind = f(); this.floor = f(); this.bounce = new Int8Array(cap);
-    this.cell = f(); this.heat = f(); this.heatT = f(); this.fin = f(); this.fadeK = f(); this.streak = f(); this.flat = f(); this.erode = f(); this.anim = f(); this.seq = f(); this.seqN = f();
+    this.cell = f(); this.heat = f(); this.heatT = f(); this.fin = f(); this.fadeK = f(); this.streak = f(); this.flat = f(); this.erode = f(); this.anim = f(); this.seq = f(); this.seqN = f(); this.tag = new Uint8Array(cap);
 
     const quad = new THREE.PlaneGeometry(1, 1);
     this.geo.index = quad.index;
@@ -389,14 +392,14 @@ class Pool {
     this.r[i] = r; this.g[i] = g; this.b[i] = b; this.a[i] = a;
     this.drag[i] = 0; this.grav[i] = 0; this.wind[i] = 0; this.floor[i] = 0; this.bounce[i] = NO_FLOOR;
     this.cell[i] = (Math.random() * 4) | 0; this.heat[i] = 0; this.heatT[i] = 1; this.fin[i] = 0; this.fadeK[i] = 1;
-    this.streak[i] = 0; this.flat[i] = 0; this.erode[i] = 0; this.anim[i] = 0;
+    this.streak[i] = 0; this.flat[i] = 0; this.erode[i] = 0; this.anim[i] = 0; this.tag[i] = 0;
     return i;
   }
 
   /** Integrate, retire, and pack the living into the instance buffers, oldest first so newer smoke draws over older. */
   step(dt: number, wx: number, wz: number): void {
     if (this.live === 0) { if (this.mesh.visible) { this.mesh.visible = false; this.geo.instanceCount = 0; } return; }
-    const { px, py, pz, vx, vy, vz, age, life, s0, s1, rot, rotV, r, g, b, a, drag, grav, wind, floor, bounce, cell, heat, heatT, fin, fadeK, streak, flat, erode, anim, seq, seqN, cap } = this;
+    const { px, py, pz, vx, vy, vz, age, life, s0, s1, rot, rotV, r, g, b, a, drag, grav, wind, floor, bounce, cell, heat, heatT, fin, fadeK, streak, flat, erode, anim, seq, seqN, tag, show, cap } = this;
     const oP = this.aPos.array as Float32Array, oC = this.aCol.array as Float32Array, oV = this.aVel.array as Float32Array, oM = this.aMisc.array as Float32Array;
     let n = 0, i = this.head;
     for (let k = 0; k < cap; k++, i = i + 1 === cap ? 0 : i + 1) {
@@ -420,6 +423,7 @@ class Pool {
       const X = (px[i] += x * dt), Z = (pz[i] += z * dt);
       py[i] = Y;
       const ro = (rot[i] += rotV[i] * dt);
+      if (tag[i] !== 0 && tag[i] !== show) continue;
       const t = ag / L, u = 1 - t, f = fin[i];
       const al = a[i] * (f > ag ? ag / f : 1) * Math.min(1, u * fadeK[i]);
       const st = streak[i];
@@ -450,7 +454,7 @@ class Pool {
 // ── The system ───────────────────────────────────────────────────────────────
 
 interface CarFx {
-  smoke: number; dust: number; eng: number; air: number; accel: number; launch: number;
+  smoke: number; dust: number; eng: number; /** The same for the replay's picture of it. */ engR: number; air: number; accel: number; launch: number;
   /** Rear wheels, left then right: where each was last frame (x, z), the puffs owed to it, and whether that is known. */
   wx: [number, number]; wz: [number, number]; owed: [number, number]; seen: boolean;
   /** How hard it is throwing each thing up now, eased, so a slide's smoke swells and tails off: smoke, spray, soil. */
@@ -779,7 +783,7 @@ export class Fx {
 
   private car(v: Vehicle, dt: number, d2: number): void {
     let st = this.cars.get(v);
-    if (!st) { st = { smoke: 0, dust: 0, eng: 0, air: 0, accel: 0, launch: 0, wx: [0, 0], wz: [0, 0], owed: [0, 0.5], seen: false, on: [0, 0, 0] }; this.cars.set(v, st); }
+    if (!st) { st = { smoke: 0, dust: 0, eng: 0, engR: 0, air: 0, accel: 0, launch: 0, wx: [0, 0], wz: [0, 0], owed: [0, 0.5], seen: false, on: [0, 0, 0] }; this.cars.set(v, st); }
     const air = st.air, wasAccel = st.accel;
     st.air = v.airTime; st.accel = v.ctl.accel;
     if (v.sunk || v.y < WATER_Y - 0.05) { st.seen = false; return; }
@@ -837,27 +841,55 @@ export class Fx {
       }
     }
 
-    // A hurt engine: radiator steam first (white, fast, gone in a second), then smoke from under the bonnet, thin and
-    // grey-white at first, darkening to thick black oil smoke as the health runs out.
-    // Steam too, and only steam, once the front is pushed in a foot and a half (about 28 mph into a wall), whatever the health: a picture.
-    const dm = d2 < 10000 && v.health >= 50 && !NO_RADIATOR.has(sp.kind) ? damageOf(v) : null;
+    this.engine(v, st, dt, lod, d2, v.health, v.health >= 50 ? damageOf(v) : null, 1);
+  }
+
+  /**
+   * A hurt engine: radiator steam first (white, gone in a second), then smoke from under the bonnet, thin and
+   * grey-white at first, darkening to thick black oil smoke as the health runs out.
+   * Steam too, and only steam, once the front is pushed in a foot and a half (about 28 mph into a wall), whatever the health: a picture.
+   */
+  private engine(v: Vehicle, st: CarFx, dt: number, lod: number, d2: number, health: number, d: CarDamage | null, tag: 1 | 2): void {
+    if (d2 >= 10000) return;
+    const sp = v.spec, dm = NO_RADIATOR.has(sp.kind) ? null : d;
     const push = dm === null ? 0 : dm.dents.own ? frontPush(dm.dents) : dm.z[0] * 0.7;
-    if ((v.health < 50 || push >= STEAM_PUSH) && d2 < 10000) {
-      const w = clamp01((50 - v.health) / 42);
-      st.eng += dt * lod * (v.health < 50 ? 6 + (50 - v.health) * 0.3 : 3 + 5 * clamp01((push - STEAM_PUSH) / 0.5));
-      while (st.eng >= 1) {
-        st.eng -= 1;
-        const hx = v.x + s * v.hl * 0.7, hz = v.z + c * v.hl * 0.7, hy = v.y + sp.height * 0.6;
-        if (w < 0.3 || rnd() < 0.25 * (1 - w)) { this.steam(hx + sym() * 0.25, hy, hz + sym() * 0.25, v.vx * 0.5, v.vz * 0.5, 1 - w); continue; }
-        const tone = 0.04 + 0.66 * Math.pow(1 - w, 1.6) + rnd() * 0.05, thick = w > 0.6;
-        const i = this.A.add(hx + sym() * 0.25, hy, hz + sym() * 0.25,
-          v.vx * 0.5 + sym() * 0.3, 1 + rnd() * 0.9 + w * 0.6, v.vz * 0.5 + sym() * 0.3,
-          1.4 + w * 1.6 + rnd() * 1.2, 0.3, 1.2 + w * 1.4 + rnd() * 0.8, tone, tone, tone * 1.03, 0.16 + 0.42 * w);
-        this.A.drag[i] = 0.9; this.A.grav[i] = -0.5; this.A.wind[i] = 1; this.A.erode[i] = 0.55; this.A.fin[i] = 0.12;
-        if (thick && this.fxs) { this.play(this.A, i, BS_0, BS_N, (rnd() * 4) | 0, 8); this.A.erode[i] = 0.3; this.A.rot[i] = sym() * 0.3; this.A.rotV[i] = sym() * 0.1; }
-        else this.smoke(i);
+    if (health >= 50 && push < STEAM_PUSH) return;
+    const w = clamp01((50 - health) / 42), steam = w < 0.3, s = Math.sin(v.h), c = Math.cos(v.h), was = tag === 1 ? st.eng : st.engR;
+    // (The wisps are small, so there are twice as many of them as there are puffs of smoke.)
+    let due = was + dt * lod * (health < 50 ? (6 + (50 - health) * 0.3) * (steam ? 2 : 1) : 7 + 9 * clamp01((push - STEAM_PUSH) / 0.5));
+    while (due >= 1) {
+      due -= 1;
+      if (steam || rnd() < 0.25 * (1 - w)) {
+        // Out of the gap round the bonnet, all across it and no farther forward than the metal now goes.
+        const f = v.hl * (0.5 + 0.35 * rnd()) - 0.5 * Math.min(push, 0.6), side = sym() * sp.width * 0.36;
+        this.steam(v.x + s * f + c * side, v.y + sp.height * 0.58, v.z + c * f - s * side, v.vx * 0.5, v.vz * 0.5, 1 - w, 0, tag);
+        continue;
       }
+      const hx = v.x + s * v.hl * 0.7, hz = v.z + c * v.hl * 0.7, hy = v.y + sp.height * 0.6;
+      const tone = 0.04 + 0.66 * Math.pow(1 - w, 1.6) + rnd() * 0.05, thick = w > 0.6;
+      const i = this.A.add(hx + sym() * 0.25, hy, hz + sym() * 0.25,
+        v.vx * 0.5 + sym() * 0.3, 1 + rnd() * 0.9 + w * 0.6, v.vz * 0.5 + sym() * 0.3,
+        1.4 + w * 1.6 + rnd() * 1.2, 0.3, 1.2 + w * 1.4 + rnd() * 0.8, tone, tone, tone * 1.03, 0.16 + 0.42 * w);
+      this.A.tag[i] = tag; this.A.drag[i] = 0.9; this.A.grav[i] = -0.5; this.A.wind[i] = 1; this.A.erode[i] = 0.55; this.A.fin[i] = 0.12;
+      if (thick && this.fxs) { this.play(this.A, i, BS_0, BS_N, (rnd() * 4) | 0, 8); this.A.erode[i] = 0.3; this.A.rot[i] = sym() * 0.3; this.A.rotV[i] = sym() * 0.1; }
+      else this.smoke(i);
     }
+    if (tag === 1) st.eng = due; else st.engR = due;
+  }
+
+  /**
+   * A replay (fx/replay.ts) begins or ends. While it is on, what comes out of the engines of the cars as they are now is not
+   * drawn: it would hang where the crash is going to be.
+   */
+  replaying(on: boolean): void {
+    const A = this.A;
+    A.show = on ? 2 : 1;
+    for (let i = 0; i < A.cap; i++) if (A.tag[i] === 2 && A.life[i] > 0) { A.life[i] = 0; A.live--; }
+  }
+  /** A car as the replay shows it, for `dt` seconds of the replay: `d` its damage then, `health` what it had, as far as is known. */
+  replayCar(v: Vehicle, dt: number, health: number, d: CarDamage | null): void {
+    const st = this.cars.get(v), cam = this.game.camera.position, dx = v.x - cam.x, dz = v.z - cam.z, d2 = dx * dx + dz * dz;
+    if (st && !v.sunk) this.engine(v, st, dt, this.rate * (d2 < 1600 ? 1 : d2 < 6400 ? 0.6 : 0.3), d2, health, d, 2);
   }
 
   /** Loose ground under a point: sand by the water, turf inland and in the park, or paving (the town's own streets). */
@@ -974,8 +1006,18 @@ export class Fx {
     }
   }
 
-  /** One wisp of steam: white, fast-rising, gone in a second or two. heat > 0 lights its underside (water on a fire). */
-  private steam(x: number, y: number, z: number, vx: number, vz: number, amount: number, heat = 0): void {
+  /** A wisp out of a broken radiator: small and low, one of many that lean and run together. */
+  private wisp(x: number, y: number, z: number, vx: number, vz: number, amount: number, tag: 1 | 2): void {
+    const A = this.A, t = 0.84 + rnd() * 0.1;
+    const i = A.add(x, y, z, vx + sym() * 0.25, 0.5 + rnd() * 0.8, vz + sym() * 0.25,
+      1.1 + rnd() * 0.9, 0.35, 1 + rnd() * 0.8, t, t * 1.01, t * 1.03, (0.24 + 0.16 * rnd()) * clamp01(amount));
+    A.tag[i] = tag; A.drag[i] = 0.9; A.grav[i] = -0.7; A.wind[i] = 0.9; A.fin[i] = 0.18; A.erode[i] = 0.6; A.fadeK[i] = 1;
+    if (this.fxs) { this.play(A, i, ST_0, ST_N, (rnd() * 3) | 0, ST_N - 3); A.erode[i] = 0.35; A.a[i] *= 1.4; A.rot[i] = sym() * 0.5; A.rotV[i] = sym() * 0.3; }
+  }
+
+  /** One wisp of steam: white, fast-rising, gone in a second or two. heat > 0 lights its underside (water on a fire). `tag`: out of a car's engine (wisp()). */
+  private steam(x: number, y: number, z: number, vx: number, vz: number, amount: number, heat = 0, tag: 0 | 1 | 2 = 0): void {
+    if (tag !== 0) { this.wisp(x, y, z, vx, vz, amount, tag); return; }
     const A = this.A, t = 0.86 + rnd() * 0.1;
     const i = A.add(x + sym() * 0.2, y, z + sym() * 0.2, vx + sym() * 0.4, 1.8 + rnd() * 1.6, vz + sym() * 0.4,
       1 + rnd() * 0.9, 0.3, 1.5 + rnd() * 1.1, t, t * 1.01, t * 1.04, (0.2 + 0.14 * rnd()) * clamp01(amount));

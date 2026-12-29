@@ -38,7 +38,7 @@ import type { Box, Prop } from '../world/collide';
 import { DentTable } from './dentTex';
 import { DENT_N, fold, foldAt, pushAt, ROW_N, WIDE, type CarShape } from './dents';
 import type { Crumple } from './crumple';
-import { CarDamage, LooseParts, countsOf, doorOf, drawHurt, damageShader, dent, landMark, partCaps, rowValues, scrape, FRONT, REAR, LEFT, RIGHT, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
+import { CarDamage, LooseParts, countsOf, doorOf, drawHurt, damageShader, dent, landMark, partCaps, rowValues, scrape, smoothNose, FRONT, REAR, LEFT, RIGHT, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
 
 const STEP = 1 / 120;
 /** Heavier than real gravity: jumps land sooner and cars feel planted. */
@@ -173,7 +173,7 @@ function carShape(a: VehicleAsset): CarShape {
   const l = a.lods[a.lods.length - 1], sp = SPECS[a.kind];
   l.paint.computeBoundingBox(); l.glass?.computeBoundingBox();
   const p = l.paint.boundingBox!, g = l.glass?.boundingBox ?? null;
-  return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, door: doorOf(a.kind) };
+  return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, door: doorOf(a.kind), smooth: smoothNose(a.kind) };
 }
 /** How tall a car sits, a sedan's height being 1: the taller, the slower it rocks on its springs. */
 const tallOf = (c: Car): number => clamp(c.spec.height / 1.4, 0.85, 1.45);
@@ -739,6 +739,10 @@ vec4 carSsr( vec3 P, vec3 R, float facing, float fwN, float cap ) {
   // every ray "hit" at once, as a strip of coloured sparks. (A surface nearer than the pixel is a car that has moved
   // on since, which is fine.)
   fw *= 1.0 - smoothstep( 0.25, 0.6, ( -ssrDz( C0, size ) ) / ( 0.3 + 0.03 * C0.w ) );
+  // Nor in a dent (carDamage.ts): between two creases one ray hits a shop front and the next misses it, which is specks and no picture.
+  #if defined( DMG_DENTS ) && ! defined( DMG_GLASS )
+    fw *= 1.0 - smoothstep( 0.03, 0.2, vDmgP.w );
+  #endif
   int n = fw > 0.0 ? SSR_STEPS : 0;
   float lo = 0.0, t = 0.35, hit = 0.0, dh = 0.0, zLo = -1.0, zHi = 1.0;
   for ( int i = 0; i < n; i++ ) {
@@ -792,6 +796,9 @@ float revDz( vec4 c ) {
 vec4 carRev( vec3 P, vec3 R, float cap ) {
   vec4 C0 = uRevVP * vec4( P, 1.0 ), CR = uRevVP * vec4( R, 0.0 );
   float fw = uRevOn * smoothstep( 0.05, 0.3, CR.w ) * ( 1.0 - smoothstep( 20.0, 28.0, distance( P, cameraPosition ) ) );
+  #if defined( DMG_DENTS ) && ! defined( DMG_GLASS )
+    fw *= 1.0 - smoothstep( 0.03, 0.2, vDmgP.w );
+  #endif
   int n = fw > 0.0 ? REV_STEPS : 0;
   // A car beyond the mirror eye starts behind it: the walk begins where the ray comes in front of it.
   float t0 = max( 0.0, ( uRevNF.x + 0.2 - C0.w ) / max( CR.w, 1e-3 ) );
@@ -3619,13 +3626,15 @@ export class Vehicles implements VehiclesApi {
       const out = dmg && c.driver !== 'player' ? dmg.lamps : 0, hl = out & HEAD_L ? 1 : 0, hr = out & HEAD_R ? 1 : 0;
       const lit = 1 - 0.45 * (hl + hr) - 0.1 * hl * hr, off = (hr - hl) * 0.35 * c.hw;
       if (c.lights && lit > 0) this.pool.add(px + s * from + co * off, c.y + 0.2, pz + co * from - s * off, s * reach, co * reach, (own ? 0.44 : 0.7) * dark * dark * far * lit, 0);
-      if (c.braking && night > 0.4) this.pool.add(px - s * (c.hl - 0.5), c.y + 0.2, pz - co * (c.hl - 0.5), -s, -co, 0.24 * night * night * far, 1);
+      // (Tail lamps light nobody's way, so a broken one is dark on the road behind the player's own car too.)
+      const tails = dmg ? dmg.lamps : 0, tl = tails & TAIL_L ? 1 : 0, tr = tails & TAIL_R ? 1 : 0, red = 1 - 0.45 * (tl + tr) - 0.1 * tl * tr, aside = (tr - tl) * 0.35 * c.hw;
+      if (c.braking && night > 0.4 && red > 0) this.pool.add(px - s * (c.hl - 0.5) + co * aside, c.y + 0.2, pz - co * (c.hl - 0.5) - s * aside, -s, -co, 0.24 * night * night * far * red, 1);
       // A wet road carries the lamps toward whoever is looking at them: the same beam shapes, laid from the car to the eye.
       const wet = this.wetReach && this.game.post ? this.wet * dark * far * (0.2 + 0.8 * clamp01((dist - 7) / 14)) : 0;
       if (wet > 0.03 && dist > 5) {
         const ux = dx / dist, uz = dz / dist;
         if (c.lights && ahead > 0.05 && hl + hr < 2) this.pool.add(px + s * c.hl + co * off, c.y + 0.2, pz + co * c.hl - s * off, ux, uz, 0.55 * wet * ahead * (1 - 0.45 * (hl + hr)), 0);
-        if ((c.lights || c.braking) && astern > 0.05) this.pool.add(px - s * c.hl, c.y + 0.2, pz - co * c.hl, ux, uz, (c.braking ? 0.34 : 0.16) * wet * astern, 1);
+        if ((c.lights || c.braking) && astern > 0.05 && red > 0) this.pool.add(px - s * c.hl + co * aside, c.y + 0.2, pz - co * c.hl - s * aside, ux, uz, (c.braking ? 0.34 : 0.16) * wet * astern * red, 1);
       }
     }
   }

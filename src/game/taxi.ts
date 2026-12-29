@@ -6,6 +6,8 @@
 //              (drawn in the rear seat: ent/occupants.ts demo list alone; net/jobs.ts seats them in a shared town).
 //   the ride   a REAL business from the directory, by its punny name (world/directory.ts, placed against the buildings by
 //              world/business.ts), and the way there is the route line and turn card of game/nav.ts (Activities.target).
+//              A hall in the middle of the college, or a shop behind its car park, is served from the kerb of the nearest
+//              street (carStop); a cab that finds its way to the door itself is paid all the same.
 //   the meter  fare = base + distance by road. A speed bonus melts away over the par time. The tip rides on smoothness: it
 //              starts full and drops with every knock, near miss and red light; a rough ride (under 25%) pays no tip at all.
 //   reactions  speech lines in the game's dry humour (the subtitle) and, where one fits, the townsfolk's voice barks
@@ -19,7 +21,7 @@
 
 import type { Game } from '../core/game';
 import type { Look, Person, Vehicle } from '../core/api';
-import { places, type Place } from '../world/business';
+import { carStop, KERB_SLACK, places, type Place } from '../world/business';
 import { signalState } from '../world/signals';
 import { seatSpot } from '../ent/occupants';
 import { PASSENGER_SEATS } from '../ent/vehicleSpecs';
@@ -74,6 +76,8 @@ export class Taxi {
   /** Where the next stop is, and what it is called (a business's name once the fare is aboard). */
   dest: Pt | null = null;
   destName = '';
+  /** The address's own door, when the stop is out at the kerb: a cab at either has arrived. */
+  private door: Pt | null = null;
   prompt: string | null = null;
   readonly shift: Shift = blank();
   /** The meter of the ride in hand (for the tests and the meter). */
@@ -133,7 +137,7 @@ export class Taxi {
     const g = this.game, p = g.player;
     const c = this.host.corner({ x: p.x, z: p.z }, 70, 300) ?? this.host.corner({ x: p.x, z: p.z }, 30, 700);
     if (!c) return false;
-    this.phase = 0; this.dest = c.at; this.destName = '';
+    this.phase = 0; this.dest = c.at; this.door = null; this.destName = '';
     // (In a shared town the fare's look comes from a seed the others are told, so they draw the same person.)
     this.riderSeed = Math.floor(Math.random() * 256);
     this.rider = g.people.spawn(c.at.x, c.at.z, Math.atan2(p.x - c.at.x, p.z - c.at.z), this.host.shared() ? this.host.look(this.riderSeed) : undefined);
@@ -142,18 +146,18 @@ export class Taxi {
   }
 
   /** A real business a sensible way off by road, from the directory. Null when the directory has nothing there. */
-  private pickPlace(from: Pt): { pl: Place; len: number } | null {
+  private pickPlace(from: Pt): { pl: Place; stop?: Pt; len: number } | null {
     const g = this.game, plan = g.plan.streets ?? g.plan, a = plan.nearestNode(from.x, from.z);
     const pool = places(g.plan).filter((q) => q.placed && !q.open && Math.hypot(q.x - from.x, q.z - from.z) > 160 && Math.hypot(q.x - from.x, q.z - from.z) < 800);
     for (let tries = 0; tries < 40 && pool.length; tries++) {
       const pl = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
-      const b = plan.nearestNode(pl.x, pl.z);
+      const stop = carStop(g.plan, pl) ?? pl, b = plan.nearestNode(stop.x, stop.z);
       if (b.land !== a.land || b.id === a.id) continue;
       const ids = plan.findPath(a.id, b.id);
       if (ids.length < 2) continue;
       let len = 0;
       for (let k = 1; k < ids.length; k++) len += Math.hypot(plan.nodes[ids[k]].x - plan.nodes[ids[k - 1]].x, plan.nodes[ids[k]].z - plan.nodes[ids[k - 1]].z);
-      if (len >= 260 && len <= 1000) return { pl, len };
+      if (len >= 260 && len <= 1000) return { pl, stop, len };
     }
     return null;
   }
@@ -173,7 +177,8 @@ export class Taxi {
       if (g.input.eat('interact') && this.shift.t > 1.5) { this.host.stop(); return; }
     }
     this.markers(d);
-    const here = Math.hypot(v.x - d.x, v.z - d.z) < (this.phase === 0 ? REACH : DROP) && Math.abs(v.speed) < (this.phase === 0 ? 2 : 2.5);
+    const to = Math.hypot(v.x - d.x, v.z - d.z), off = this.phase === 1 && this.door ? Math.min(to - KERB_SLACK, Math.hypot(v.x - this.door.x, v.z - this.door.z)) : to;
+    const here = off < (this.phase === 0 ? REACH : DROP) && Math.abs(v.speed) < (this.phase === 0 ? 2 : 2.5);
     if (this.phase === 0) {
       hud.objective(`Pick up the fare waving on ${g.plan.streetAt(d.x, d.z)}. Stop beside them.`);
       this.drawMeter(null);
@@ -184,7 +189,9 @@ export class Taxi {
       const c = q ? null : this.host.corner(d, 280, 900);
       if (!q && !c) { this.host.stop('The fare changed their mind. So did the town.'); return; }
       const len = q ? q.len : (c as { len: number }).len;
-      this.dest = q ? { x: q.pl.x, z: q.pl.z } : (c as { at: Pt }).at;
+      const to = q ? q.stop ?? carStop(g.plan, q.pl) ?? q.pl : (c as { at: Pt }).at;
+      this.dest = { x: to.x, z: to.z };
+      this.door = q && Math.hypot(to.x - q.pl.x, to.z - q.pl.z) > 1 ? { x: q.pl.x, z: q.pl.z } : null;
       this.destName = q ? q.pl.name : g.plan.placeName(this.dest.x, this.dest.z);
       this.phase = 1;
       const r = this.ride;

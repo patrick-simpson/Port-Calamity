@@ -29,7 +29,7 @@ import type { Look } from '../core/api';
 import { save } from './save';
 import { Taxi } from './taxi';
 import { rankPoints } from './cabRank';
-import { clearOf, clock, type Markers, type Pt } from './script';
+import { clearOf, clock, cornerOf, type Markers, type Pt } from './script';
 
 const FEET = 3.28084;
 export const DUCKS = 30;
@@ -245,7 +245,8 @@ export class Activities {
       let len = 0;
       for (let k = 1; k < ids.length; k++) len += Math.hypot(plan.nodes[ids[k]].x - plan.nodes[ids[k - 1]].x, plan.nodes[ids[k]].z - plan.nodes[ids[k - 1]].z);
       const sx = Math.random() < 0.5 ? -1 : 1, sz = Math.random() < 0.5 ? -1 : 1;
-      return { at: { x: n.x + sx * (n.hx + 1.8), z: n.z + sz * (n.hz + 1.8) }, len };
+      const at = cornerOf(this.game, n, sx, sz);
+      if (at) return { at, len };
     }
     return null;
   }

@@ -13,7 +13,7 @@
 // Local only: no protocol, no fact key.
 
 import * as THREE from 'three';
-import '../ui/nightPanel.css';
+import '../ui/nightPanel.css'; // (the diner's, the pub's and the library's cards wear it too: ui/nightPanel.ts, ui/civicPanel.ts)
 import '../ui/casinoFloor.css';
 import type { Game } from '../core/game';
 import { money } from '../core/util';

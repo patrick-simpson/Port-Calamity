@@ -2,8 +2,6 @@
 // depot's ticket window. One card over the town; input is switched off while it is up, like the order card (ui/nightPanel.ts,
 // whose look it shares). Esc or G puts it away; the ticket card takes a digit, a click or a tap.
 
-import './nightPanel.css';
-import './civicPanel.css';
 import type { Game } from '../core/game';
 import type { Civic } from '../game/civic';
 

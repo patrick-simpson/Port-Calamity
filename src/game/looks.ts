@@ -10,6 +10,7 @@
 
 import { RNG } from '../core/util';
 import type { VehicleKind } from '../ent/vehicleSpecs';
+import type { Vehicle } from '../core/api';
 import type { HairCut, StyledLook, TopKind, BottomKind } from '../ent/character';
 
 export const SKIN_TONES = [0xf6dcc5, 0xf3d3b8, 0xe8b990, 0xd9a273, 0xc68e62, 0xb07a52, 0x9c6b4a, 0x7d4d30, 0x6a3f27, 0x4e2e1c];
@@ -197,3 +198,12 @@ export function setMyLook(l: PlayerLook): void {
 }
 
 export function onMyLook(f: (l: PlayerLook) => void): void { listeners.push(f); }
+
+/** The player's paint, finish, rims and horn (the Wardrobe's Garage) on a car they have just got into, or are in. */
+export function dressCar(v: Vehicle): void {
+  const l = myLook();
+  if (l.finish > 0) { v.color = l.paint; v.finish = l.finish; }
+  else if (v.finish) v.finish = 0;
+  v.rims = l.rims;
+  v.hornKind = HORN_CHOICES[l.horn] ?? null;
+}

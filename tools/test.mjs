@@ -2,7 +2,7 @@
 // failure, so each can still be run alone; this only gathers them.
 //
 //   npm test                    quick: rules, models and the message service. No browser, about two minutes.
-//   npm run test:game           the single-player checks in a real browser, one after another (about an hour on the laptop)
+//   npm run test:game           the single-player checks in a real browser, one after another (about two hours on the laptop)
 //   npm run test:net            the shared-town checks, against services started here
 //   node tools/test.mjs game --only fuel,taxi     just these (matched against the file's path)
 //   node tools/test.mjs game --jobs 2             two at a time (checks that time real frames want 1, the default)
@@ -12,6 +12,7 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,11 +40,12 @@ const SETS = {
     ...(fs.existsSync(path.join(SERVER, 'node_modules')) ? [
       s('local.mjs'), s('local.mjs', '--home'), s('saves.mjs'), s('saves.mjs', '--worker'), s('telnet.mjs'), s('telnet.mjs', '--worker')] : []),
   ] },
-  game: { retry: true, limit: 12, list: () => [
+  game: { retry: true, limit: 20, list: () => [
     ...solos(), ...under('crash', (f) => f !== 'unit.mjs'), ...under('fire', (f) => !/net\.mjs$/.test(f)), 'tools/fuel/fuel.mjs', 'tools/weather/roads.mjs', 'tools/audio/surface.mjs',
     'tools/camera/cab.mjs', 'tools/cars/seated.mjs', 'tools/peds/react.mjs', 'tools/radio/react.mjs', 'tools/race/rivals.mjs', 'tools/traffic/bridge.mjs', 'tools/travel/grace.mjs',
     ...under('interiors'), 'tools/casino/sit.mjs', 'tools/casino/newgame.mjs', 'tools/casino/reload.mjs', 'tools/perf/presets.mjs', 'tools/perf/climb.mjs', 'tools/smooth/restore.mjs', 'tools/touch/overlap.mjs',
-    'tools/phone/powertip.mjs',
+    'tools/phone/powertip.mjs', 'tools/fx/effects.mjs', 'tools/voices/play.mjs', 'tools/smooth/cuts.mjs', 'tools/smooth/motion.mjs', 'tools/cars/late.mjs', 'tools/casino/pokerplay.mjs',
+    'tools/world/ghostwalls.mjs',
   ].map((f) => t(f)) },
   net: { retry: true, limit: 15, list: () => [...under('net'), 'tools/fire/net.mjs', 'tools/fire/flamer-net.mjs', 'tools/fire/molotov-net.mjs'].map((f) => t(f)) },
 };
@@ -68,7 +70,27 @@ function stop(p) {
   if (process.platform === 'win32') spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
   else try { process.kill(-p.pid, 'SIGKILL'); } catch { /* already gone */ }
 }
-function run(x) {
+// A few of the shared-town checks (two, looks, emotes, social, spectate) expect a message service at this address and don't start
+// one themselves: each gets a fresh one of its own from here, one check at a time, with nothing left from the one before.
+const SERVICE = 8787;
+const wants = (x) => x.cwd === ROOT && fs.readFileSync(path.join(ROOT, x.cmd[0]), 'utf8').includes(`'ws://127.0.0.1:${SERVICE}'`);
+const answers = async () => { try { return (await fetch(`http://127.0.0.1:${SERVICE}/`)).ok; } catch { return false; } };
+let before = Promise.resolve();
+async function run(x) {
+  if (!wants(x)) return once(x);
+  const mine = before.then(async () => {
+    // (One already running there, `wrangler dev` say, is used as it is.)
+    if (await answers()) return once(x);
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-test-'));
+    const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(SERVER, 'home', 'main.ts')], { stdio: 'ignore', windowsHide: true, env: { ...process.env, PC_PORT: String(SERVICE), PC_STATE: state } });
+    const gone = new Promise((r) => p.once('exit', r));
+    for (let i = 0; i < 100 && p.exitCode === null && !(await answers()); i++) await new Promise((r) => setTimeout(r, 300));
+    try { return await once(x); } finally { p.kill(); await gone; fs.rmSync(state, { recursive: true, force: true }); }
+  });
+  before = mine.catch(() => {});
+  return mine;
+}
+function once(x) {
   return new Promise((done) => {
     const from = Date.now();
     const p = spawn(process.execPath, x.cmd, { cwd: x.cwd, env: ENV, detached: process.platform !== 'win32', windowsHide: true });

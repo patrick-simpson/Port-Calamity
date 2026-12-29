@@ -29,7 +29,7 @@ import { Convoy } from './convoy';
 import { Stores } from './stores';
 import type { StorePanel } from '../ui/storePanel';
 import { Betting } from './betting';
-import { BetPanel } from '../ui/betPanel';
+import type { BetPanel } from '../ui/betPanel';
 import { Derby } from './derby';
 import { TownEvents } from './events';
 import { Finds } from './finds';
@@ -38,9 +38,9 @@ import { Unlocks } from './unlocks';
 import { Townsfolk } from './townsfolk';
 import { Crowd } from './crowd';
 import { Nightlife } from './nightlife';
-import { NightPanel } from '../ui/nightPanel';
+import type { NightPanel } from '../ui/nightPanel';
 import { Civic } from './civic';
-import { CivicPanel } from '../ui/civicPanel';
+import type { CivicPanel } from '../ui/civicPanel';
 import { CasinoFloor } from './casinoFloor';
 import { TownProject } from './project';
 import { Shops } from './shops';
@@ -101,7 +101,10 @@ export class ThingsToDo {
   /** Spectator betting with play money on derbies and street races (fun queue 2, item 26). */
   readonly betting: Betting;
   /** The bet slip. */
-  readonly betPanel: BetPanel;
+  /** The bet slip. This one and the other late panels are null until their script has come (ui/latePanels.ts). */
+  betPanel: BetPanel | null = null;
+  private lateTries = 0;
+  private lateAsked = false;
   /** The demolition derby at Flounder Field (fun queue item 13). */
   readonly derby: Derby;
   /** The weekly town events: Derby Night, the Moose Festival, the Regatta, the Christmas Fair (fun queue 2, item 19). */
@@ -120,12 +123,12 @@ export class ThingsToDo {
   readonly crowd: Crowd;
   /** The Side Door Diner and the Hog Wallow Pub on Main St: walk-in rooms, a glowing street at night (fun queue 2, item 35). */
   readonly nightlife: Nightlife;
-  readonly nightPanel: NightPanel;
+  nightPanel: NightPanel | null = null;
   /** The Overdue Library, the Museum of Mild Curiosities and the Depot's ticket hall: walk-in rooms (fun queue 2, item 47). */
   readonly civic: Civic;
   /** The Loose Change Lodge's seats and game panel (casinoFloor.ts). */
   readonly casino: CasinoFloor;
-  readonly civicPanel: CivicPanel;
+  civicPanel: CivicPanel | null = null;
   readonly shops: Shops;
   /** Fuel and charge, the filling stations (game/fuel.ts, Fixes U8). */
   readonly fuel: Fuel;
@@ -169,7 +172,9 @@ export class ThingsToDo {
     this.convoy = new Convoy(game, this.markers);
     this.stores = new Stores(game, this.markers);
     this.betting = new Betting(game);
-    this.betPanel = new BetPanel(game, this.betting);
+    // Asked for before their script is here (or after it failed to come): fetched now, and opened when it comes.
+    this.stores.open = (site) => this.late(() => this.stores.open?.(site));
+    this.betting.show = () => this.late(() => this.betting.show?.());
     this.derby = new Derby(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
     this.events = new TownEvents(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
     this.finds = new Finds(game);
@@ -179,9 +184,7 @@ export class ThingsToDo {
     this.townsfolk = new Townsfolk(game, () => this.busy === null);
     this.crowd = new Crowd(game);
     this.nightlife = new Nightlife(game, this.townsfolk, () => this.busy === null);
-    this.nightPanel = new NightPanel(game, this.nightlife);
     this.civic = new Civic(game, () => this.busy === null);
-    this.civicPanel = new CivicPanel(game, this.civic);
     this.casino = new CasinoFloor(game, () => this.busy === null);
     this.delivery = new Delivery(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
     this.gigs = new Gigs(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
@@ -289,10 +292,29 @@ export class ThingsToDo {
     g.hud.toast(`Unstuck. You were always at ${g.plan.streetAt(p.x, p.z)}, according to the file.`, 5);
   }
 
-  /** The title card can be lifted: the panels that were not waited for (ui/latePanels.ts). */
-  late(): void {
+  /** The title card can be lifted: the panels that were not waited for (ui/latePanels.ts). `then` opens the one the player asked for, `sorry` runs if it did not come. */
+  late(then?: () => void, sorry?: () => void): void {
+    const asked = performance.now();
     this.menu.panels();
-    if (!this.storePanel) import('../ui/latePanels').then((m) => { this.storePanel ??= new m.StorePanel(this.game, this.stores); }).catch((e: unknown) => console.warn('the shop panel did not load', e));
+    import('../ui/latePanels').then((m) => {
+      this.storePanel ??= new m.StorePanel(this.game, this.stores);
+      this.betPanel ??= new m.BetPanel(this.game, this.betting);
+      this.nightPanel ??= new m.NightPanel(this.game, this.nightlife);
+      this.civicPanel ??= new m.CivicPanel(this.game, this.civic);
+      this.game.photo.page ??= m.photoPage;
+      if (then && performance.now() - asked < 4000) then(); // (later than that they have moved on)
+    }).catch((e: unknown) => {
+      console.warn('the late panels did not load', e);
+      if (then) { sorry?.(); this.game.hud.toast('That did not load. Check your connection and try again.', 5); }
+      else if (this.lateTries++ < 5) setTimeout(() => this.late(), 20000);
+    });
+  }
+
+  /** The diner, the pub or the library has a card to show and its script is not here: ask for it, and put the card away if it will not come. */
+  private waitFor(place: { closePanel(): void }): void {
+    if (this.lateAsked) return;
+    this.lateAsked = true;
+    this.late(() => { this.lateAsked = false; }, () => { this.lateAsked = false; place.closePanel(); });
   }
 
   update(dt: number): void {
@@ -313,7 +335,7 @@ export class ThingsToDo {
     this.storePanel?.update();
     this.derby.update(dt);
     this.betting.update(dt);
-    this.betPanel.update();
+    this.betPanel?.update();
     this.events.update(dt);
     this.finds.update(dt);
     this.notice.update(dt);
@@ -321,9 +343,9 @@ export class ThingsToDo {
     this.project.update();
     // Before the townsfolk: Walt stands at the pub's door and would take the G.
     this.nightlife.update(dt);
-    this.nightPanel.update();
+    if (this.nightPanel) this.nightPanel.update(); else if (this.nightlife.panel) this.waitFor(this.nightlife);
     this.civic.update(dt);
-    this.civicPanel.update();
+    if (this.civicPanel) this.civicPanel.update(); else if (this.civic.panel) this.waitFor(this.civic);
     this.casino.update(dt);
     this.townsfolk.update(dt);
     this.crowd.update(dt);

@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { RNG, TAU, clamp01, hash2 } from '../core/util';
 import { sendRange } from '../core/flip';
 import { floraWind, treeSeason } from './floraAssets';
+import { groundAt } from './plan';
 
 /** Added to the red of a lump's colour on a tree that drops its leaves: the shader takes it off again. */
 export const DROPS = 4;
@@ -22,6 +23,14 @@ const PX = 128;
 
 /** Low has them; `?leaves=0` keeps the plain lumps, for comparing. */
 export const leafyFor = (quality: string): boolean => quality === 'low' && new URLSearchParams(location.search).get('leaves') !== '0';
+
+/** A bough with its twigs, from (x, y) at angle `a` from straight up. */
+function limb(c: CanvasRenderingContext2D, r: RNG, x: number, y: number, a: number, l: number, w: number): void {
+  const x1 = x + Math.sin(a) * l, y1 = y - Math.cos(a) * l;
+  c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.lineTo(x1, y1); c.stroke();
+  if (w < 1.3) return;
+  for (let k = 0; k < 3; k++) limb(c, r, x + (x1 - x) * (0.45 + 0.27 * k), y + (y1 - y) * (0.45 + 0.27 * k), a + (k - 1) * 0.55 + r.range(-0.25, 0.25), l * r.range(0.55, 0.8), w * 0.66);
+}
 
 /** Four cells: a spray of leaves and a wall of leaves; under them a bare branch and a tangle of twigs. */
 function leafPicture(): THREE.CanvasTexture {
@@ -43,14 +52,8 @@ function leafPicture(): THREE.CanvasTexture {
   for (let i = 0; i < 300; i++) leaf(PX + r.next() * PX, r.next() * PX, r.range(5, 9), 90 + i * 0.45);
   c.restore();
   c.strokeStyle = '#fff'; c.lineCap = 'round';
-  const limb = (x: number, y: number, a: number, l: number, w: number): void => {
-    const x1 = x + Math.sin(a) * l, y1 = y - Math.cos(a) * l;
-    c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.lineTo(x1, y1); c.stroke();
-    if (w < 1.3) return;
-    for (let k = 0; k < 3; k++) limb(x + (x1 - x) * (0.45 + 0.27 * k), y + (y1 - y) * (0.45 + 0.27 * k), a + (k - 1) * 0.55 + r.range(-0.25, 0.25), l * r.range(0.55, 0.8), w * 0.66);
-  };
   c.save(); c.beginPath(); c.rect(2, PX + 2, PX - 4, PX - 2); c.clip();
-  limb(PX / 2, PX * 2, 0, PX * 0.3, 4.6);
+  limb(c, r, PX / 2, PX * 2, 0, PX * 0.3, 4.6);
   c.restore();
   c.save(); c.beginPath(); c.rect(PX + 2, PX + 2, PX - 4, PX - 4); c.clip();
   for (let i = 0; i < 90; i++) {
@@ -187,7 +190,9 @@ function makeMaterial(): THREE.MeshLambertMaterial {
         vColor = vec3( instanceColor.r - ${DROPS}.0 * drops, instanceColor.gb );
         vColor = mix( vColor, mix( vec3( 0.42, 0.1, 0.03 ), vec3( 0.6, 0.36, 0.05 ), fract( at.x * 0.37 + at.z * 0.61 ) ), 0.85 * drops * uSeason.x );
         vColor = color * mix( vColor, vec3( 0.13, 0.095, 0.075 ), vBare );
-        vMapUv.y -= 0.5 * vBare;`)
+        vMapUv.y -= 0.5 * vBare;
+        // Once its sprays go, a bare lump shows the tangle of twigs flat to the eye: folded round its twenty faces the twigs met in rings, like a target.
+        if ( vBare * ( 1.0 - aBare.w ) > 0.5 && distance( at, cameraPosition ) > ${CARDS[0]}.0 ) vMapUv = vec2( 0.75, 0.25 ) + 0.2 * ( viewMatrix * modelMatrix * instanceMatrix * vec4( position, 0.0 ) ).xy / vec2( length( instanceMatrix[ 0 ].xyz ), length( instanceMatrix[ 1 ].xyz ) );`)
       .replace('#include <begin_vertex>', `
         vec3 transformed = mix( position, aBare.xyz, vBare );
         float away = smoothstep( ${CARDS[0]}.0, ${CARDS[1]}.0, distance( at, cameraPosition ) );
@@ -197,20 +202,51 @@ function makeMaterial(): THREE.MeshLambertMaterial {
         } else transformed *= mix( 0.82, 1.0, away );`);
     // A tree without leaves is dark whatever lies on it. Leaves and twigs thicken with distance, or they would thin out and glitter.
     sh.fragmentShader = '#define SNOW_SCALE ( 1.0 - vBare )\nvarying float vBare;\n' + sh.fragmentShader
-      .replace('#include <alphatest_fragment>', 'diffuseColor.a *= 1.0 + 0.03 * vFogDepth;\n#include <alphatest_fragment>');
+      .replace('#include <alphatest_fragment>', `diffuseColor.a *= 1.0 + 0.03 * vFogDepth;
+        // A spray seen edge on is read from the picture's smaller sizes, where leaves and gaps are one: it drew a dotted line in the sky.
+        vec2 dx = dFdx( vMapUv ), dy = dFdy( vMapUv );
+        float most = max( dot( dx, dx ), dot( dy, dy ) );
+        if ( vMapUv.x < 0.5 ) diffuseColor.a *= max( smoothstep( 0.07, 0.2, abs( dx.x * dy.y - dx.y * dy.x ) / most ), 1.0 - smoothstep( 16.0, 100.0, most * 65536.0 ) );
+        #include <alphatest_fragment>`);
   };
   return m;
 }
 
-/** The shade under the simple trees: one soft patch each, thrown away from the sun. Instances: x scale the crown's radius, y scale its height. */
+/** The way the shade falls at 9, 11, 13, 15 and 17 o'clock, and how far for each metre of height (as TreeShade.uSun). */
+const SHADE_WAYS = [[-0.9, -0.43, 1.3], [-0.6, -0.8, 0.88], [0.08, -1, 0.7], [0.65, -0.76, 0.93], [0.9, -0.43, 1.3]] as const;
+/**
+ * Tilts a patch of shade (`m`, already in its place) to the ground it lies on, or on a slope it sinks into the hill and ends in a
+ * hard line. The two slopes go where the shader looks for them; over a hollow the patch is lifted a little instead.
+ */
+export function layShade(m: THREE.Matrix4): THREE.Matrix4 {
+  const e = m.elements, x = e[12], z = e[14], D = 3.5, y = groundAt(x, z), a = groundAt(x - D, z), b = groundAt(x + D, z), c = groundAt(x, z - D), d = groundAt(x, z + D);
+  const steep = (v: number): number => Math.max(-0.7, Math.min(0.7, v / (2 * D)));
+  e[4] = steep(b - a); e[6] = steep(d - c);
+  e[13] += Math.min(0.35, Math.max(0, (a + b) / 2 - y, (c + d) / 2 - y));
+  // Where the ground bends or a building's step stands in the way at any hour, the flat patch would end in a hard line: no shade there.
+  for (const [sx, sz, far] of SHADE_WAYS) for (const k of [-0.6, 0, 0.6]) {
+    const l = k * e[0] * (1 + 0.4 * far) + e[5] * far;
+    if (groundAt(x + sx * l, z + sz * l) > e[13] + sx * l * e[4] + sz * l * e[6]) { e[0] = 0; return m; }
+  }
+  return m;
+}
+
+let shadeOf: TreeShade | null = null;
+/** The one shade every simple tree's patch is drawn with. */
+export const treeShade = (): TreeShade => shadeOf ??= new TreeShade();
+
+/**
+ * The shade under the simple trees: one soft patch each, thrown away from the sun. A tree that has dropped its leaves throws its
+ * boughs instead, from the foot of the trunk. Instances: x scale the crown's radius, y scale its height, z scale 2 on a tree that drops its leaves; layShade adds the slope.
+ */
 export class TreeShade {
   readonly geo = new THREE.PlaneGeometry(2, 2);
   readonly mat: THREE.ShaderMaterial;
-  private readonly u = { uMap: { value: null as THREE.Texture | null }, uSun: { value: new THREE.Vector3(0, 1, 1) }, uK: { value: 0 } };
+  private readonly u = { uMap: { value: null as THREE.Texture | null }, uSun: { value: new THREE.Vector3(0, 1, 1) }, uK: { value: 0 }, uSeason: treeSeason.u };
 
   constructor() {
     const S = 64, cv = document.createElement('canvas'), r = new RNG(31);
-    cv.width = cv.height = S;
+    cv.width = S * 2; cv.height = S;
     const c = cv.getContext('2d')!;
     // A soft round, then a scatter of soft leaves round its rim.
     const dab = (x: number, y: number, s: number, a: number): void => {
@@ -220,20 +256,28 @@ export class TreeShade {
     };
     dab(S / 2, S / 2, S * 0.4, 0.75);
     for (let i = 0; i < 26; i++) { const a = r.range(0, TAU), d = S * r.range(0.12, 0.34); dab(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, S * r.range(0.07, 0.14), 0.45); }
+    c.strokeStyle = 'rgba(0,0,0,0.8)'; c.lineCap = 'round';
+    limb(c, r, S * 1.5, S - 1, 0, S * 0.3, 3.4);
     this.u.uMap.value = new THREE.CanvasTexture(cv);
     this.mat = new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
       vertexShader: /* glsl */ `
 uniform vec3 uSun;
+uniform vec2 uSeason;
 varying vec2 vUv;
-varying float vK;
+varying float vK, vWin;
 void main() {
   vec3 at = instanceMatrix[ 3 ].xyz;
   float r = instanceMatrix[ 0 ][ 0 ], d = distance( at, cameraPosition );
   vK = 1.0 - smoothstep( 110.0, 190.0, d );
-  vUv = uv;
+  // (Shade on snow is blue.)
+  vWin = uSeason.y;
+  float bare = uSeason.y * step( 1.5, instanceMatrix[ 2 ][ 2 ] );
+  vUv = vec2( 0.5 * ( uv.x + bare ), uv.y );
+  float wide = r * ( 1.0 + 0.4 * uSun.z ), flung = instanceMatrix[ 1 ][ 1 ] * uSun.z;
   // uSun.xy: the way the shade falls, uSun.z: how far for each metre of height.
-  at.xz += uSun.xy * ( position.y * r * ( 1.0 + 0.4 * uSun.z ) + instanceMatrix[ 1 ][ 1 ] * uSun.z ) + vec2( uSun.y, - uSun.x ) * position.x * r;
+  at.xz += uSun.xy * mix( position.y * wide + flung, uv.y * ( wide + flung ), bare ) + vec2( uSun.y, - uSun.x ) * position.x * r;
+  at.y += dot( at.xz - instanceMatrix[ 3 ].xz, instanceMatrix[ 1 ].xz );
   gl_Position = projectionMatrix * viewMatrix * vec4( at, 1.0 );
   if ( d > 190.0 ) gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 );
 }`,
@@ -241,8 +285,8 @@ void main() {
 uniform sampler2D uMap;
 uniform float uK;
 varying vec2 vUv;
-varying float vK;
-void main() { gl_FragColor = vec4( 0.012, 0.02, 0.035, texture2D( uMap, vUv ).a * uK * vK ); }`,
+varying float vK, vWin;
+void main() { gl_FragColor = vec4( mix( vec3( 0.012, 0.02, 0.035 ), vec3( 0.1, 0.16, 0.27 ), vWin ), texture2D( uMap, vUv ).a * uK * vK ); }`,
     });
   }
 
@@ -250,7 +294,8 @@ void main() { gl_FragColor = vec4( 0.012, 0.02, 0.035, texture2D( uMap, vUv ).a 
   update(light: THREE.Vector3, k: number): void {
     const l = Math.hypot(light.x, light.z) || 1;
     this.u.uSun.value.set(-light.x / l, -light.z / l, Math.min(1.3, l / Math.max(light.y, 0.05)));
-    this.u.uK.value = 0.72 * k;
+    // (Laid over the finished picture, where 0.4 leaves about the third of the light that real shade does.)
+    this.u.uK.value = 0.42 * k;
     this.mat.visible = k > 0.03;
   }
 }
