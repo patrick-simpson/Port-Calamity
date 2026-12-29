@@ -5,7 +5,7 @@
 // A note goes only when it lies whole inside one piece of a template string that reads like a shader: one with a ${...} in
 // it stays. Since Dec 24 a note at the end of a line of code goes too, and so does the space that sets a line in.
 
-const SHADER = /\b(?:gl_\w+|vec[234]|mat[34]|sampler2D|uniform|varying|float)\b|#include </;
+const SHADER = /\b(?:gl_\w+|vec[234]|mat[34]|sampler2D|uniform|varying|float)\b|#include <|#ifn?def /;
 // Not the first line of a piece (what stands before it may be code), and nothing near a backslash (it carries a line on, or
 // writes a line break of its own) or the end of a /* note */.
 const NOTE = /(?<=(?<!\\)\n)[ \t]*\/\/(?![^\n]*\*\/)[^\n\\]*\n/g;
@@ -32,11 +32,17 @@ export function stripNotes(code, parse) {
   return out;
 }
 
+// three.js keeps its own shaders in plain strings, a line break written \n and a tab \t: the tabs that set a line in go, and whole lines
+// that are notes. (What the game looks for in them, to put its own lines there, never reaches over the end of a line.)
+const LINE = /^.*(?:\\n(?:\\t|#)).*$/gm, IN = /(?<!\\)\\n(?:\\t| )+/g, THREE_NOTE = /(?<!\\)\\n\/\/(?:[^\\"'`*])*(?=\\n)/g;
+export const stripThree = (code) => code.replace(LINE, (l) => SHADER.test(l) ? l.replace(IN, '\\n').replace(THREE_NOTE, '') : l);
+
 export const shaderNotes = () => ({
   name: 'shader-notes',
   apply: 'build',
   enforce: 'post',
   transform(code, id) {
+    if (/\/three\/build\/three\.[\w.]*js$/.test(id.replace(/\\/g, '/').split('?')[0])) return { code: stripThree(code), map: null };
     if (!/\/src\/.*\.ts$/.test(id.replace(/\\/g, '/').split('?')[0]) || !/\n[ \t]*\/\//.test(code)) return null;
     const out = stripNotes(code, (c) => this.parse(c));
     return out === code ? null : { code: out, map: null };
