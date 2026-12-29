@@ -40,11 +40,11 @@ import { CASINO_MAP } from '../world/casinoSite';
 import { cloud } from '../core/cloud';
 import { FEW_KEYS, HIDEABLE, touchPrefs, viaMore, type TouchSize } from './touch';
 import { Wardrobe } from './wardrobe';
-import { PlacesPanel } from './places';
+import type { PlacesPanel } from './places';
 import { unlocksHtml } from './unlocksPage';
 import { outfits } from '../game/unlocksData';
 import { myLook, setMyLook } from '../game/looks';
-import { RaceBuilderPanel } from './raceBuilder';
+import type { RaceBuilderPanel } from './raceBuilder';
 import { CAT_COLOR } from '../world/shopSigns';
 import type { Place } from '../world/business';
 import { boardHtml } from '../game/leaderboard';
@@ -122,9 +122,11 @@ export class Menu {
   /** The Wardrobe page (ui/wardrobe.ts): the player's own look and car. */
   readonly wardrobe: Wardrobe;
   /** The Places panel on the map (ui/places.ts). */
-  private readonly placesPanel: PlacesPanel;
+  /** Null until their script has come (ui/latePanels.ts). */
+  private placesPanel: PlacesPanel | null = null;
   /** The Race Builder on the map (ui/raceBuilder.ts). */
-  private readonly rbPanel: RaceBuilderPanel;
+  private rbPanel: RaceBuilderPanel | null = null;
+  private panelsAsked = false;
 
   constructor(private readonly game: Game, private readonly todo: ThingsToDo) {
     const root = document.createElement('div');
@@ -207,21 +209,27 @@ export class Menu {
     addEventListener('keydown', (e) => this.onKey(e));
     addEventListener('resize', () => { if (this.open) { this.fitted = false; this.drawMap(); } });
     this.bindMap();
-    this.placesPanel = new PlacesPanel(root.querySelector('.mn-map') as HTMLElement, game, todo, {
-      focus: (x, z, k) => { this.fit0(); this.k = Math.max(this.k, k); this.clampView(); this.cx = x; this.cz = z; this.clampView(); this.cross = false; },
-      redraw: () => this.drawMap(),
-    });
-    this.rbPanel = new RaceBuilderPanel(root.querySelector('.mn-map') as HTMLElement, game, todo, {
-      focus: (x, z, k) => { this.fit0(); this.k = Math.max(this.k, k); this.clampView(); this.cx = x; this.cz = z; this.clampView(); this.cross = false; },
-      redraw: () => this.drawMap(),
-      resume: () => this.resume(),
-    });
     game.on('pause', (e) => { if (e.on) this.show(); else this.hide(); });
+  }
+
+  /** The map's two panels: fetched once the title card can be lifted, or when the menu is first opened if that is sooner. */
+  panels(): void {
+    if (this.panelsAsked) return;
+    this.panelsAsked = true;
+    import('./latePanels').then((m) => {
+      const map = this.root.querySelector('.mn-map') as HTMLElement;
+      const focus = (x: number, z: number, k: number): void => { this.fit0(); this.k = Math.max(this.k, k); this.clampView(); this.cx = x; this.cz = z; this.clampView(); this.cross = false; };
+      const redraw = (): void => this.drawMap();
+      this.placesPanel = new m.PlacesPanel(map, this.game, this.todo, { focus, redraw });
+      this.rbPanel = new m.RaceBuilderPanel(map, this.game, this.todo, { focus, redraw, resume: () => this.resume() });
+      if (this.open && this.tab === 0) { this.drawMap(); this.placesPanel.refresh(); }
+    }).catch((e: unknown) => { this.panelsAsked = false; console.warn('the map panels did not load', e); });
   }
 
   // ── Opening and closing ────────────────────────────────────────────────────
 
   private show(): void {
+    this.panels();
     this.open = true;
     clearTimeout(this.bye);
     this.root.classList.remove('bye');
@@ -237,7 +245,7 @@ export class Menu {
 
   private hide(): void {
     this.open = false;
-    this.rbPanel.reset();
+    this.rbPanel?.reset();
     // The game is already running again under it: the sheet only fades off (menu.css), and takes no taps while it does.
     // The Wardrobe's docked layout stays until it is gone, or the card would jump to the middle and fade there.
     const fade = !this.game.frozen;
@@ -264,7 +272,7 @@ export class Menu {
     if (!this.open) return;
     if (!wd) this.wardrobe.hide();
     if (wd) this.wardrobe.show(this.panes[this.tab]);
-    else if (this.tab === 0) { if (!this.fitted) this.fit(); this.drawMap(); this.placesPanel.refresh(); }
+    else if (this.tab === 0) { if (!this.fitted) this.fit(); this.drawMap(); this.placesPanel?.refresh(); }
     else if (this.tab === 1) this.panes[1].innerHTML = this.progressHtml();
     else if (this.tab === 2) this.panes[2].innerHTML = this.statsHtml();
     else if (this.tab === 3) this.panes[3].innerHTML = this.settingsHtml();
@@ -315,7 +323,7 @@ export class Menu {
       case 'Equal': case 'NumpadAdd': this.zoom(1.25); break;
       case 'Minus': case 'NumpadSubtract': this.zoom(0.8); break;
       case 'Enter': case 'Space': this.setWay(this.cx, this.cz); break;
-      case 'Backspace': case 'Delete': this.todo.waypoint = null; this.placesPanel.refresh(); break;
+      case 'Backspace': case 'Delete': this.todo.waypoint = null; this.placesPanel?.refresh(); break;
       default: return;
     }
     e.preventDefault();
@@ -435,7 +443,7 @@ export class Menu {
     if (this.k < 0.42) return null;
     const { w, h } = this.size();
     let best: Place | null = null, bd = 13;
-    for (const b of this.placesPanel.all()) {
+    for (const b of this.placesPanel?.all() ?? []) {
       const d = Math.hypot(w / 2 + (b.x - this.cx) * this.k - px, h / 2 + (b.z - this.cz) * this.k - py);
       if (d < bd) { bd = d; best = b; }
     }
@@ -464,9 +472,9 @@ export class Menu {
   private setWay(x: number, z: number): void {
     const w = this.todo.waypoint;
     // A second press on the mark takes it away.
-    if (w && Math.hypot(w.x - x, w.z - z) * this.k < 16) { this.todo.waypoint = null; this.placesPanel.refresh(); return; }
+    if (w && Math.hypot(w.x - x, w.z - z) * this.k < 16) { this.todo.waypoint = null; this.placesPanel?.refresh(); return; }
     this.todo.waypoint = { x, z };
-    this.placesPanel.refresh();
+    this.placesPanel?.refresh();
   }
 
   /** The Courtesy Cab's shortcut under every tab: the last three places she was taken to. */
@@ -506,8 +514,8 @@ export class Menu {
       if (e.type === 'pointerup' && this.dragMoved < 7 && this.pointers.size === 0) {
         const { w, h } = this.size();
         const hit = this.placeAt(at.x, at.y);
-        if (this.rbPanel.active) this.rbPanel.click(this.cx + (at.x - w / 2) / this.k, this.cz + (at.y - h / 2) / this.k);
-        else if (hit) this.placesPanel.pick(hit);
+        if (this.rbPanel?.active) this.rbPanel.click(this.cx + (at.x - w / 2) / this.k, this.cz + (at.y - h / 2) / this.k);
+        else if (hit) this.placesPanel?.pick(hit);
         else this.setWay(this.cx + (at.x - w / 2) / this.k, this.cz + (at.y - h / 2) / this.k);
         this.drawMap();
       }
@@ -687,7 +695,7 @@ export class Menu {
       const dr = Math.max(3, Math.min(6.5, 2.4 + k * 2.4)), lab = k >= 1, lp = Math.max(9, Math.min(12.5, 7.5 + k * 2.5));
       const boxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
       c.font = `600 ${lp}px "Barlow Semi Condensed", sans-serif`;
-      for (const b of this.placesPanel.all()) {
+      for (const b of this.placesPanel?.all() ?? []) {
         const px = X(b.x), py = Z(b.z);
         if (px < -10 || py < -10 || px > w + 10 || py > h + 10) continue;
         const on = todo.dest === b;
@@ -737,8 +745,8 @@ export class Menu {
     }
 
     // The Race Builder's route and checkpoints (ui/raceBuilder.ts), over the badges.
-    this.rbPanel.refresh();
-    this.rbPanel.draw(c, X, Z, { ink: INK, mustard: ACC.c.goal, bone: BONE, teal: ACC.c.job });
+    this.rbPanel?.refresh();
+    this.rbPanel?.draw(c, X, Z, { ink: INK, mustard: ACC.c.goal, bone: BONE, teal: ACC.c.job });
 
     // Dess.
     c.save(); c.translate(X(p.x), Z(p.z)); c.rotate(Math.PI - p.h);
@@ -895,7 +903,7 @@ export class Menu {
     const at = gov.steps[gov.step];
     const how = gov.forced ? `Running at <b>${running}</b> because the address says so (?q=); the setting applies without it.`
       : !gov.enabled ? `Running at <b>${running}</b>, fixed.`
-      : `Auto is running <b>${running}</b>${gov.step ? `, eased to step ${gov.step} of ${gov.steps.length - 1} (${at.name}),` : ' in full'} and adjusts itself to keep the frames smooth.${gov.demoted ? ` This machine has trouble with ${running}: next time it starts at ${gov.demoted}.` : ''}`;
+      : `Auto is running <b>${running}</b>${gov.step ? `, eased to step ${gov.step} of ${gov.steps.length - 1} (${at.name}),` : gov.extras.level ? ` in full, with ${gov.extras.names.join(', ')} added,` : ' in full'} and adjusts itself to keep the frames smooth.${gov.demoted ? ` This machine has trouble with ${running}: next time it starts at ${gov.demoted}.` : ''}`;
     const vol = (label: string, key: VolKey): string => `<div class="mn-row"><span class="mn-lbl">${label}</span><span><input type="range" min="0" max="1" step="0.05" value="${s[key]}" data-set="${key}"><b class="mn-val">${Math.round(s[key] * 100)}</b></span></div>`;
     return `
 <div class="mn-form mn-two">
@@ -910,7 +918,7 @@ export class Menu {
     <div class="mn-row"><span class="mn-lbl">Smooth edges (antialiasing)</span><span>${tog('gaa', gfx.aa)}</span></div>
     <div class="mn-row"><span class="mn-lbl">Adjust itself</span><span>${tog('gtune', gfx.tuneFor(s.quality))}</span></div>
     <div class="mn-row"><span class="mn-lbl">Frame rate readout</span><span>${tog('gfps', gfx.fps)}</span></div>
-    <p class="mn-note">Adjust itself: if frames run long the picture is eased a step (never above what is set here). Kept on this device only. The low tier draws no sun shadows or occlusion at all.</p>
+    <p class="mn-note">Adjust itself: if frames run long the picture is eased a step. On Auto it is also given a little more while there is time to spare; it never goes past what you pick here. Kept on this device only. The low tier starts without sun shadows and never draws occlusion.</p>
     <p class="mn-note">${how}${stale ? ` A change of tier rebuilds the world, so <b>${want}</b> takes effect when the page is reloaded: <button type="button" class="mn-link" data-set="reload">save and reload now</button>` : ''}</p>
   </div>
   <div class="mn-sec">

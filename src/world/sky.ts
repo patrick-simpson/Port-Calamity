@@ -74,10 +74,11 @@ if (!THREE.ShaderChunk.shadowmap_pars_fragment.includes('SHADOW_FIRM')) {
 }
 
 const NIGHT: Omit<KeyDef, 'h'> = {
-  zen: 0x0a1326, mid: 0x13233f, hor: 0x183542, glow: 0x183542, glowAmt: 0,
+  // A town's own light on the underside of the night: a dim warm grey at the horizon, and grey, not blue, in the streets.
+  zen: 0x0b1322, mid: 0x18243a, hor: 0x2b343c, glow: 0x2b343c, glowAmt: 0,
   sun: 0xffffff, sunI: 0, disc: 0xffd27a, discI: 0,
-  hemiSky: 0x4a6da6, hemiGnd: 0x1e2c3c, hemiI: 1.05,
-  fog: 1.1, exposure: 1.22, cloudLit: 0x2c4660, cloudShade: 0x101c30,
+  hemiSky: 0x60748f, hemiGnd: 0x3b342d, hemiI: 1.3,
+  fog: 1.1, exposure: 1.22, cloudLit: 0x3a4656, cloudShade: 0x121a26,
 };
 const DAY: Omit<KeyDef, 'h'> = {
   zen: 0x4f9ccd, mid: 0x93c8de, hor: 0xe1e0cb, glow: 0xf1ead2, glowAmt: 0.5,
@@ -141,15 +142,15 @@ const KEYS: KeyDef[] = [
     fog: 1.1, exposure: 1.14, cloudLit: 0xd9764a, cloudShade: 0x2a3550,
   },
   { // teal over sage, one ember left in the west
-    h: 20.1, zen: 0x13254a, mid: 0x3d7f86, hor: 0x7d9a7c, glow: 0xc9603a, glowAmt: 0.9,
+    h: 20.1, zen: 0x142444, mid: 0x476c78, hor: 0x86907c, glow: 0xc9603a, glowAmt: 0.9,
     sun: 0xff8a4e, sunI: 0, disc: 0xffd27a, discI: 0,
-    hemiSky: 0x5d7ba6, hemiGnd: 0x3a3c44, hemiI: 1.3,
+    hemiSky: 0x677e9d, hemiGnd: 0x433f40, hemiI: 1.3,
     fog: 1.1, exposure: 1.18, cloudLit: 0x8a6a5a, cloudShade: 0x18284a,
   },
   { // dusk
-    h: 20.45, zen: 0x0f1c36, mid: 0x1d4160, hor: 0x2f6e74, glow: 0x8a5a44, glowAmt: 0.6,
+    h: 20.45, zen: 0x101b32, mid: 0x26394f, hor: 0x4d5f64, glow: 0x8a5a44, glowAmt: 0.6,
     sun: 0xff8a4e, sunI: 0, disc: 0xffd27a, discI: 0,
-    hemiSky: 0x52729f, hemiGnd: 0x263040, hemiI: 1.14,
+    hemiSky: 0x60779a, hemiGnd: 0x38352f, hemiI: 1.32,
     fog: 1.1, exposure: 1.2, cloudLit: 0x3f4f62, cloudShade: 0x121f36,
   },
   { h: 21.2, ...NIGHT },
@@ -222,7 +223,7 @@ const MIN_LIGHT_Y = 0.22;
 const MOON_LIGHT = new THREE.Color(0xa9c3ea);
 const MOON_I = 0.62;
 const FOG_DAY = new THREE.Color(0xeae1ca);
-const FOG_NIGHT = new THREE.Color(0x1f2d3a);
+const FOG_NIGHT = new THREE.Color(0x262c33);
 const WET_GROUND = new THREE.Color(0x6f7068);
 const SNOW_FOG = new THREE.Color(0xc9d2dc);
 const SNOW_SKY = new THREE.Color(0xc4d4ec);
@@ -658,9 +659,9 @@ export class Sky implements SkyApi {
     // ── Lights ──
     this.sun.name = 'key';
     scene.add(this.sun, this.sun.target, this.hemi);
-    if (quality.shadows) {
+    {
       const s = this.sun.shadow, half = SHADOW_BOX / 2;
-      this.sun.castShadow = true;
+      this.sun.castShadow = quality.sunShadows;
       s.mapSize.set(quality.shadowSize, quality.shadowSize);
       s.camera.left = -half; s.camera.right = half; s.camera.top = half; s.camera.bottom = -half;
       s.camera.near = 1; s.camera.far = SHADOW_DIST * 2;
@@ -1066,6 +1067,25 @@ export class Sky implements SkyApi {
     s.normalBias = box / size * 1.6;
   }
 
+  /**
+   * Sun shadows on a preset that starts without them (core/extras.ts, once everything they need is made): the map's edge, the
+   * share of the box, and how dark they are, 0..1. At 0 dark and full reach they are switched off for good.
+   */
+  sunShadows(size: number, reach: number, k: number): void {
+    const on = k > 0 || reach < 1;
+    this.sun.castShadow = on;
+    this.game.renderer.shadowMap.enabled = on;
+    this.sun.shadow.intensity = k;
+    if (on) this.setShadowDetail(size, reach);
+    else { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+  }
+
+  /** How dark a painted shade under the sun should be, 0..1: none at night, under cloud, or where the sun casts real shadows. */
+  get shadeK(): number {
+    const s = this.sun;
+    return clamp01(s.intensity / 2.6) * (1 - this.night) * (s.castShadow ? 1 - s.shadow.intensity : 1);
+  }
+
   /** Centre the shadow box on the action and snap it to whole shadow texels, so edges do not crawl as the camera moves. */
   private placeShadowBox(): void {
     const g = this.game, L = this.lightDir, c = this.v1;
@@ -1125,7 +1145,7 @@ export class Sky implements SkyApi {
     // The cube is what shaded surfaces take as ambient. A sky blue with almost no red in it (zenith 0x4f9ccd) gave shaded road and
     // pavement a teal cast (about 50,82,97 in shade at noon, now about 62,81,88); mirrors and shade want the sky's brightness with less of its dye, so the
     // cube sees the same sky pulled 85% toward its own grey by day. Brightness is kept, so the shadows stay as deep as they were.
-    const dye = 0.85 * (1 - this._night), keep = this.envKeep;
+    const dye = 0.85 - 0.3 * this._night, keep = this.envKeep;
     const cols = [u.uZen.value, u.uMid.value, u.uHor.value] as THREE.Color[];
     for (let i = 0; i < 3; i++) {
       const c = cols[i], l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;

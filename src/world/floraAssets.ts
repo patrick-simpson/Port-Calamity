@@ -257,9 +257,12 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
           float lod = max( 0.0, 0.5 * log2( max( dot( ddx, ddx ), dot( ddy, ddy ) ) ) );
           diffuseColor.a *= 1.0 + 0.25 * lod;
         }`}
+        ${far || cover ? '' : '// Right in front of the eye a spray is a black shape that hides the street: it gives way.\n if ( isLeaf > 0.5 && vFogDepth < 4.0 && ign( gl_FragCoord.xy ) > smoothstep( 2.6, 4.0, vFogDepth ) ) discard;'}
         ${twig && !far ? 'if ( isLeaf > 0.5 ) { diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.165, 0.14 ), 0.5 ); isLeaf = 0.0; }' : ''}`)
       .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-        ${cover ? 'if ( uSeason.y > 0.5 ) diffuseColor.rgb = vec3( 0.62, 0.47, 0.27 ) * ( 0.25 + 1.5 * dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );' : ''}
+        ${cover ? `if ( uSeason.y > 0.5 ) diffuseColor.rgb = vec3( 0.62, 0.47, 0.27 ) * ( 0.25 + 1.5 * dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );
+        // Blades and stalks take the drier green of the lawn (materials.ts); petals are left alone.
+        else diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.4, 0.96, 1.32 ), smoothstep( 0.05, 0.35, ( diffuseColor.g - max( diffuseColor.r, diffuseColor.b ) ) / max( diffuseColor.g, 0.01 ) ) );` : ''}
         if ( vDec > 0.5 && isLeaf > 0.5 ) {
           // Autumn: each tree its own red, orange or yellow, kept at the leaf texture's light and shade.
           if ( uSeason.x > 0.0 ) {
@@ -270,7 +273,13 @@ function makeMaterial(fade: THREE.Vector4, far: boolean, dec = false, cover = fa
               : mix( vec3( 0.88, 0.62, 0.06 ), vec3( 0.8, 0.42, 0.04 ), hh * 0.5 );
             diffuseColor.rgb = mix( diffuseColor.rgb, fall * clamp( lum * 3.0, 0.25, 1.2 ), uSeason.x );
           }
-        }`)
+        }
+        ${twig || cover ? '' : `{
+          // Green leaves as the eye meets them: paler, and less of a pure green, than the picture was painted.
+          float lg = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
+          diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( lg ) * vec3( 1.06, 1.04, 0.72 ), diffuseColor.rgb, 0.68 ) * 1.36, isLeaf * ( 1.0 - uSeason.x * step( 0.5, vDec ) )
+            * smoothstep( -0.05, 0.1, ( diffuseColor.g - diffuseColor.r ) / max( diffuseColor.g, 0.01 ) ) );   // blossom and copper leaves keep their own colour
+        }`}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix( 0.94, 0.7, isLeaf );`)
       // Leaves are matte from across a park: with the sun low behind it a whole crown's top went pale with its glint.
@@ -423,8 +432,8 @@ export const FLORA_FILES: readonly string[] = ['models/flora2.glb',
   // With the .ktx2 copies the atlas carries its mask, so flora_mask is not fetched.
   ...FLORA_PICTURES.filter((n) => !(n === 'flora_mask' && KTX_FLORA())).map((n) => `models/${n}.webp`)];
 
-/** The models and their pictures. Null if anything is missing or broken; never throws, never logs an error. */
-export async function loadFlora(): Promise<FloraFile | null> {
+/** The models and their pictures. Null if anything is missing or broken; never throws, never logs an error. `calmly`: during play, a few milliseconds of work a frame. */
+export async function loadFlora(calmly = false): Promise<FloraFile | null> {
   try {
     const [buf, pics] = await Promise.all([assets.bytes('models/flora2.glb'), loadPictures()]);
     if (!buf || !pics) return null;
@@ -434,11 +443,15 @@ export async function loadFlora(): Promise<FloraFile | null> {
     const extras = (gltf.asset as { extras?: { kinds?: Record<string, KindInfo> } }).extras;
     if (!extras?.kinds) return null;
     const file: FloraFile = { wood: new Map(), tips: new Map(), tpl: [], kinds: extras.kinds, variants: new Map() };
-    gltf.scene.traverse((o) => {
+    const all: THREE.Object3D[] = [];
+    gltf.scene.traverse((o) => { all.push(o); });
+    let t0 = performance.now();
+    for (const o of all) {
+      if (calmly && performance.now() - t0 > 3) { await new Promise((r) => setTimeout(r, 25)); t0 = performance.now(); }
       const pts = o as THREE.Points, mesh = o as THREE.Mesh;
       if (pts.isPoints) {
         const g = pts.geometry, p = g.getAttribute('position'), d = g.getAttribute('normal'), c = g.getAttribute('_tip') ?? g.getAttribute('color'); // '_tip' since Dec 7; 'color' in a flora2.glb a browser cached from before
-        if (!p || !d || !c) return;
+        if (!p || !d || !c) continue;
         const a = new Float32Array(p.count * 10);
         for (let i = 0; i < p.count; i++) a.set([p.getX(i), p.getY(i), p.getZ(i), d.getX(i), d.getY(i), d.getZ(i), c.getX(i), c.getY(i), c.getZ(i), c.getW(i)], i * 10);
         file.tips.set(o.name.replace(/_t$/, ''), a);
@@ -446,12 +459,12 @@ export async function loadFlora(): Promise<FloraFile | null> {
       } else if (mesh.isMesh) {
         const r = raw(mesh);
         mesh.geometry.dispose();
-        if (!r) return;
+        if (!r) continue;
         const t = /^tpl(\d+)_L(\d)$/.exec(o.name);
         if (t) (file.tpl[+t[1]] ??= [])[+t[2]] = r;
         else file.wood.set(o.name, r);
       }
-    });
+    }
     for (const k of Object.keys(file.kinds)) {
       const b = k.replace(/\d+$/, '');
       file.variants.set(b, (file.variants.get(b) ?? 0) + 1);
@@ -597,6 +610,8 @@ interface Level { mesh: THREE.InstancedMesh; wood: number; twigs: THREE.Instance
 interface Far { mesh: THREE.InstancedMesh; imp: THREE.InstancedBufferAttribute; fade: THREE.InstancedBufferAttribute; n: number; ch: number }
 
 interface Kind {
+  /** Where each stands in the planting. */
+  src: number[];
   n: number; m: Float32Array; c: Float32Array;
   near: Level; mid: Level;
   /** Impostor cell, half width, height, height of the cap; null if the kind has none and simply stops at `cut`. */
@@ -631,8 +646,32 @@ export class TreeField {
   private bare = false;
   private last = new THREE.Vector3(1e9, 0, 0);
   private lastDir = new THREE.Vector3();
+  /** Everything it draws with. */
+  readonly meshes: THREE.InstancedMesh[] = [];
+  private making: Generator<void> | null;
 
-  constructor(parent: THREE.Object3D, file: FloraFile, plan: Planting, private drawDist: number) {
+  /** `on`: by tree, whether it is drawn at all; then the field is put together by build(), a little at a time. */
+  constructor(parent: THREE.Object3D, file: FloraFile, plan: Planting, public drawDist: number, private readonly on: Uint8Array | null = null) {
+    this.making = this.make(parent, file, plan);
+    if (!on) this.build(Infinity);
+  }
+
+  /** Go on putting it together for about so many ms. True when it is done. */
+  build(ms: number): boolean {
+    const t0 = performance.now();
+    while (this.making) {
+      if (this.making.next().done) this.making = null;
+      else if (performance.now() - t0 >= ms) return false;
+    }
+    return true;
+  }
+
+  /** Trees have been switched on or off: sort them again at the next update. */
+  refresh(): void { this.last.x = 1e9; }
+  /** Nothing of it is in the picture. */
+  get idle(): boolean { return this.meshes.every((m) => !m.visible); }
+
+  private *make(parent: THREE.Object3D, file: FloraFile, plan: Planting): Generator<void> {
     // A planted `oak` is one of oak0, oak1, oak2: which one depends only on where it stands.
     const groups = new Map<string, number[]>();
     plan.kind.forEach((k, i) => {
@@ -660,7 +699,10 @@ export class TreeField {
       const small = /^(shrub|hedge)/.test(name);
       const [N, M, S] = small ? RANGE.small : RANGE.tree;
       const dec = DECIDUOUS.test(name);
-      const g0 = assemble(file, name, 0, dec), g1 = assemble(file, name, 1, dec);
+      const g0 = assemble(file, name, 0, dec);
+      yield;
+      const g1 = assemble(file, name, 1, dec);
+      yield;
       if (!g0 || !g1) continue;
       const n = idx.length, m = new Float32Array(n * 16), c = new Float32Array(n * 3);
       idx.forEach((src, i) => {
@@ -694,12 +736,13 @@ export class TreeField {
           m.frustumCulled = false; m.matrixAutoUpdate = false;
           m.count = 0; m.visible = false;
           parent.add(m);
+          this.meshes.push(m);
         }
         return { mesh, wood: g.wood, twigs };
       };
       const near = mk(g0, 'n' + tag, [-2, -1, N - BAND_N, N], false);
       const mid = mk(g1, 'm' + tag + (imp ? '' : 'x'), [N - BAND_N, N, cut - BAND_M, cut], casts);
-      this.kinds.push({ n, m, c, near, mid, imp, N, M, cut, cast: casts ? Math.max(cut, S) : cut, casts, dec });
+      this.kinds.push({ src: idx, n, m, c, near, mid, imp, N, M, cut, cast: casts ? Math.max(cut, S) : cut, casts, dec });
       if (imp) { farCount += n; if (dec) decCount += n; }
     }
     const farMesh = (count: number, twig: boolean): Far => {
@@ -716,6 +759,7 @@ export class TreeField {
       mesh.count = 0; mesh.visible = false;
       if (twig) mesh.renderOrder = TWIG_ORDER - 0.1;
       parent.add(mesh);
+      this.meshes.push(mesh);
       return { mesh, imp, fade, n: 0, ch: 0 };
     };
     if (farCount) this.far = farMesh(farCount, false);
@@ -724,6 +768,8 @@ export class TreeField {
 
   /** Sort every tree into its levels for this camera. Does nothing until the camera has moved or turned enough to matter. */
   update(cam: THREE.PerspectiveCamera): void {
+    if (this.making) return;
+    const on = this.on;
     cam.getWorldPosition(_p); cam.getWorldDirection(_d);
     const bare = treeSeason.u.value.y > 0.5;
     if (_p.distanceToSquared(this.last) < 9 && _d.dot(this.lastDir) > 0.995 && bare === this.bare) return;
@@ -744,6 +790,7 @@ export class TreeField {
       const far = bare && k.dec ? this.farBare : this.far;
       const N2 = (k.N + PAD) ** 2, O2 = Math.max(0, k.N - BAND_N - PAD) ** 2, M2 = (k.cast + PAD) ** 2, I2 = k.imp ? Math.max(0, k.M - BAND_M - PAD) ** 2 : Infinity;
       for (let i = 0; i < k.n; i++) {
+        if (on && !on[k.src[i]]) continue;
         const dx = k.m[i * 16 + 12] - _p.x, dz = k.m[i * 16 + 14] - _p.z, d2 = dx * dx + dz * dz;
         if (d2 > M2 && (d2 < I2 || d2 > F2)) continue;
         // Behind the camera or off to the side (a crown's width of slack close up, where the cone is narrow).
@@ -858,3 +905,6 @@ export class Cover {
     return out;
   }
 }
+
+/** The town's fuller trees on Low, brought in while the game runs (liveTrees.ts). `load` fetches that script, once the woods are planted. */
+export const liveTrees: { it: import('./liveTrees').LiveTrees | null; load: (() => Promise<void>) | null; failed: boolean } = { it: null, load: null, failed: false };

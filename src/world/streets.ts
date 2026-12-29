@@ -118,6 +118,9 @@ export function streetDistrict(x: number, z: number): MainDistrict | null {
   return 'stacks';
 }
 
+/** clearOfRoads' cells, metres, and the widest margin they serve; a wider one looks at every road. */
+const NEAR = 24, NEAR_MAX = 4;
+
 export class StreetGraph {
   nodes: RoadNode[] = [];
   edges: RoadEdge[] = [];
@@ -433,18 +436,49 @@ export class StreetGraph {
 
   /** True when (x, z) is at least `margin` m clear of every mainland road's paved edge. */
   clearOfRoads(x: number, z: number, margin: number): boolean {
+    // Asked a few hundred thousand times while the town is laid out, nearly always with a small margin: the roads are put
+    // into cells the first time, and only the pieces near the spot are measured.
+    if (!this.near) this.near = this.nearCells();
+    const N = this.near;
     // A roundabout's pad is a disc (ring, kerb and walk) wider than the roads that meet it.
-    for (let i = this.isle.nodes; i < this.nodes.length; i++) {
-      const n = this.nodes[i];
-      if (n.control === 'roundabout' && n.edges.length && (x - n.x) ** 2 + (z - n.z) ** 2 < (n.hx + margin) ** 2) return false;
+    for (const n of N.rounds) if ((x - n.x) ** 2 + (z - n.z) ** 2 < (n.hx + margin) ** 2) return false;
+    if (margin <= NEAR_MAX) {
+      const cell = N.cells.get(Math.floor(x / NEAR) * 8192 + Math.floor(z / NEAR));
+      if (cell) for (let i = 0; i < cell.length; i++) {
+        const e = this.mainEdges[cell[i] >> 12], k = (cell[i] & 4095) * 2;
+        if (this.within(e, k, x, z, margin)) return false;
+      }
+      return true;
     }
-    for (const e of this.mainEdges) {
-      const b = e.id * 4;
-      if (x < this.bbox[b] - margin || x > this.bbox[b + 2] + margin || z < this.bbox[b + 1] - margin || z > this.bbox[b + 3] + margin) continue;
-      const p = e.pts!, lim = (e.hw + margin) * (e.hw + margin);
-      for (let k = 0; k + 3 < p.length; k += 2) if (projSeg(x, z, p[k], p[k + 1], p[k + 2], p[k + 3]).d2 < lim) return false;
-    }
+    for (const e of this.mainEdges) for (let k = 0, n = e.pts!.length; k + 3 < n; k += 2) if (this.within(e, k, x, z, margin)) return false;
     return true;
+  }
+
+  /** Whether (x, z) is within `margin` of the paved edge along the piece of road that starts at number k of its points. */
+  private within(e: RoadEdge, k: number, x: number, z: number, margin: number): boolean {
+    const b = e.id * 4, B = this.bbox;
+    if (x < B[b] - margin || x > B[b + 2] + margin || z < B[b + 1] - margin || z > B[b + 3] + margin) return false;
+    const p = e.pts!, ax = p[k], az = p[k + 1], dx = p[k + 2] - ax, dz = p[k + 3] - az, l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1) : 0, ex = x - (ax + dx * t), ez = z - (az + dz * t);
+    return ex * ex + ez * ez < (e.hw + margin) * (e.hw + margin);
+  }
+
+  private near: { rounds: RoadNode[]; cells: Map<number, number[]> } | null = null;
+  /** For each cell of NEAR metres, the pieces of mainland road that come within NEAR_MAX of it: the road's place in mainEdges << 12, and the piece. */
+  private nearCells(): { rounds: RoadNode[]; cells: Map<number, number[]> } {
+    const cells = new Map<number, number[]>();
+    this.mainEdges.forEach((e, i) => {
+      const p = e.pts!, r = e.hw + NEAR_MAX + 0.5;
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const x0 = Math.floor((Math.min(p[k], p[k + 2]) - r) / NEAR), x1 = Math.floor((Math.max(p[k], p[k + 2]) + r) / NEAR);
+        const z0 = Math.floor((Math.min(p[k + 1], p[k + 3]) - r) / NEAR), z1 = Math.floor((Math.max(p[k + 1], p[k + 3]) + r) / NEAR);
+        for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+          const key = cx * 8192 + cz, a = cells.get(key), v = (i << 12) | (k >> 1);
+          if (a) a.push(v); else cells.set(key, [v]);
+        }
+      }
+    });
+    return { rounds: this.nodes.filter((n, i) => i >= this.isle.nodes && n.control === 'roundabout' && n.edges.length > 0), cells };
   }
 
   private buildLots(rng: RNG): void {

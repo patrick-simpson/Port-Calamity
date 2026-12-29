@@ -19,7 +19,9 @@ import { Batch } from './batch';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MARKS, TILE_M } from './textures';
 import { signalState } from './signals';
-import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, type FloraFile, type Planting, type Rect4 } from './floraAssets';
+import type { LiveTrees, StandIn } from './liveTrees';
+import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, liveTrees, type FloraFile, type Planting, type Rect4 } from './floraAssets';
+import { DROPS, Sprays, TreeShade, lumps, leafGeo, leafMaterial, leafyFor } from './leafBlob';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RNG, TAU, clamp, hash2, noise2, smooth } from '../core/util';
 import { assets } from '../core/assets';
@@ -41,12 +43,14 @@ import { CUT_FAR, CUT_NEAR, CUT_VERTEX, PropField, loadProps } from './propAsset
 import { RIVER_ON } from './riverfrontAssets';
 import { campusFree } from './dithersPlan';
 import { PD } from './pardonsSite';
-import { RESERVED, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
+import { NEW_SITES, RESERVED, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
 
 // Palette (see PLAN.md).
 const INK = 0x1e2b44, BONE = 0xf2e8cf, VERM = 0xe4572e, MUST = 0xf0a202, TEAL = 0x2a9d8f;
 const SODIUM = 0xffa63d;
+/** The same lamps' light where it falls: on grey road a pure orange looked painted on. */
+const LAMPLIGHT = 0xffc488;
 
 /** Edge of the paved city: the outer curb line of the perimeter streets. */
 const XW = XS[0] - hwX(0), XE = XS[XS.length - 1] + hwX(XS.length - 1);
@@ -199,14 +203,14 @@ class Inst {
   }
 
   /** Add the matrix currently in M. Returns the instance index inside its bucket. */
-  add(x: number, z: number, hex = 0xffffff, shade = 1): number {
+  add(x: number, z: number, hex = 0xffffff, shade = 1, red = 0): number {
     const k = this.key(x, z);
     let b = this.buckets.get(k);
     if (!b) this.buckets.set(k, (b = { m: [], c: [] }));
     const e = M.elements;
     for (let i = 0; i < 16; i++) b.m.push(e[i]);
     COL.setHex(hex);
-    b.c.push(COL.r * shade, COL.g * shade, COL.b * shade);
+    b.c.push(COL.r * shade + red, COL.g * shade, COL.b * shade);
     return b.c.length / 3 - 1;
   }
 
@@ -368,6 +372,18 @@ void main() {
   float lumps = 0.62 + 0.38 * sin(vW.x * 2.3 + sin(vW.y * 0.9) * 2.0) * sin(vW.y * 1.7 + vW.x * 0.6);
   gl_FragColor = vec4(uColor * (uAmount * vK.z * along * across * lumps), 1.0);
 }`;
+
+/** The light of a lamp on the road: it thins out slowly. With the halo's own hot middle (textures.ts, glow) a pool was a small bright spot. */
+function poolPicture(): THREE.CanvasTexture {
+  const S = 128, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d')!, g = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  for (const [t, v] of [[0, 231], [0.08, 228], [0.2, 175], [0.36, 100], [0.55, 44], [0.75, 15], [1, 0]]) g.addColorStop(t, `rgb(${v},${v},${v})`);
+  c.fillStyle = g; c.fillRect(0, 0, S, S);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+  return t;
+}
 
 /** Mast with an arm reaching `arm` meters to the model's right (-X), a head hanging from its tip and one on the pole. */
 function signalGeo(arm: number): THREE.BufferGeometry {
@@ -943,6 +959,13 @@ class Ground implements WorldPart {
 
   // One canopy mesh, one trunk mesh and one palm crown serve every species.
   private trunks: Inst; private blobs: Inst; private palms: Inst;
+  /** On Low: the patch of shade under each tree (leafBlob.ts). */
+  private shade: TreeShade | null = null; private shades: Inst | null = null;
+  /** Low's trees have leaves of a kind (leafBlob.ts). */
+  private readonly leafy: boolean;
+  private sprays: Sprays | null = null;
+  /** One lump of a simple tree's crown, and what it is made of. */
+  private readonly crown: [THREE.BufferGeometry, THREE.Material];
   /** Every tree planted, for what grows and falls under it. */
   private stood: [Species, number, number][] = [];
   private lamps: Inst;
@@ -956,6 +979,9 @@ class Ground implements WorldPart {
   /** Every tree again, as the Blender models want it: drawn by `field` once models/flora.glb has loaded. */
   private planted: Planting = { kind: [], m: [], c: [] };
   private field: TreeField | null = null;
+  /** On Low: which pieces of the simple trees are which tree's, for the models to take their places later (liveTrees.ts). */
+  private readonly pieces: StandIn[] | null;
+  private live: LiveTrees | null = null;
   private furn: Inst[];
   /** The signal masts, street's and avenue's. */
   private masts: Inst[] = [];
@@ -1005,11 +1031,16 @@ class Ground implements WorldPart {
     parent.add(this.root);
 
     const flat = mats.flat;
+    this.leafy = leafyFor(game.quality.name);
+    this.crown = this.leafy ? [leafGeo(), leafMaterial()] : [blobGeo(), flat];
+    if (this.leafy) { this.shade = new TreeShade(); this.sprays = new Sprays(this.root); game.flip.mesh(this.sprays.mesh, true); }
     this.trunks = new Inst(trunkGeo(), flat, WIDE_REGION, true);
-    this.blobs = new Inst(blobGeo(), flat, WIDE_REGION, true);
+    this.blobs = new Inst(...this.crown, WIDE_REGION, true);
+    this.shades = this.newShades();
     this.palms = new Inst(palmGeo(), mats.flatDouble, WIDE_REGION, true);
     this.standIns = [this.trunks, this.blobs, this.palms];
     this.propMat = propMaterial(mats);
+    this.pieces = game.quality.name === 'low' && new URLSearchParams(location.search).get('flora') !== '0' ? [] : null;
     this.propFar = propMaterial(mats, CUT_FAR); this.propNear = propMaterial(mats, CUT_NEAR);
     this.lamps = new Inst(lampGeo(), this.propFar, WIDE_REGION, true);
     // Bucketed by region like the lamps: the models have real triangle counts now, and far ones should be culled.
@@ -1036,9 +1067,11 @@ class Ground implements WorldPart {
     this.lamps.build(this.root, true);
     this.trunks.build(this.root, true);
     this.blobs.build(this.root, true);
+    if (this.leafy) lumps(...this.blobs.meshes);
     this.palms.build(this.root, true);
+    this.shades?.build(this.root, false);
     // The far shore's lamps and stand-in trees are bucketed by region like the island's; out of sight, they are not drawn at all.
-    for (const inst of [this.lamps, this.trunks, this.blobs]) {
+    for (const inst of [this.lamps, this.trunks, this.blobs, ...(this.shades ? [this.shades] : [])]) {
       for (const m of inst.meshes) { m.computeBoundingSphere(); if (m.boundingSphere!.center.z < MAIN_SPLIT_Z - 120) this.mainOnly.push(m); }
     }
     // Knee-high props are not worth a place in the shadow pass.
@@ -1103,6 +1136,19 @@ class Ground implements WorldPart {
     for (const inst of this.standIns) for (const m of inst.meshes) { this.root.remove(m); m.dispose(); }
     this.planted = { kind: [], m: [], c: [] };
     this.field.update(this.game.camera);
+  }
+
+  /** Low, with every tree planted: the models can be brought in from here on. */
+  private growable(): void {
+    const pieces = this.pieces;
+    if (pieces) liveTrees.load = async () => { const m = await import('./liveTrees'); this.live = liveTrees.it = new m.LiveTrees(this.game, this.root, this.planted, pieces); };
+  }
+
+  private newShades(): Inst | null { return this.shade && new Inst(this.shade.geo, this.shade.mat, WIDE_REGION, true); }
+
+  /** One piece of the simple tree that is planted next, if anybody needs to know. */
+  private piece(inst: Inst, x: number, z: number, i: number): void {
+    this.pieces?.push({ of: this.planted.kind.length, i, mesh: () => inst.meshAt(x, z) });
   }
 
   /** Record the matrix in M as one model of `kind`, its leaves tinted `hex`. */
@@ -1551,12 +1597,12 @@ class Ground implements WorldPart {
     if (z < MAIN_SPLIT_Z) {
       // On the mainland the road is at the plateau's height, and on the hill it slopes: lifted a finger so it never dips under.
       const lift = hillAt(x, z) > 0 ? 0.04 : 0;
-      gqh(this.pools, x, z, h, -R, R, STRIP, n1, lift, SODIUM, 0, cut, 1, 1, 0.5);
-      gqh(this.pools, x, z, h, -R, R, n0, STRIP, CURB + lift, SODIUM, 0, 0, 1, cut, 0.5);
+      gqh(this.pools, x, z, h, -R, R, STRIP, n1, lift, LAMPLIGHT, 0, cut, 1, 1, 0.5);
+      gqh(this.pools, x, z, h, -R, R, n0, STRIP, CURB + lift, LAMPLIGHT, 0, 0, 1, cut, 0.5);
       return;
     }
-    gq(this.pools, x, z, h, -R, R, STRIP, n1, 0, SODIUM, 0, cut, 1, 1, 0.5);
-    gq(this.pools, x, z, h, -R, R, n0, STRIP, y, SODIUM, 0, 0, 1, cut, 0.5);
+    gq(this.pools, x, z, h, -R, R, STRIP, n1, 0, LAMPLIGHT, 0, cut, 1, 1, 0.5);
+    gq(this.pools, x, z, h, -R, R, n0, STRIP, y, LAMPLIGHT, 0, 0, 1, cut, 0.5);
   }
 
   /** Light pools and halos: both invisible by day, faded in by setNight. */
@@ -1570,6 +1616,7 @@ class Ground implements WorldPart {
     // gradient are one flat colour: the disc became an orange rectangle with ruled edges.
     const pm = this.poolMat.map;
     if (pm) { pm.generateMipmaps = false; pm.minFilter = THREE.LinearFilter; pm.needsUpdate = true; }
+    this.poolMat.map = poolPicture();
     // Through the post pass a light may be brighter than white: the pools read as light on the road and the
     // lamp heads are bright enough for the bloom to take. Low has no such range and keeps the old levels.
     const hdr = this.game.quality.name !== 'low';
@@ -2091,6 +2138,9 @@ class Ground implements WorldPart {
     this.meshM(b.street, mats.street);
     this.meshM(b.avenue, mats.avenue);
     this.meshM(b.asphalt, mats.asphalt);
+    // Quorum Square's lawn (mainlandPlaces.ts): the block is the street graph's, not a grid block laid as lawn with the rest.
+    const q = NEW_SITES.square;
+    wf(b.grass, q.x0, q.z0, q.x1, q.z1, groundAt((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2) + 0.03, 0xffffff, TILE_M.grass);
     this.meshM(b.grass, mats.grass);
     this.meshM(b.sidewalk, mats.sidewalk);
     this.meshM(b.curb, mats.flat);
@@ -2414,7 +2464,8 @@ class Ground implements WorldPart {
     const G = this.plan.streets!, col = this.game.col, rng = new RNG(9151), lean = this.game.quality.name === 'low' || this.game.quality.lean === true;
     const den = this.den * (lean ? 0.6 : 1);
     this.trunks = new Inst(trunkGeo(), this.mats.flat, WIDE_REGION, true);
-    this.blobs = new Inst(blobGeo(), this.mats.flat, WIDE_REGION, true);
+    this.blobs = new Inst(...this.crown, WIDE_REGION, true);
+    this.shades = this.newShades();
     const first = this.stood.length;
     const blocked = (x: number, z: number, r: number): boolean => {
       const g = groundAt(x, z);
@@ -2476,11 +2527,13 @@ class Ground implements WorldPart {
       this.litter(cover, new RNG(3331), first);
       this.hideFar(cover.build(this.root), 160);
     }
-    for (const inst of [this.trunks, this.blobs]) {
-      inst.build(this.root, true);
+    for (const inst of [this.trunks, this.blobs, ...(this.shades ? [this.shades] : [])]) {
+      inst.build(this.root, inst !== this.shades);
       for (const m of inst.meshes) { m.visible = this.mainShown; this.mainOnly.push(m); }
       this.standIns.push(inst);
+      if (this.leafy && inst === this.blobs) lumps(...inst.meshes);
     }
+    this.growable();
     if (this.floraWait) { const geo = this.floraWait; this.floraWait = null; this.plantFlora(geo); }
   }
 
@@ -2514,10 +2567,14 @@ class Ground implements WorldPart {
     const fall = FALL[sp], turned = (): number => (fall && rng.chance(FALL_SHARE) ? rng.pick(fall) : rng.pick(leaf));
     this.stood.push([sp, x, z]);
     let tint = -1;
+    // What reaches out over the ground, and the height of its middle: the patch of shade.
+    let wide = 0, mid = 0;
+    const drops = this.leafy && sp !== 'palm' && sp !== 'cypress' && shape !== 'pine' && shape !== 'spruce' ? DROPS : 0;
     const blob = (dx: number, dy: number, dz: number, r: number, ry: number, hex: number): void => {
       if (tint < 0) tint = hex;
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
-      this.blobs.add(x, z, hex, rng.range(0.9, 1.08));
+      this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, rng.range(0.9, 1.08), drops));
+      wide = Math.max(wide, Math.hypot(dx, dz) * 0.6 + r); mid = Math.max(mid, dy);
     };
     let th = 3, tr = 0.25, bark = 0x6b4a36;
     const a = rng.range(0, TAU), ax = Math.cos(a), az = Math.sin(a);
@@ -2527,7 +2584,7 @@ class Ground implements WorldPart {
       th = rng.range(6.5, 9.5) * (date ? 0.52 : 1); tr = date ? 0.34 : 0.2; bark = date ? 0x8a7458 : 0xa08a6a;
       const h = rng.range(0, TAU), lean = rng.range(0.02, 0.11) * (date ? 0.3 : 1);
       xf(x, y, z, h, tr, th, tr, lean);
-      this.trunks.add(x, z, bark);
+      this.piece(this.trunks, x, z, this.trunks.add(x, z, bark));
       // The modelled trunk is 8 m tall (the date palm's 4 m) and stretched to this palm's height.
       xf(x, y, z, h, 1, th / (date ? 4 : 8), 1, lean);
       this.plant(date ? 'datetrunk' : 'palmtrunk', 0xffffff);
@@ -2535,7 +2592,7 @@ class Ground implements WorldPart {
       const top = th * Math.sin(lean);
       xf(x + Math.sin(h) * top, y + th * Math.cos(lean), z + Math.cos(h) * top, rng.range(0, TAU), k, k, k, lean);
       const hex = rng.pick(leaf);
-      this.palms.add(x, z, hex, rng.range(0.9, 1.05));
+      this.piece(this.palms, x, z, this.palms.add(x, z, hex, rng.range(0.9, 1.05)));
       this.plant(date ? 'datecrown' : 'palmcrown', hex, LEAF_GAIN);
     } else if (shape === 'pine' || shape === 'spruce') {
       const pine = shape === 'pine', hex = rng.pick(leaf);
@@ -2571,11 +2628,17 @@ class Ground implements WorldPart {
     if (sp !== 'palm') {
       // The trunk runs a little way into the canopy so no gap opens between them.
       xf(x, y, z, a, tr, th + 0.9, tr);
-      this.trunks.add(x, z, bark);
+      // (Under Low's plain light the browns came out as red as a new fence.)
+      this.piece(this.trunks, x, z, this.trunks.add(x, z, this.leafy && bark !== 0xe6e2d6 ? 0x574b40 : bark));
       // The models are their species' own size; each stands a little off plumb, by where it is and not by the dice.
       const upright = shape === 'pine' || shape === 'spruce' || sp === 'cypress', sc = k0 * (sp === 'plane' ? 0.88 : 1);
       xf(x, y, z, a, sc, sc * (0.94 + 0.12 * spot(z, x)), sc, (upright ? 0.012 : 0.05) * spot(x + 3, z));
       this.plant(sp, tint, LEAF_GAIN);
+    }
+    if (this.shades) {
+      if (sp === 'palm') { wide = 2.6 * k; mid = th; }
+      M.makeScale(wide * 1.15, mid, 1).setPosition(x, y + 0.29, z);
+      this.shades.add(x, z);
     }
     this.game.col.addProp(x, z, tr + 0.08, y + 8, 'tree', false);
   }
@@ -2874,9 +2937,12 @@ class Ground implements WorldPart {
     const seeMain = cp.z < -975 + this.game.quality.drawDist + 60;
     if (seeMain !== this.mainShown) { this.mainShown = seeMain; for (const o of this.mainOnly) o.visible = seeMain; }
     if (this.field) {
+      this.field.drawDist = this.game.quality.drawDist;
       this.field.update(this.game.camera);
       floraEnv(env);
     }
+    this.live?.update(this.game.camera, env);
+    this.sprays?.update(this.game.camera.position);
     this.props?.update(this.game.camera);
     const u = this.seaU;
     u.uTime.value += dt;
@@ -2884,6 +2950,7 @@ class Ground implements WorldPart {
     // The sky is built after the world, so it may not be there yet.
     const light = this.game.sky?.lightDir;
     if (light) (u.uLight.value as THREE.Vector3).copy(light);
+    if (light && this.shade) this.shade.update(light, this.game.sky.shadeK);
 
     const nodes = this.plan.nodes, time = this.game.signalTime, last = this.sigLast;
     // Two meshes, one loop each: the island's approaches, then the mainland's (skipped while they are not drawn).

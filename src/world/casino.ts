@@ -104,6 +104,11 @@ function lodgeMaterial(level: number, ao: THREE.Texture | null, offset = false):
         } else if (csCode == 6.0) {
           float n = csN(vCsP.xz * 0.7) * 0.5 + csN(vCsP.xz * 4.0) * 0.3 + csH(floor(vCsP.xz * 30.0)) * 0.2;
           diffuseColor.rgb *= 0.82 + 0.3 * n;
+          if (vCsP.y < 0.6) {
+            // The lot: worn grey asphalt like the streets round it, paler where the wheels go, with old oil here and there.
+            float wear = csN(vCsP.xz * 0.21) * 0.6 + csN(vCsP.xz * 0.9) * 0.4, oil = smoothstep(0.74, 0.92, csN(vCsP.xz * 0.55 + 31.0));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.108, 0.105, 0.1) * (0.72 + 0.34 * n + 0.38 * wear), 0.88) * (1.0 - 0.4 * oil);
+          }
           csRough = 0.95;
         } else if (csCode == 7.0) {
           diffuseColor.rgb *= 0.85 + 0.15 * csN(vCsP.xz * 3.0);

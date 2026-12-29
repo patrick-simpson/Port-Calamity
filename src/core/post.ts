@@ -462,7 +462,7 @@ export class Post {
   readonly fxaaEdge = new THREE.Vector2(0.04, 0.125);
   /** The antialiasing this visit started with (the tier's, or `?aa=`): what the governor goes back to after `setAA(0, true)`. */
   readonly baseSamples: number;
-  readonly baseFxaa: boolean;
+  baseFxaa: boolean;
 
   private readonly tier: Tier;
   private readonly sceneRT: THREE.WebGLRenderTarget;
@@ -470,13 +470,22 @@ export class Post {
   private readonly aoB: THREE.WebGLRenderTarget;
   private readonly mips: THREE.WebGLRenderTarget[] = [];
   /** Whether the cars read the last frame (carSsr), and whether there is a last frame yet. */
-  private readonly ssr: boolean;
+  private ssr: boolean;
   private ssrPrev = false;
+  /** The cars' reflection of the screen, 0..1: 1 at high; at medium brought in while playing (core/extras.ts). */
+  mirrorK: number;
+  /** The finer finish of high, brought in at medium (makeFine, setFine): its occlusion pass, and how many glow levels are the tier's own. */
+  private fine: THREE.ShaderMaterial | null = null;
+  private fineRT: THREE.WebGLRenderTarget | null = null;
+  private fineOn = false;
+  private fineK = 0;
+  private readonly aoBase: THREE.ShaderMaterial;
+  private readonly baseLevels: number;
 
   private readonly fsScene = new THREE.Scene();
   private readonly fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad: THREE.Mesh;
-  private readonly aoMat: THREE.ShaderMaterial;
+  private aoMat: THREE.ShaderMaterial;
   private readonly blurMat: THREE.ShaderMaterial;
   private readonly brightMat: THREE.ShaderMaterial;
   private readonly downMat: THREE.ShaderMaterial;
@@ -508,6 +517,8 @@ export class Post {
     this.aoB = small(THREE.RGFormat);
     for (let i = 0; i < this.tier.levels; i++) this.mips.push(small(THREE.RGBAFormat));
     this.ssr = ssrWanted(q.name);
+    this.mirrorK = this.ssr ? 1 : 0;
+    this.baseLevels = this.tier.levels;
 
     const tex = (t: THREE.Texture | null = null): THREE.IUniform => ({ value: t });
     const v2 = (): THREE.IUniform => ({ value: new THREE.Vector2() });
@@ -516,6 +527,7 @@ export class Post {
     this.aoMat = pass(AO_FRAG, {
       tDepth: tex(depth), uNearFar: v2(), uInvP: v2(), uTexel: v2(), uRadius: num(AO_RADIUS), uFade: num(AO_FADE),
     }, { defines: { SAMPLES: this.tier.ao } });
+    this.aoBase = this.aoMat;
     this.blurMat = pass(BLUR_FRAG, { tAO: tex(), uDir: v2() });
     this.brightMat = pass(BRIGHT_FRAG, {
       tColor: tex(this.sceneRT.texture), uTexel: v2(), uExposure: num(1), uThreshold: num(1), uKnee: num(0.3),
@@ -577,6 +589,57 @@ export class Post {
     this.fxaa = fxaa;
   }
 
+  /**
+   * Make what setFine() needs without switching it on: high's occlusion pass (its sample count is part of its shader), built
+   * on the browser's own threads and drawn once into a scrap. Ask every frame until it says true.
+   */
+  makeFine(): boolean {
+    const r = this.game.renderer;
+    if (this.tier === TIERS.high) return true;
+    if (!this.fine) {
+      this.fine = this.aoBase.clone();
+      this.fine.uniforms = this.aoBase.uniforms;
+      this.fine.defines = { SAMPLES: TIERS.high.ao };
+      this.fineRT = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, generateMipmaps: false });
+      const was = r.getRenderTarget(), m = this.quad.material;
+      this.quad.material = this.fine;
+      r.setRenderTarget(this.fineRT);
+      r.compile(this.fsScene, this.fsCam);
+      r.setRenderTarget(was);
+      this.quad.material = m;
+      return false;
+    }
+    if (!this.fineRT) return true;
+    const p = (r.properties.get(this.fine) as { currentProgram?: { isReady?: () => boolean } }).currentProgram;
+    if (p?.isReady && !p.isReady()) return false;
+    const was = r.getRenderTarget(), auto = r.autoClear;
+    r.autoClear = false;
+    this.draw(this.fine, this.fineRT);
+    r.autoClear = auto;
+    r.setRenderTarget(was);
+    this.fineRT.dispose();
+    this.fineRT = null;
+    return true;
+  }
+
+  /** High's finish at medium: edges smoothed on top of the samples, more occlusion samples, the glow's two widest levels (which fade in). */
+  setFine(on: boolean): void {
+    if (on === this.fineOn || !this.fine || this.fineRT) return;
+    const smooth = this.fxaa === this.baseFxaa;
+    this.fineOn = on;
+    this.aoMat = on ? this.fine : this.aoBase;
+    this.baseFxaa = on || this.tier.fxaa;
+    if (smooth) this.fxaa = this.baseFxaa;
+    if (on && this.mips.length === this.baseLevels) {
+      for (let i = this.baseLevels; i < TIERS.high.levels; i++) {
+        const m = this.mips[i - 1];
+        this.mips.push(new THREE.WebGLRenderTarget(Math.max(2, m.width >> 1), Math.max(2, m.height >> 1), {
+          type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+        }));
+      }
+    }
+  }
+
   /** The AO sample count is a shader constant, so this recompiles: for the same comparisons. */
   setAOSamples(n: number): void {
     if (this.aoMat.defines.SAMPLES === n) return;
@@ -599,10 +662,11 @@ export class Post {
     }
 
     // The cars may read the last frame only while it is there, multisampled, with its distances (see carSsr).
+    if (this.tier !== TIERS.high) this.ssr = this.mirrorK > 0;
     const ssr = this.ssr && this.ssrPrev && this.sceneRT.samples > 0;
     carSsr.tSsr.value = ssr ? this.sceneRT.texture : null;
     carSsr.tSsrZ.value = ssr ? this.aoA.texture : null;
-    carSsr.uSsrOn.value = ssr ? 1 : 0;
+    carSsr.uSsrOn.value = ssr ? this.mirrorK : 0;
     // The street behind the camera, for doors seen face-on (high; drawn before the scene, from this frame's camera). It
     // goes when the governor turns the occlusion off, as the screen reflections do.
     if (this.ssr && this.aoOn) g.vehicles?.behind(cam);
@@ -640,14 +704,16 @@ export class Post {
     br.uExposure.value = exposure;
     br.uThreshold.value = 1.05 + (this.nightThreshold - 1.05) * night;
     br.uKnee.value = 0.25;
-    const mips = this.mips, n = mips.length;
+    // The levels added while playing fade in and out; nothing is drawn for them while they are off.
+    if (this.fineK !== (this.fineOn ? 1 : 0)) this.fineK = Math.max(0, Math.min(1, this.fineK + (this.fineOn ? 1 : -2) * (g.dt || 1 / 60) / 2));
+    const mips = this.mips, own = this.baseLevels, n = this.fineK > 0 ? mips.length : own;
     this.draw(this.brightMat, mips[0]);
     const du = this.downMat.uniforms, uu = this.upMat.uniforms;
     // By day every level counts alike (gain 1); by night each wider one counts for more.
     const gain = 1 + (this.nightSpread - 1) * night;
     uu.uGain.value = gain;
     let sum = 0;
-    for (let i = 0, wgt = 1; i < n; i++, wgt *= gain) sum += wgt;
+    for (let i = 0, wgt = 1; i < n; i++, wgt *= gain) sum += i < own ? wgt : wgt * this.fineK;
     for (let i = 1; i < n; i++) {
       du.tSrc.value = mips[i - 1].texture;
       (du.uTexel.value as THREE.Vector2).set(1 / mips[i - 1].width, 1 / mips[i - 1].height);
@@ -655,6 +721,7 @@ export class Post {
     }
     for (let i = n - 1; i > 0; i--) {
       uu.tSrc.value = mips[i].texture;
+      uu.uGain.value = i === own ? gain * this.fineK : gain;
       (uu.uTexel.value as THREE.Vector2).set(1 / mips[i].width, 1 / mips[i].height);
       this.draw(this.upMat, mips[i - 1]);
     }
@@ -723,7 +790,9 @@ export class Post {
     this.aoB.dispose();
     if (this.ssr) { carSsr.tSsr.value = carSsr.tSsrZ.value = null; carSsr.uSsrOn.value = 0; carSsr.uRevOn.value = 0; }
     for (const m of this.mips) m.dispose();
-    for (const m of [this.aoMat, this.blurMat, this.brightMat, this.downMat, this.upMat, this.compMat]) m.dispose();
+    this.fine?.dispose();
+    this.fineRT?.dispose();
+    for (const m of [this.aoBase, this.blurMat, this.brightMat, this.downMat, this.upMat, this.compMat]) m.dispose();
     this.photoMat?.dispose();
     this.quad.geometry.dispose();
   }

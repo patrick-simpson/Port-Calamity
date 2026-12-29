@@ -23,7 +23,8 @@ let failed = 0;
 const check = (ok, what, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}${detail ? '  [' + detail + ']' : ''}`); if (!ok) failed++; };
 if (SHOTS) fs.mkdirSync('shots', { recursive: true });
 
-const t = await boot({ query: 'net=0&stage=4' + (process.env.CV_QUERY ? '&' + process.env.CV_QUERY : ''), width: 1100, height: 620 });
+// In fall: in high summer it is still light when the museum shuts at 8 pm (sky.ts, longDay), so its door never glows then.
+const t = await boot({ query: 'net=0&stage=4&season=fall' + (process.env.CV_QUERY ? '&' + process.env.CV_QUERY : ''), width: 1100, height: 620 });
 t.page.on('console', (m) => { if (m.type() === 'error') console.log('NOTE  console error: ' + m.text().slice(0, 200)); });
 await t.game((g) => { g.setTime(12); g.setWeather('clear'); g.step(10); });
 await t.page.keyboard.press('KeyK');

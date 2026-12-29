@@ -834,6 +834,13 @@ function screenMirror(m: THREE.Material): void {
         vec4 ss = carSsr( vEnvW, ssR, abs( dot( geometryViewDir, geometryClearcoatNormal ) ), length( fwidth( geometryClearcoatNormal ) ), 2.0 );
         ccE = mix( ccE, ss.rgb * ( envMapIntensity * uSsrNight * SSR_COAT ), ss.a );${REV_Q.get('revdbg') ? ' ccE = vec3( rv.a, ss.a, 0.0 ) * 6.0;' : ''}
       }`);
+    // The lacquer of the medium preset, which has no street cube.
+    else if ((m as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) fs = fs.replace('#include <lights_fragment_maps>', chunk('lights_fragment_maps', 'USE_CLEARCOAT', 'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );', `{
+      vec3 ccE = getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );
+      vec3 ssR = inverseTransformDirection( reflect( - geometryViewDir, geometryClearcoatNormal ), viewMatrix );
+      vec4 ss = carSsr( vEnvW, ssR, abs( dot( geometryViewDir, geometryClearcoatNormal ) ), length( fwidth( geometryClearcoatNormal ) ), 2.0 );
+      clearcoatRadiance += mix( ccE, ss.rgb * ( envMapIntensity * uSsrNight * SSR_COAT ), ss.a );
+    }`));
     else fs = fs.replace('#include <lights_fragment_maps>', chunk('lights_fragment_maps', 'RE_IndirectSpecular', 'radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', `{
       vec3 gE = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );
       vec3 ssR = inverseTransformDirection( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
@@ -985,8 +992,9 @@ function sheen(mat: THREE.MeshStandardMaterial, sky: { value: THREE.Color }, key
       ${gloss > 0 ? `
       // What makes lacquer read as lacquer is a hard edge in its reflection. The environment map is a soft sky, so
       // the horizon is drawn in here: bright just above the line, cut off sharply below it.
-      vec3 sR = inverseTransformDirection(reflect(-normalize(vViewPosition), normalize(normal)), viewMatrix);
-      float sH = smoothstep(${soft ? '-0.12, 0.03' : '-0.035, 0.0'}, sR.y) * (1.0 - smoothstep(0.0, 0.42, sR.y));
+      // (From the lacquer's own smooth surface: through the flake under it the line was a band of loose dots.)
+      vec3 sR = inverseTransformDirection(reflect(-normalize(vViewPosition), normalize(${flake ? 'nonPerturbedNormal' : 'normal'})), viewMatrix);
+      float sH = smoothstep(${soft || lacquer ? '-0.12, 0.03' : '-0.035, 0.0'}, sR.y) * (1.0 - smoothstep(0.0, 0.42, sR.y));
       outgoingLight += uSky * sH * sAo * ${gloss.toFixed(3)} * (0.22 + 1.6 * sF * sF)${dirt ? ' * (1.0 - sDirt * 0.85) * (1.0 - sChar)' : ''};` : ''}
       ${pane ? `
       // Glass by Fresnel: four percent of what is in front of it comes back when you look through it squarely,
@@ -1550,8 +1558,8 @@ export class Vehicles implements VehiclesApi {
     this.camX = eye.x; this.camZ = eye.z;
     const day = 1 - night;
     this.sky.value.setRGB(0.5, 0.67, 0.8).multiplyScalar(0.04 + 0.96 * day);
-    // Bone by day; under the sodium lamps smoke is only a shade paler than the road.
-    this.smokeTint.setRGB(0.88, 0.8, 0.62).multiplyScalar(0.22 + 0.78 * day);
+    // Water, not smoke, by now: grey-white by day, only a shade paler than the road at night.
+    this.smokeTint.setRGB(0.8, 0.85, 0.87).multiplyScalar(0.22 + 0.78 * day);
 
     awake.length = 0;
     for (let i = 0; i < list.length; i++) {
@@ -1920,7 +1928,7 @@ export class Vehicles implements VehiclesApi {
       for (let i = 0; i < n; i++) {
         const a = i / n * Math.PI * 2, r = 0.6 + this.rand() * c.hw, out = 1.5 + this.rand() * 2.5 + sp1 * 0.12;
         this.puff(c.x + Math.sin(a) * r + sh * c.hl * 0.6, wl + 0.2, c.z + Math.cos(a) * r + ch * c.hl * 0.6,
-          Math.sin(a) * out + c.vx * 0.35, 3 + this.rand() * 4 + sp1 * 0.1, Math.cos(a) * out + c.vz * 0.35, 0.9 + this.rand() * 0.6, 1.3 + this.rand() * 1.2, 0.85);
+          Math.sin(a) * out + c.vx * 0.35, 3 + this.rand() * 4 + sp1 * 0.1, Math.cos(a) * out + c.vz * 0.35, 0.9 + this.rand() * 0.6, 1.3 + this.rand() * 1.2, 0.35);
       }
     }
   }
@@ -2050,7 +2058,7 @@ export class Vehicles implements VehiclesApi {
       if (c.puffT <= 0) {
         c.puffT = 0.03;
         const s = Math.sin(c.h), co = Math.cos(c.h), side = (this.rand() - 0.5) * 2 * c.hw;
-        this.puff(c.x + s * c.hl + co * side, c.wl + 0.15, c.z + co * c.hl - s * side, c.vx * 0.5 + co * side * 2, 2.5 + this.rand() * 3, c.vz * 0.5 - s * side * 2, 0.7, 1.1 + this.rand(), 0.8);
+        this.puff(c.x + s * c.hl + co * side, c.wl + 0.15, c.z + co * c.hl - s * side, c.vx * 0.5 + co * side * 2, 2.5 + this.rand() * 3, c.vz * 0.5 - s * side * 2, 0.7, 1.1 + this.rand(), 0.35);
       }
     }
     const k = Math.exp(-(c.sunk ? 1.8 : 3.4) * dt);
@@ -2497,8 +2505,9 @@ export class Vehicles implements VehiclesApi {
     const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: local ? 0.35 : 0.55, roughness: local ? 0.5 : 0.4, clearcoat: 1, clearcoatRoughness: local ? 0.04 : 0.025, envMapIntensity: 1.7 });
     if (maps) { m.aoMap = maps.ao; m.aoMapIntensity = 0.6; }
     // Flake is worked out per pixel and shows only within a few meters, so only the showroom level pays for it.
+    // (The drawn horizon is for a car with the bare sky to reflect. Over the town's picture, medium's, it lay on every bonnet as white as snow.)
     if (local) sheen(m, this.sky, flake ? 'coatf' : 'coat', 0, 0.06, 0.02, 0, 0.03, false, true, true, flake, true);
-    else sheen(m, this.sky, flake ? 'coatf' : 'coat', 0, 0.3 * this.sheenK, 0.1 * this.sheenK, 0, 0.55, false, true, true, flake);
+    else sheen(m, this.sky, flake ? 'coatf' : 'coat', 0, 0.3 * this.sheenK, 0.1 * this.sheenK, 0, this.sheenK < 1 ? 0.12 : 0.55, false, true, true, flake);
     return this.mirror(m, 1.6, true);
   }
 
@@ -2562,13 +2571,52 @@ export class Vehicles implements VehiclesApi {
   private mirror<T extends THREE.MeshStandardMaterial>(m: T, intensity: number, screen = false): T {
     // The town's pre-made reflection (world/townRefl.ts): low and medium's for good, high's until the live cube's first picture.
     const town = (this.game.sky as Game['sky'] | undefined)?.town?.texture ?? null;
-    if (!this.envRT) { if (town) m.envMap = town; return m; }
+    if (!this.envRT) {
+      if (town) m.envMap = town;
+      if (screen) { this.glossy.push(m); if (this.glossOn) { boxed(m); screenMirror(m); } }
+      return m;
+    }
     if (!this.envMats.includes(m)) { boxed(m); if (screen && ssrWanted(this.game.quality.name)) screenMirror(m); }
     this.envMats.push(m);
     this.envBase.push(intensity);
     m.envMapIntensity = intensity * (1 - ENV_NIGHT * this.envNight);
     m.envMap = town ?? this.envRT.texture;
     return m;
+  }
+
+  // The screen's reflections on a preset that starts without them (core/extras.ts): the materials that will have them.
+  private readonly glossy: THREE.MeshStandardMaterial[] = [];
+  private glossOn = false;
+  private glossed = 0;
+  /** Every shape drawn with those materials, with a copy of the material that reflects the screen already: to make the shaders with. */
+  mirrorTwins(): THREE.Mesh[] {
+    const twins = new Map<THREE.Material, THREE.Material>(), out: THREE.Mesh[] = [];
+    this.game.scene.traverse((o) => {
+      const x = o as THREE.InstancedMesh, m = x.material as THREE.MeshStandardMaterial;
+      if (!x.isMesh || !this.glossy.includes(m)) return;
+      let t = twins.get(m);
+      if (!t) {
+        const c = t = m.clone(), own = (m as unknown as { _obc?: THREE.Material['onBeforeCompile'] })._obc;
+        if (own) c.onBeforeCompile = own;
+        c.customProgramCacheKey = m.customProgramCacheKey;
+        boxed(c); screenMirror(c);
+        twins.set(m, c);
+      }
+      const s = Object.create(x) as THREE.InstancedMesh;
+      s.material = t;
+      out.push(s);
+    });
+    return out;
+  }
+  /** Give the materials themselves the reflections, one a call (their shaders are made). True when all have them. */
+  mirrorsOn(): boolean {
+    this.glossOn = true;
+    const m = this.glossy[this.glossed];
+    if (!m) return true;
+    this.glossed++;
+    boxed(m); screenMirror(m);
+    m.needsUpdate = true;
+    return false;
   }
 
   private boxMin = new THREE.Vector3();
@@ -2601,6 +2649,9 @@ export class Vehicles implements VehiclesApi {
     this.boxMin.set(p.x - at[0], gy, p.z - at[2]);
     this.boxMax.set(p.x + at[1], gy + (n ? top / n : 12), p.z + at[3]);
   }
+
+  /** Take the reflection cube again from the next frame on, a face a frame. */
+  mirrorAgain(): void { this.envWait = 0; }
 
   /**
    * Keep the reflection cube current. The first capture is all six faces at once (nothing is on screen worth a
@@ -3286,7 +3337,7 @@ export class Vehicles implements VehiclesApi {
       if (c.lights) this.pool.add(c.x + s * from, c.y + 0.2, c.z + co * from, s * reach, co * reach, (own ? 0.44 : 0.7) * dark * dark * far, 0);
       if (c.braking && night > 0.4) this.pool.add(c.x - s * (c.hl - 0.5), c.y + 0.2, c.z - co * (c.hl - 0.5), -s, -co, 0.24 * night * night * far, 1);
       // A wet road carries the lamps toward whoever is looking at them: the same beam shapes, laid from the car to the eye.
-      const wet = this.wetReach && this.game.post ? this.wet * dark * far : 0;
+      const wet = this.wetReach && this.game.post ? this.wet * dark * far * (0.2 + 0.8 * clamp01((dist - 7) / 14)) : 0;
       if (wet > 0.03 && dist > 5) {
         const ux = dx / dist, uz = dz / dist;
         if (c.lights && ahead > 0.05) this.pool.add(c.x + s * c.hl, c.y + 0.2, c.z + co * c.hl, ux, uz, 0.55 * wet * ahead, 0);

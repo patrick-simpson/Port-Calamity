@@ -22,7 +22,10 @@ export interface Quality {
   /** Upper limit for renderer.setPixelRatio. */
   pixelRatio: number;
   antialias: boolean;
+  /** Things are built able to cast and catch the sun's shadow. */
   shadows: boolean;
+  /** The sun casts from the start. Where it does not, core/extras.ts may switch it on in play. */
+  sunShadows: boolean;
   /** Shadow map edge in texels. */
   shadowSize: number;
   /** Where the fog swallows the world, in meters. The camera far plane sits beyond it. */

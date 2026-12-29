@@ -866,15 +866,18 @@ export class StreetSurface {
   private grade(): void {
     const w = this.w, F = 22;
     const stamp = (x: number, z: number, C: number, L = 0): void => {
-      const R = C + F;
+      const R = C + F, R2 = R * R * 1.000001;
       const i0 = Math.max(0, Math.floor((x - R - GX0) / GS)), i1 = Math.min(GNX - 1, Math.ceil((x + R - GX0) / GS));
       const j0 = Math.max(0, Math.floor((z - R - GZ0) / GS)), j1 = Math.min(GNZ - 1, Math.ceil((z + R - GZ0) / GS));
       for (let j = j0; j <= j1; j++) {
         const pz = GZ0 + j * GS;
         for (let i = i0; i <= i1; i++) {
-          const px = GX0 + i * GS, d = Math.hypot(px - x, pz - z);
+          const px = GX0 + i * GS, c = j * GNX + i, q = (px - x) * (px - x) + (pz - z) * (pz - z);
+          // Out of reach, or already right beside a road nearer than this one (most of them: a road is stamped every 3 m).
+          if (q > R2 || (w[c] === 1 && q > this.ld[c] * this.ld[c] * 1.000001)) continue;
+          const d = Math.hypot(px - x, pz - z);
           if (d >= R) continue;
-          const v = d <= C ? 1 : 1 - smooth((d - C) / F), c = j * GNX + i;
+          const v = d <= C ? 1 : 1 - smooth((d - C) / F);
           if (v > w[c] || (v === w[c] && d < this.ld[c])) { w[c] = v; this.lw[c] = L; this.ld[c] = d; }
         }
       }

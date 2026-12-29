@@ -21,7 +21,7 @@ import { DAM_Z, FOOTBRIDGE, FOOTBRIDGE_Z, LAKE, MAIN_Y, POND_Y, RAIL, riverX } f
 import { RAILWAY } from './railway';
 import { groundAt, type Lot, type Rect } from './plan';
 import { FENCE_UV, MWALL } from './textures';
-import { NEW_SITES, OPERA, PX, PZ, mainlandLots, WIN, cut, dim, frameOf, frect, mainKit, type Frame, type MainKit, type WinStyle } from './mainlandBuildings';
+import { OPERA, PX, PZ, mainlandLots, WIN, cut, dim, frameOf, frect, mainKit, type Frame, type MainKit, type WinStyle } from './mainlandBuildings';
 import { RIVER_ON } from './riverfrontAssets';
 import { CIVIC, civic } from './civicAssets';
 import { STREETS_NEW, thruwayX } from './streets';
@@ -111,8 +111,7 @@ function civicSquare(k: MainKit, cx: number, cz: number, y: number, mz: number):
 function square(k: MainKit): void {
   const cx = SQ.cx, cz = SQ.cz, y = groundAt(cx, cz), col = k.game.col, P = FENCE_UV.picket;
   k.at(cx, cz);
-  // New streets: the block is the graph's, not a grid square block ground.ts lays as lawn, so lay the lawn here.
-  if (STREETS_NEW) { const q = NEW_SITES.square; k.F.floor(q.x0, q.z0, q.x1, q.z1, y + 0.03, 0x5f6e45, 1, 1, 1); }
+  // (The lawn round the paths is ground.ts's, with the town's other grass.)
   k.F.floor(cx - 1.4, SQ.n, cx + 1.4, SQ.s, y + 0.04, PATH);
   k.F.floor(SQ.w, cz - 1.4, cx - 1.4, cz + 1.4, y + 0.04, PATH); k.F.floor(cx + 1.4, cz - 1.4, SQ.e, cz + 1.4, y + 0.04, PATH);
   k.F.cyl(cx, y - 0.2, cz, 7.5, 7.5, 0.27, PATH, 16, true);

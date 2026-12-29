@@ -20,6 +20,7 @@ import type { Person } from '../core/api';
 import { assets } from '../core/assets';
 import { loadTexture } from './mainStreetAssets';
 import { nightBloom } from '../core/post';
+import { inSlices, type Slices } from '../core/slices';
 import { prime } from '../core/warmup';
 import { CS } from './casinoSite';
 import LAYOUT from './casinoLayout.json';
@@ -54,9 +55,9 @@ const U = {
 const F = CS.FLOOR;
 const SHOW_NEAR = 90, FAR_IN = 200, FAR_DEEP = 200;
 
-function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat = false, gltfUv = !repeat): THREE.CanvasTexture {
-  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-  draw(cv.getContext('2d')!);
+function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat = false, gltfUv = !repeat, drawn?: HTMLCanvasElement): THREE.CanvasTexture {
+  const cv = drawn ?? document.createElement('canvas');
+  if (!drawn) { cv.width = w; cv.height = h; draw(cv.getContext('2d')!); }
   const t = new THREE.CanvasTexture(cv);
   // The kit's UVs are glTF's (v down the image): a canvas on them is not flipped.
   if (gltfUv) t.flipY = false;
@@ -64,11 +65,17 @@ function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => 
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+/** The same for the two big ones, drawn a piece at a time (core/slices.ts). */
+function* canvasPieces(w: number, h: number, draw: (c: CanvasRenderingContext2D) => Slices<void>, repeat = false): Slices<THREE.CanvasTexture> {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  yield* draw(cv.getContext('2d')!);
+  return canvasTex(w, h, () => {}, repeat, !repeat, cv);
+}
 function rnd(seed: number): () => number { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 /** The loud carpet: a 3 m repeat of burgundy ground, gold rings, teal swirls, violet starbursts and confetti. */
-function carpetTex(): THREE.CanvasTexture {
-  return canvasTex(1024, 1024, (c) => {
+function carpetTex(): Slices<THREE.CanvasTexture> {
+  return canvasPieces(1024, 1024, function* (c) {
     const n = 1024, r = rnd(45);
     c.fillStyle = '#420b1a'; c.fillRect(0, 0, n, n);
     const wrap = (f: (dx: number, dy: number) => void) => { for (const dx of [-n, 0, n]) for (const dy of [-n, 0, n]) f(dx, dy); };
@@ -77,6 +84,7 @@ function carpetTex(): THREE.CanvasTexture {
     for (let k = -4; k <= 8; k++) { c.beginPath(); c.moveTo(k * 128, 0); c.lineTo(k * 128 + n, n); c.stroke(); c.beginPath(); c.moveTo(k * 128 + n, 0); c.lineTo(k * 128, n); c.stroke(); }
     // Teal swirls.
     for (let i = 0; i < 26; i++) {
+      if (i % 8 === 0) yield;
       const x = r() * n, y = r() * n, rad = 30 + r() * 70, a0 = r() * 6.3;
       wrap((dx, dy) => {
         c.strokeStyle = i % 3 ? '#1aa39a' : '#2fd0c0'; c.lineWidth = 9 + r() * 4; c.lineCap = 'round';
@@ -87,6 +95,7 @@ function carpetTex(): THREE.CanvasTexture {
     }
     // Gold rings with a dot.
     for (let i = 0; i < 30; i++) {
+      if (i % 15 === 0) yield;
       const x = r() * n, y = r() * n, rad = 18 + r() * 34;
       wrap((dx, dy) => {
         c.strokeStyle = '#e8b23a'; c.lineWidth = 7; c.beginPath(); c.arc(x + dx, y + dy, rad, 0, 7); c.stroke();
@@ -94,6 +103,7 @@ function carpetTex(): THREE.CanvasTexture {
       });
     }
     // Violet starbursts.
+    yield;
     for (let i = 0; i < 18; i++) {
       const x = r() * n, y = r() * n, rad = 26 + r() * 30;
       wrap((dx, dy) => {
@@ -103,18 +113,21 @@ function carpetTex(): THREE.CanvasTexture {
       });
     }
     // Confetti.
+    yield;
     const conf = ['#f6d36a', '#2fd0c0', '#ff6a3a', '#ffffff', '#c04ad0'];
     for (let i = 0; i < 900; i++) { c.fillStyle = conf[i % 5]; c.globalAlpha = 0.75; c.fillRect(r() * n, r() * n, 4 + r() * 6, 4 + r() * 6); }
     c.globalAlpha = 1;
+    yield;
     // Pile: fine noise so it reads as fibre, not paint.
     const img = c.getImageData(0, 0, n, n), d = img.data;
-    for (let i = 0; i < d.length; i += 4) { const k = 0.82 + r() * 0.3; d[i] *= k; d[i + 1] *= k; d[i + 2] *= k; }
+    yield;
+    for (let i = 0; i < d.length; i += 4) { if (i % (n * 512) === 0) yield; const k = 0.82 + r() * 0.3; d[i] *= k; d[i + 1] *= k; d[i + 2] *= k; }
     c.putImageData(img, 0, 0);
   }, true);
 }
 
 /** The reel screens: seven slot games and video poker, 8 tiles in a row (instance attribute aTile picks one). */
-function screensTex(): THREE.CanvasTexture {
+function screensTex(): Slices<THREE.CanvasTexture> {
   const W = 256, H = 256;
   const games: [string, string, string, string[]][] = [
     ['LUCKY PENNY', '#2a0c48', '#ffcf3a', ['¢', '7', 'BAR', '★']],
@@ -125,8 +138,9 @@ function screensTex(): THREE.CanvasTexture {
     ['TIN CAN 7s', '#2a1a06', '#ffb03a', ['7', '7', 'BAR', '¢']],
     ['WILD WALLET', '#2a062a', '#ff6ad0', ['$', '♥', '7', 'BAR']],
   ];
-  return canvasTex(W * 8, H, (c) => {
-    games.forEach(([name, bg, fg, sym], i) => {
+  return canvasPieces(W * 8, H, function* (c) {
+    for (const [i, [name, bg, fg, sym]] of games.entries()) {
+      yield;
       const x0 = i * W;
       const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, bg); g.addColorStop(1, '#000');
       c.fillStyle = g; c.fillRect(x0, 0, W, H);
@@ -143,7 +157,8 @@ function screensTex(): THREE.CanvasTexture {
       }
       c.strokeStyle = fg; c.lineWidth = 3; c.beginPath(); c.moveTo(x0 + 10, 124); c.lineTo(x0 + W - 10, 124); c.stroke();
       c.fillStyle = '#ffe680'; c.font = 'bold 20px Arial'; c.fillText(`CREDITS ${(i * 137 + 40) % 900}`, x0 + W / 2, 232);
-    });
+    }
+    yield;
     // Video poker: Jacks or Better, five cards.
     const x0 = 7 * W;
     c.fillStyle = '#0a1a6a'; c.fillRect(x0, 0, W, H);
@@ -491,11 +506,19 @@ export class CasinoInterior {
       CASINO_LAYOUT.probe ? loadTexture('models/casino_kit_p.webp', true, false) : Promise.resolve(null)]);
     if (!buf || buf.byteLength < 20 || new DataView(buf).getUint32(0, true) !== 0x46546c67) { this.state = 'idle'; return; }
     const gltf = await new GLTFLoader().parseAsync(buf, '');
-    const geo = new Map<string, THREE.BufferGeometry>();
-    gltf.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.computeBoundingSphere(); geo.set(o.name, m.geometry); } });
+    await inSlices(this.furnish(gltf.scene, lm, probe));
+  }
+
+  /** The room from its file, a piece a frame when somebody is driving past (core/slices.ts): in one go it held the picture for a tenth of a second. */
+  private *furnish(scene: THREE.Object3D, lm: THREE.Texture | null, probe: THREE.Texture | null): Slices<void> {
+    const geo = new Map<string, THREE.BufferGeometry>(), parts: THREE.Mesh[] = [];
+    scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) parts.push(o as THREE.Mesh); });
+    for (const m of parts) { m.geometry.computeBoundingSphere(); geo.set(m.name, m.geometry); yield; }
     if (lm) { lm.wrapS = lm.wrapT = THREE.ClampToEdgeWrapping; lm.colorSpace = THREE.NoColorSpace; lm.needsUpdate = true; }
     U.uLm.value = lm ?? canvasTex(4, 4, (c) => { c.fillStyle = '#9a9a9a'; c.fillRect(0, 0, 4, 4); });
-    U.uCarpet.value = carpetTex();
+    yield;
+    U.uCarpet.value = yield* carpetTex();
+    yield;
     const P = CASINO_LAYOUT.probe;
     if (probe && P) {
       probe.wrapS = probe.wrapT = THREE.ClampToEdgeWrapping; probe.colorSpace = THREE.NoColorSpace; probe.needsUpdate = true;
@@ -511,6 +534,7 @@ export class CasinoInterior {
       // Other places put the scale back to 1 in their own updates; this runs after all of them, as the frame draws.
       mesh.onBeforeRender = () => { if (this.bloomOff) nightBloom.scale = 0; };
     }
+    yield;
     const deco = geo.get('ck_deco');
     const prop = propMaterial();
     if (deco) {
@@ -530,9 +554,12 @@ export class CasinoInterior {
       this.group.add(im);
       return im;
     };
+    yield;
     inst('ck_p_slot', prop, L.slot);
+    yield;
     inst('ck_p_stool', prop, L.stool);
     inst('ck_p_chair', prop, L.chair);
+    yield;
     // The crystal chandeliers: one instanced draw, hung from the beams, each at its own size.
     const chG = geo.get('ck_p_chand');
     if (chG && CASINO_LAYOUT.chand.length) {
@@ -543,13 +570,17 @@ export class CasinoInterior {
       im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.name = 'casino-chandeliers';
       this.group.add(im);
     }
+    yield;
     const tint = new THREE.Color();
     const sl = inst('ck_p_slotlit', litMaterial(true), L.slot, (im, i, it) => im.setColorAt(i, tint.setHex(it[4] ?? 0xffffff).convertSRGBToLinear()));
     if (sl?.instanceColor) sl.instanceColor.needsUpdate = true;
     const scrG = geo.get('ck_p_scr');
     if (scrG) {
+      yield;
       scrG.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(L.slot.map((s) => s[3] ?? 0)), 1));
-      const sm = new THREE.MeshBasicMaterial({ map: screensTex(), toneMapped: false, color: new THREE.Color(1.25, 1.25, 1.25) });
+      const screens = yield* screensTex();
+      yield;
+      const sm = new THREE.MeshBasicMaterial({ map: screens, toneMapped: false, color: new THREE.Color(1.25, 1.25, 1.25) });
       sm.onBeforeCompile = (sh) => {
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTile;')
           .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aTile) / 8.0;');
@@ -558,7 +589,9 @@ export class CasinoInterior {
       inst('ck_p_scr', sm, L.slot);
     }
     // The CRTs (one material each: the canvas slots) and the board.
+    yield;
     this.bootTex = tgrBootTex();
+    yield;
     for (let k = 0; k < 6; k++) {
       const g = geo.get(`ck_crt_${k}`);
       if (!g) continue;
@@ -567,8 +600,10 @@ export class CasinoInterior {
       this.crtGroup.add(mesh); this.crts.push(mesh);
     }
     this.group.add(this.crtGroup);
+    yield;
     const bg = geo.get('ck_board');
     if (bg) { this.board = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ map: boardTex(), toneMapped: false })); this.board.name = 'casino-board'; at(this.board); }
+    yield;
     this.doors();
     this.state = 'done'; this.live = true;
     // Built 90 m out and hidden until the doorway: draw each program once out of sight and send the textures up a frame at

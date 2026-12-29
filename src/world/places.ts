@@ -16,6 +16,7 @@ import { Batch } from './batch';
 import type { Colliders } from './collide';
 import { CURB, SIDEWALK, WATER_Y, ZS, groundAt, islandSD } from './plan';
 import { CELL, Cover, plantExtra } from './floraAssets';
+import { DROPS, lumps, leafGeo, leafMaterial, leafyFor } from './leafBlob';
 import { RNG, TAU, lerp } from '../core/util';
 import { flip, sendRange } from '../core/flip';
 import { ellipseRing, obbSlices, strips } from './obbSlices';
@@ -132,11 +133,16 @@ class Kit {
   glow = new Batch();
   /** Planted flowers as modelled sprays. Null on phones, which keep the coloured blocks. */
   readonly cover: Cover | null;
+  /** On Low, what is planted in the beds: x, y, z, radius and colour of each clump, drawn with the simple trees' leaves (leafBlob.ts). */
+  readonly clumps: number[] = [];
   readonly col: Colliders;
   readonly signs: SignAtlas;
   readonly density: number;
 
+  readonly leafy: boolean;
+
   constructor(readonly game: Game, readonly mats: CityMaterials) {
+    this.leafy = leafyFor(game.quality.name);
     this.col = game.col;
     this.signs = mats.tex.signs;
     this.density = game.quality.density;
@@ -233,6 +239,20 @@ class Kit {
     add(this.lamp, lampMat, false);
     add(this.glow, m.glow, false, 2);
     this.cover?.build(parent);
+    if (this.clumps.length) {
+      const n = this.clumps.length / 5, im = new THREE.InstancedMesh(leafGeo(), leafMaterial(), n), m = new THREE.Matrix4(), c = new THREE.Color();
+      for (let i = 0; i < n; i++) {
+        const [x, y, z, r, hex] = this.clumps.slice(i * 5, i * 5 + 5);
+        im.setMatrixAt(i, m.makeRotationY(i * 2.4).scale(new THREE.Vector3(r, r * 0.8, r)).setPosition(x, y, z));
+        // (Less than nothing: a tree that drops its leaves in winter.)
+        c.setHex(Math.abs(hex));
+        if (hex < 0) c.r += DROPS;
+        im.setColorAt(i, c);
+      }
+      im.matrixAutoUpdate = false;
+      parent.add(im);
+      lumps(im);
+    }
   }
 }
 
@@ -369,7 +389,8 @@ function buildPark(K: Kit): void {
         for (let u = 0.35; u < 8.7; u += step) for (const v of [-0.3, 0.3]) {
           const band = Math.floor(u / 2.2) % 2 === 0;
           const fx = x + u + 0.15 + rng.range(-0.08, 0.08), fz = z + v + rng.range(-0.08, 0.08), fh = rng.range(0, 0.1), fa = rng.range(0, 1.5);
-          if (K.cover) K.cover.tuft(fx, Y + 0.18, fz, band === (n % 2 === 0) ? CELL.bedwarm : CELL.bedcool, 0.74, 0.36 + fh * 1.4, fa * 2, 1, 3);
+          if (K.leafy) { if (v > 0) K.clumps.push(fx, Y + 0.36, z + Math.sin(fx * 7) * 0.14, 0.44, Math.round(u / step) % 4 === 3 ? 0x3f6b2e : band ? ca : cb); }
+          else if (K.cover) K.cover.tuft(fx, Y + 0.18, fz, band === (n % 2 === 0) ? CELL.bedwarm : CELL.bedcool, 0.74, 0.36 + fh * 1.4, fa * 2, 1, 3);
           else f.box(fx, Y + 0.34, fz, 0.3, 0.14 + fh, 0.3, band ? ca : cb, fa, 5);
         }
       }
@@ -952,8 +973,9 @@ function buildStrandCores(K: Kit): void {
     // tree you bump into is one you can see.
     if (low) {
       const palm = kind === 'palm', th = palm ? 6.5 : 3.2;
-      f.cyl(x, y, z, palm ? 0.24 : 0.26, palm ? 0.17 : 0.2, th, palm ? 0xa08a6a : 0x5a4334, 6, false);
+      f.cyl(x, y, z, palm ? 0.24 : 0.26, palm ? 0.17 : 0.2, th, palm ? 0xa08a6a : K.leafy ? 0x574b40 : 0x5a4334, 6, false);
       if (palm) f.cyl(x, y + th - 0.4, z, 0.3, 2.4, 1.1, hex, 7, true);
+      else if (K.leafy) for (let i = 0; i < 3; i++) K.clumps.push(x + (i ? Math.sin(h + i * 2.6) : 0), y + th + 0.7 + i * 0.6, z + (i ? Math.cos(h + i * 2.6) : 0), 2 - i * 0.3, -hex);
       else { f.cyl(x, y + th - 0.6, z, 1.5, 2.3, 1.4, hex, 7, true); f.cyl(x, y + th + 0.8, z, 2.3, 1.1, 2.0, hex, 7, false); }
     }
     col.addProp(x, z, 0.3, y + 8, 'tree', false);

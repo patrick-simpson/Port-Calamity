@@ -9,6 +9,8 @@
 // would not have warm. Every frame over 25 ms is listed with where its time went:
 //   shader (compile, link, first asking), texture, buffer, target (framebuffers), draw (the draw calls themselves),
 //   js:<system> (its update), other (outside the game's frame: a decoded file, a timer), gc (from --trace).
+// "machine" counts the frames over 100 ms during which a second, idle thread of the same page was held up too (it does
+//   nothing but look at the clock every few milliseconds): the computer was busy elsewhere, not the game.
 // --light leaves the GL wrappers out: pacing numbers only, for a before/after that owes nothing to the instruments.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
@@ -92,6 +94,7 @@ async function one(dir) {
         }
         return vu.call(this, dt);
       };
+      const clock = new Worker(URL.createObjectURL(new Blob(['const G=[];let l=performance.timeOrigin+performance.now();setInterval(()=>{const n=performance.timeOrigin+performance.now();if(n-l>40)G.push([l,n]);l=n;},4);onmessage=()=>postMessage(G);'])));
       let lastT = 0, lastRun = 0, heap = performance.memory?.usedJSHeapSize ?? 0;
       const pr = G.renderer.info;
       const cams = [];
@@ -113,6 +116,8 @@ async function one(dir) {
         };
         requestAnimationFrame(loop);
       });
+      const held = await new Promise((r) => { clock.onmessage = (e) => { r(e.data.map((g) => g.map((x) => x - performance.timeOrigin))); clock.terminate(); }; clock.postMessage(0); });
+      for (const f of frames) { const b = f.t + window.__t0, a = b - f.dt; f.held = Math.round(held.reduce((n, [p, q]) => n + Math.max(0, Math.min(b + 60, q) - Math.max(a - 60, p)), 0)); }
       // Off the end of what was asked: how even the picture's own motion was (the camera's speed, frame to frame).
       const e = gl.getExtension('WEBGL_debug_renderer_info');
       return { outs: window.__outs, t0: window.__t0, playable: Math.round(H.boot?.playableAt ?? 0), started, gpu: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?', frames, long, hops, crashedAt: crashed ? Math.round(crashed) : 0, z: v.z, x: v.x, origin: performance.timeOrigin, warm: G.warmup ? { asked: G.warmup.asked, ms: Math.round(G.warmup.ms) } : null, cams: cams.length };
@@ -131,7 +136,7 @@ async function one(dir) {
 const pct = (a, p) => a[Math.min(a.length - 1, Math.floor(a.length * p))];
 export const stats = (frames) => {
   const d = frames.map((f) => f.dt).sort((a, b) => a - b), c = frames.map((f) => f.cpu).sort((a, b) => a - b), w = d.slice(-Math.max(1, Math.round(d.length / 100)));
-  return { frames: d.length, median: +pct(d, 0.5).toFixed(1), p95: +pct(d, 0.95).toFixed(1), worst1: +(w.reduce((a, b) => a + b, 0) / w.length).toFixed(1), max: +d[d.length - 1].toFixed(0), over25: d.filter((x) => x > 25).length, over50: d.filter((x) => x > 50).length, over100: d.filter((x) => x > 100).length, lost: Math.round(d.reduce((a, x) => a + Math.max(0, x - 25), 0)), cpuMed: +pct(c, 0.5).toFixed(1), cpuP99: +pct(c, 0.99).toFixed(1) };
+  return { frames: d.length, median: +pct(d, 0.5).toFixed(1), p95: +pct(d, 0.95).toFixed(1), worst1: +(w.reduce((a, b) => a + b, 0) / w.length).toFixed(1), max: +d[d.length - 1].toFixed(0), over25: d.filter((x) => x > 25).length, over50: d.filter((x) => x > 50).length, over100: d.filter((x) => x > 100).length, machine: frames.filter((f) => f.dt > 100 && f.held > 40).length, own100: frames.filter((f) => f.dt > 100 && !(f.held > 40)).length, lost: Math.round(d.reduce((a, x) => a + Math.max(0, x - 25), 0)), cpuMed: +pct(c, 0.5).toFixed(1), cpuP99: +pct(c, 0.99).toFixed(1) };
 };
 // The main thread's own share, which a busy graphics card does not blur: every stretch of script over 100 ms while driving (in the frame or
 // between frames), from the moment the player has the car.
@@ -152,7 +157,7 @@ for (let r = 0; r < runs; r++) for (const dir of dirs) {
   for (const k in all_) base[k] = all_[k].length > x.frames.length / 2 ? all_[k].sort((a, b) => a - b)[Math.floor(all_[k].length - x.frames.length / 2)] : 0;
   const sum = {}; for (let i = 0; i < x.frames.length; i++) if (x.frames[i].dt > over) for (const g of [x.frames[i], x.frames[i - 1]]) if (g) for (const [k, n] of Object.entries(g.parts)) if (typeof n === 'number' && n - base[k] > 2) sum[k] = Math.round((sum[k] ?? 0) + n - base[k]);
   console.log('  hitch causes (ms above usual, this frame and the one before):', JSON.stringify(Object.fromEntries(Object.entries(sum).sort((a, b) => b[1] - a[1]).slice(0, 14))));
-  if (!opt.quiet) for (const f of x.frames.filter((f) => f.dt > over)) console.log(`  ${(f.t / 1000).toFixed(1)}s ${f.dt.toFixed(0)}ms cpu ${f.cpu} z${f.z} prog${f.prog} tex${f.tex} heap${f.heap} ${JSON.stringify(f.parts)}`);
+  if (!opt.quiet) for (const f of x.frames.filter((f) => f.dt > over)) console.log(`  ${(f.t / 1000).toFixed(1)}s ${f.dt.toFixed(0)}ms cpu ${f.cpu} held ${f.held} z${f.z} prog${f.prog} tex${f.tex} heap${f.heap} ${JSON.stringify(f.parts)}`);
   if (!opt.quiet) for (const l of x.long.slice(0, 400)) if (l.s.some((s) => !s.includes('FrameRequestCallback'))) console.log('  loaf', Math.round(l.t), l.d, l.s.join(' ; '));
 }
 if (opt.out) fs.writeFileSync(String(opt.out), JSON.stringify(all));

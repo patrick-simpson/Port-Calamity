@@ -39,6 +39,7 @@ import { Skids } from '../fx/skids';
 import { ProgressWorks, progress } from '../world/progress';
 import { ThingsToDo } from '../game/index';
 import { Governor, pickQuality } from './governor';
+import { TOP_RATIO } from './extras';
 import { GameAudio } from '../audio/index';
 import { Net } from '../net/index';
 import { Emotes } from '../game/emotes';
@@ -166,7 +167,7 @@ export class Game {
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV || new URLSearchParams(location.search).has('glcheck');
     // A frame is several render() calls now; count them all, not just the last pass.
     this.renderer.info.autoReset = false;
-    this.renderer.shadowMap.enabled = q.shadows;
+    this.renderer.shadowMap.enabled = q.sunShadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // The sky owns tone mapping and exposure; it changes them through the day.
     this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.4, 4000);
@@ -185,19 +186,20 @@ export class Game {
 
   private fullRatio(): number { return Math.min(devicePixelRatio || 1, this.quality.pixelRatio); }
   /** The canvas's own pixels. With post on it stays at the full size and only the scene inside it is drawn smaller (renderRatio). */
-  private pixelRatio(): number { return this.post ? this.fullRatio() : this.renderRatio; }
+  private pixelRatio(): number { return !this.post ? this.renderRatio : this.ratioScale > 1 ? Math.min(devicePixelRatio || 1, TOP_RATIO) : this.fullRatio(); }
   /** Pixels the town is drawn with, per CSS pixel: the preset's ratio times the governor's share. */
   get renderRatio(): number { return this.fullRatio() * this.ratioScale; }
 
   /**
    * The governor's pixel lever, called before a frame is drawn, never between passes. With post on, only the post targets are
    * rebuilt: the canvas keeps its size (resizing it costs the browser a frame and shows), and the last pass, which smooths
-   * the edges and grades, draws the smaller picture up to it. Without post the canvas itself changes.
+   * the edges and grades, draws the smaller picture up to it. Without post the canvas itself changes, and so it does the once
+   * when the picture is given more pixels than its preset has (core/extras.ts).
    */
   setRatioScale(k: number): void {
     if (k === this.ratioScale) return;
     this.ratioScale = k;
-    if (this.post) this.post.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight), this.renderRatio);
+    if (this.post && Math.abs(this.pixelRatio() - this.renderer.getPixelRatio()) < 1e-6) this.post.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight), this.renderRatio);
     else this.resize();
   }
 
@@ -415,6 +417,7 @@ export class Game {
       this.camera.lookAt(this.view.target);
     }
     this.renderer.info.reset();
+    this.warmup?.frame(true);
     // The wheels' smoke, sorted for this camera (fx/smoke.ts), then drawn small on its own before the scene.
     const cloud = this.fx?.cloud ?? null;
     cloud?.pack(this.camera);
@@ -427,12 +430,14 @@ export class Game {
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
     }
+    this.warmup?.frame(false);
   }
 
   /** Start the real-time loop. */
   run(): void {
     this.lastT = performance.now();
     this.gov.begin();
+    this.warmup.began = this.warmup.opening = true;
     startPowerTip(this);
     const loop = (t: number): void => {
       requestAnimationFrame(loop);
@@ -440,12 +445,16 @@ export class Game {
       this.lastT = t;
       // Smoothed over about a third of a second whatever the refresh rate; a resume gap (the tab was hidden) is not a frame.
       if (dt < 0.25) this.fps += (1 / dt - this.fps) * (1 - Math.exp(-dt / 0.35));
+      const t0 = performance.now();
       if (!this.frozen) this.tick(dt);
       this.cut.watch();
       // Before the frame is drawn, so a change of size is never seen half-made; after the melt, which copies the last picture out of
       // the targets that a change of size empties.
-      this.gov.frame(t);
+      const t1 = performance.now(), looked = this.gov.frame(t);
+      if (looked) this.gov.meter.open();
+      const t2 = performance.now();
       this.render();
+      if (looked) { const d = performance.now() - t2; this.gov.meter.close(t1 - t0 + d, d); }
     };
     requestAnimationFrame(loop);
   }

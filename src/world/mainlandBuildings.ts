@@ -535,9 +535,21 @@ const oriCorners = (o: Ori, m = 0): number[] => {
     o.cx - fx * hd - rx * hw, o.cz - fz * hd - rz * hw, o.cx - fx * hd + rx * hw, o.cz - fz * hd + rz * hw];
 };
 /** Whether two oriented rectangles (a grown by m on every side) overlap: separating axis test. */
-function oriHit(a: Ori, b: Ori, m: number): boolean {
+function oriHit(a: Ori, b: Ori, m: number): boolean { return farApart(a, b.cx, b.cz, b.w, b.d, m) ? false : axesHit(a, b, m); }
+/** Too far apart to touch, whatever way they are turned (a centimetre of doubt goes to the full test). Nearly every pair is, and the town's lots are tried against each other a million times. */
+function farApart(a: Ori, cx: number, cz: number, w: number, d: number, m: number): boolean {
+  const aw = a.w / 2 + m, ad = a.d / 2 + m, r = Math.sqrt(aw * aw + ad * ad) + Math.sqrt(w * w + d * d) / 2 + 0.01, x = a.cx - cx, z = a.cz - cz;
+  return x * x + z * z > r * r;
+}
+/** oriHit against a list of rectangles squared to the axes. */
+function hitsAny(o: Ori, list: readonly Rect[], m: number): boolean {
+  for (const q of list) if (!farApart(o, (q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, q.x1 - q.x0, q.z1 - q.z0, m) && axesHit(o, rectOri(q), m)) return true;
+  return false;
+}
+function axesHit(a: Ori, b: Ori, m: number): boolean {
   const ca = oriCorners(a, m), cb = oriCorners(b);
-  for (const l of [a, b]) for (const [ax, az] of [[Math.sin(l.h), Math.cos(l.h)], [Math.cos(l.h), -Math.sin(l.h)]]) {
+  for (let i = 0; i < 4; i++) {
+    const h = i < 2 ? a.h : b.h, ax = i & 1 ? Math.cos(h) : Math.sin(h), az = i & 1 ? -Math.sin(h) : Math.cos(h);
     let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
     for (let k = 0; k < 8; k += 2) {
       const pa = ca[k] * ax + ca[k + 1] * az, pb = cb[k] * ax + cb[k + 1] * az;
@@ -647,8 +659,8 @@ export function mainlandLots(plan: CityPlan): OLot[] {
       const roadM = house ? 2.4 : 3.2;
       /** Whether an oriented footprint (or house lot) stands on free ground: off the set pieces, the other buildings, the roads and the water. */
       const fits = (o: Ori): number => {
-        if (RESERVED.some((q) => oriHit(o, rectOri(q), 0.5))) return 1;
-        if (taken.some((q) => oriHit(o, rectOri(q), house ? 0 : 1)) || takenO.some((q) => oriHit(o, q, house ? 0 : 1))) return 2;
+        if (hitsAny(o, RESERVED, 0.5)) return 1;
+        if (hitsAny(o, taken, house ? 0 : 1) || takenO.some((q) => oriHit(o, q, house ? 0 : 1))) return 2;
         const cs = oriCorners(o);
         for (let c = 0; c < 8; c += 2) {
           const mx = (cs[c] + cs[(c + 2) % 8]) / 2, mz = (cs[c + 1] + cs[(c + 3) % 8]) / 2;
@@ -691,7 +703,7 @@ export function mainlandLots(plan: CityPlan): OLot[] {
         for (const back of [0, 1.5]) {
           const w = l.w * k, d = l.d * k;
           const o: Ori = { cx: l.cx - fx * back - fx * (l.d - d) / 2, cz: l.cz - fz * back - fz * (l.d - d) / 2, h: l.h, w, d: d - back };
-          if (RESERVED.some((q) => oriHit(o, rectOri(q), 0)) || taken.some((q) => oriHit(o, rectOri(q), 0.6)) || takenO.some((t) => oriHit(o, t, 0.6))) continue;
+          if (hitsAny(o, RESERVED, 0) || hitsAny(o, taken, 0.6) || takenO.some((t) => oriHit(o, t, 0.6))) continue;
           got = o; break;
         }
       }
@@ -760,7 +772,7 @@ export function mainlandLots(plan: CityPlan): OLot[] {
       const t = ci === 4 ? 7 : ci === 5 ? 8 : 2, w = ci === 4 ? 13 : 12, d = ci === 4 ? 16 : 9.5;
       const tryAt = (cx: number, cz: number, h: number): boolean => {
         const o: Ori = { cx, cz, h, w, d };
-        if (RESERVED.some((q) => oriHit(o, rectOri(q), 0.5)) || taken.some((q) => oriHit(o, rectOri(q), 1)) || takenO.some((q) => oriHit(o, q, 1))) return false;
+        if (hitsAny(o, RESERVED, 0.5) || hitsAny(o, taken, 1) || takenO.some((q) => oriHit(o, q, 1))) return false;
         const cs = oriCorners(o);
         let ok = G.clearOfRoads(o.cx, o.cz, 3) && coastSD(o.cx, o.cz) < -6 && waterDist(o.cx, o.cz) > 9;
         for (let c = 0; ok && c < 8; c += 2) ok = G.clearOfRoads(cs[c], cs[c + 1], 3.2) && G.clearOfRoads((cs[c] + cs[(c + 2) % 8]) / 2, (cs[c + 1] + cs[(c + 3) % 8]) / 2, 3.2) && waterDist(cs[c], cs[c + 1]) > 9;

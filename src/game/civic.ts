@@ -23,7 +23,8 @@ import { groundAt } from '../world/plan';
 import { STREETS_NEW } from '../world/streets';
 import { ROOM_Y, neonTex } from '../world/nightRooms';
 import { prime } from '../core/warmup';
-import { buildCivicRoom, type BoardRow, type CivicFolk, type CivicRoom, type Spot } from '../world/civicRooms';
+import { prefetch } from '../core/lazy';
+import type { BoardRow, CivicFolk, CivicRoom, Spot } from '../world/civicRooms';
 import { BOARD_ROWS, BOOKS, CARD, CIVICS, CIVIC_IDS, DEPOT, DESK_LINES, DONATE, EXHIBITS, KEY_BOOKS, KEY_PLAQ, KEY_STAMP, MUSEUM_STAMP, STAMP_LIBRARY, STAMP_MUSEUM, openAt, popcount, type CivicDef, type CivicId } from './civicData';
 import { fmtOpen } from './nightData';
 import { nightBloom } from '../core/post';
@@ -79,6 +80,17 @@ export class Civic {
     this.on = STREETS_NEW;
     const mk = (id: CivicId): Venue => ({ def: CIVICS[id], place: null, ox: 0, oz: 0, room: null, boxed: false, folk: [], facade: null });
     this.v = { library: mk('library'), museum: mk('museum'), depot: mk('depot') };
+    if (this.on) prefetch(() => this.load());
+  }
+
+  // The rooms' own script is not in the start-up download: it is fetched in idle time after the start, or at a door if that comes first.
+  private make: typeof import('../world/civicRooms').buildCivicRoom | null = null;
+  private asked: Promise<void> | null = null;
+  /** The door that was tried before its room was there, and until when it still opens by itself. */
+  private knock: { id: CivicId; until: number } | null = null;
+  private load(): Promise<void> {
+    return this.asked ??= import('../world/civicRooms').then((m) => { this.make = m.buildCivicRoom; })
+      .catch(() => { setTimeout(() => { this.asked = null; }, 5000); });   // no line: the door asks again
   }
 
   // ── What there is ──────────────────────────────────────────────────────────
@@ -140,8 +152,13 @@ export class Civic {
       else if (vn.room && d > DROP_ROOM) this.drop(vn);
       if (d < AT_DOOR && !p.vehicle && p.health > 0 && this.idle()) {
         if (open) {
-          this.prompt = `[G] Go in: ${vn.def.title}`;
-          if (g.input.eat('interact')) this.enter(vn);
+          const wait = this.knock?.id === id && this.t < this.knock.until;
+          this.prompt = wait ? 'Opening the door...' : `[G] Go in: ${vn.def.title}`;
+          if (g.input.eat('interact') || (wait && vn.room)) {
+            this.knock = null;
+            this.enter(vn);
+            if (!this.inside) this.knock = { id, until: this.t + 6 };
+          }
         } else {
           this.prompt = `${vn.def.title} is closed. Open ${fmtOpen(vn.def.from)} to ${fmtOpen(vn.def.to)}.`;
           if (g.input.eat('interact')) g.hud.toast(`${vn.def.title}: closed until ${fmtOpen(vn.def.from)}.`, 4);
@@ -196,7 +213,8 @@ export class Civic {
   // ── The rooms ──────────────────────────────────────────────────────────────
 
   private build(vn: Venue): void {
-    const g = this.game, room = buildCivicRoom(vn.def.id), s = room.spec;
+    if (!this.make) { void this.load(); return; }
+    const g = this.game, room = this.make(vn.def.id), s = room.spec;
     vn.room = room;
     room.group.position.set(vn.ox, ROOM_Y, vn.oz);
     room.group.visible = false;
@@ -253,6 +271,7 @@ export class Civic {
   private enter(vn: Venue): void {
     const g = this.game, p = g.player;
     if (!vn.room) this.build(vn);
+    if (!vn.room) return;
     const room = vn.room as CivicRoom, e = room.spec.entry;
     this.inside = vn.def.id;
     this.stats.entered++;

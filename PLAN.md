@@ -41,9 +41,139 @@ the "Room 404" door, typed cheat words, the pun shop signs, the WDOOF billboard.
 Still owed: the pause-menu stat "Mistakes made: 0*" belongs to the M4 menu (the M1
 pause card shows it already).
 
+### What gives the picture away, preset by preset: Dec 25, ET
+
+Files: `src/world/leafBlob.ts`, `puddleEdge.ts` (new), `ground.ts`, `places.ts`, `sky.ts` (`shadeK`), `snowCover.ts`, `materials.ts`, `floraAssets.ts`,
+`casino.ts`, `roadCond.ts`, `seasonFx.ts`, `buildings.ts`, `speedscanHQ.ts`, `urbanDetail.ts`, `src/fx/particles.ts`, `sheen()` and `coat()` in `src/ent/vehicle.ts`, `src/game/civic.ts`. Twelve places looked at
+by day, at night, in rain and in snow.
+- **Low**: trees were smooth lumps, green in the snow, with nothing under them; lawns neon; flower beds were boxes; wheel tracks in snow black
+  stripes. Now each lump has a painted coat of leaves (nothing is downloaded), stands bare in winter and has a soft patch of shade. The loose sprays are
+  a mesh of their own holding only the lumps within 95 m, and a core has 12 corners where the plain lump had 60: together no dearer than
+  the plain lumps. On all 8,400 lumps the sprays had cost a fifth of the frame. `?leaves=0` brings the lumps back.
+- **Medium**: car paint had a stippled edge where the painted horizon met the flake, and bonnets went white in the sun.
+- **High, and the others**: puddles were neat ovals (`raggedRim`), Quorum Square's lawn a flat colour, the Lodge's lot flat navy, splashes hung as round
+  balls, leaves and lawns were too pure a green.
+- **All three, Dec 27**: the SpeedScan tower's foot was one blank wall (now concrete panels, `towerMaterial`); plank houses were painted over tan wood,
+  so cream came out brown (`siding()` mixes the paint for it, `PAINTED`, and the boards are half as wide); the roads had mossy green blotches from the
+  picture's compression (`ROAD_GREY` in `urbanDetail.ts`: a road is grey but for its yellow paint); lawns and grass tufts are a drier green.
+- The civic rooms' script is fetched after the start, which pays for the new code: the start-up script is 4 kB smaller than before this job.
+- **Splashes, Dec 28**: the hanging balls were the painted puffs themselves, and tearing them thinner had not helped. Water now uses the first ragged
+  frames of the rendered wisp that is loaded anyway (`torn()` in `particles.ts`: splash, foam, hydrant); a car's own puffs are white, and thinner.
+- Measured Dec 28 on the laptop, in turns. Start, c979499 / before this job / now: Low 12.2 / 10.9 / 10.3 s, Medium 20.3 / 16.1 / 15.0 s, High 22.7 / 20.3 /
+  19.9 s. Processor time a frame, now against before this job: Low -0.1, Medium -1.3, High +0.2 ms, all inside what the same page differs from itself
+  (0.4, 1.1, 0.5). Both before the splash change, which draws the same number of sprites.
+- **After the second check, Dec 28**: the dotted lines round Low's trees were the wall-of-leaves cell of the picture bleeding into the branch cell (keep
+  every spray 3 px inside its cell in `leafBlob.ts`); blossom went beige because every leaf was made a drier green (now only where green leads); leaves nearer than
+  4 m dither away; snow tracks use the real noise on Low too; nights are grey with warm lamps (`NIGHT` in `sky.ts`, `lookGrades.json`, rebake with
+  `tools/phone/lut.mjs`); wet roads and `roadPuddles` mirror the sky and must be tuned together, or puddles turn into dark stains; lamp pools have a picture of
+  their own (`poolPicture`), since a shader hook cost one more program at the start. A civic door pressed before its script is there opens when it arrives.
+- `fire/spread` can fail because the engine reaches the row at about 25 s and puts it out before a neighbour is warm enough. With the engine kept home the
+  fire does spread (16 s). Neither the game nor the check was changed.
+- Still giving it away: the plain sides of other big buildings; on Low the box hedges, the palms' plain crowns, plain walls and number plates without letters.
+  Nobody has tried any of this on a real phone.
+
+### Faster start, less rubbish per frame, no first-look stops: Dec 24, ET
+
+Files: `src/core/warmup.ts`, `variants.ts`, `uniforms.ts` (new), `game.ts`, `src/boot.ts`, `src/world/mainlandBuildings.ts`, `streets.ts`,
+`streetGround.ts`, `casinoInterior.ts`, `mirrorAgain()` in `src/ent/vehicle.ts`. Checks and measures: `tools/smooth/`. Nothing about the
+town, the picture or the network messages changed.
+- The town is laid out faster by asking fewer questions, not by building less: `same.mjs` hashes every mesh, wall, lot and
+  parking place (High 1807, Medium 1800, Low 1435 things: none different).
+- Behind the title card shaders are asked for a few at a time and used as each is ready, so a frame no longer stands waiting.
+- `variants.ts`: three looks a material's shader up again whenever one material is drawn by two kinds of mesh in turn. Each
+  kind now keeps its own notes, swapped in at the draw. Look-ups per frame on High 72 to 0.5; vertex set-ups 162 to 6.
+- `uniforms.ts`: three compares uniforms through plain lists and leaves garbage doing it; typed lists do not.
+- The casino's carpet and machine pictures are painted 3 ms a frame (`inSlices`): 70 to 150 ms in one piece before.
+- Switches to compare in one build: `?gate=0`, `?forms=0`, `?uniforms=0`, `?warm=0`.
+
+Measured on the laptop, old and new taking turns, middle of 3 runs, the machine shared with other jobs:
+
+| | before | after |
+| --- | --- | --- |
+| High: title card to playable, longest freeze | 17.5 s, 4.2 s | 14.4 s, 1.5 s |
+| Medium | 16.8 s, 4.1 s | 13.8 s, 1.5 s |
+| Low, phone-sized window | 11.4 s, 2.5 s | 9.8 s, 1.7 s |
+| Low, phone-sized, processor 4x slower, 1.6 Mbit/s (2 runs) | 68.6 and 72.9 s | 59.9 and 62.3 s |
+| Garbage per frame: High, Medium, Low | 920, 664, 356 KB | 498, 368, 199 KB |
+
+- The frame itself (main thread, winter): about 0.5 ms cheaper on High, 0.9 on Medium, 0.7 on Low. The graphics card needs about 6 ms at 1080p
+  on High in winter on a quiet laptop, not 17, so nothing was cut from the picture.
+- Traps: gl.finish does not wait for the card here, use timer queries. Many frames over 100 ms on this laptop are the whole
+  machine being held up: `drive.mjs` marks them with a second clock in a worker.
+- The gains depend on how the run is made. A second person's runs with a shorter warm-up (900 frames, not 1500) gave High 813 to 520 KB and
+  Low 381 to 280 KB of garbage; their starts on High were mixed (11.9 and 16.1 s before, 12.9 and 15.1 s after), and their
+  build against build frame times on Low were level (0.0 and +0.5 ms). Take Low's frame as no slower, not as faster.
+- When the browser takes the graphics card away and gives it back, three starts new lists: `warmup.ts` forgets which shaders it had asked
+  for and `uniforms.ts` is put on the new list. Without that, building, car and people shadows stayed away until a reload.
+  A shadow asked for more than 3 s ago is drawn anyway. Check: `tools/smooth/restore.mjs`.
+- `same.mjs` on a busy laptop can name one to three things, all scattered by dice (particle seeds) or counted while loading (`allBoxes`):
+  c979499 against itself does the same. Run it again before believing it.
+- Checks that fail in the same way at c979499: interiors/civic (museum glow at 19.4 with the summer date) and
+  fire/spread (the row does not catch). peds/react failed once here (two people flinched, not one), then passed 5 of 5; 4 of 4 there.
+
+Owed (honest): no real phone was tried. Of the first freeze about 0.9 s is the browser opening its graphics and 0.4 s the town
+plan. Half the garbage or more is left: many small amounts, single numbers the browser boxes in the traffic's and crowd's arithmetic
+(traffic driving is the largest of these, about 35 KB). About 2 KB more script before the start. Now and then a car's roof snow looks
+bluish for a while in Gull Heights: which moment its reflection was taken at, seen at c979499 too. A jump
+straight into the night still sends four large window pictures in one frame.
+
+### The picture climbs while you play, and a test at every start: Dec 24, ET
+
+Files: `src/core/governor.ts` (when), `extras.ts` (what, new), `meter.ts` (what a frame costs, new), `src/world/liveTrees.ts` (new), `post.ts`, `sky.ts`, `game.ts`, `warmup.ts`,
+`mirrorTwins()` and `mirrorsOn()` in `src/ent/vehicle.ts`, `src/ui/latePanels.ts` (new). No network message changed.
+- Opening test: 36 frames of the real town are timed behind the title card on every visit (a dozen when they agree with the kept note).
+  The card can be lifted meanwhile, so nobody waits for it. A town too heavy for the device is eased before it is seen.
+- Room to spare is judged by cost, not by the frame rate: the processor by the clock, the graphics card by its own stopwatch
+  (`EXT_disjoint_timer_query_webgl2`), or, where a browser has none (Safari), by waiting now and then for the frame to finish.
+- On plain Auto, at the full preset, one rung at a time after about twenty seconds with room (ten on a computer):
+  Low gets sharper pixels, sun shadows, sharper ones, a longer view, and last Medium's trees. Medium gets pixels, the street in the car paint, finer edges
+  and glow, a longer view. High has nothing above it. A preset or an option picked in the menu gets nothing added.
+- A rung's shaders are compiled and drawn once out of sight, one a frame, before it is allowed on. Then it fades in.
+- Long frames take a rung back, or all at once when far too long; then it rests, twice as long each time. A rung lost twice
+  soon after it came is left off for the visit. When the processor is what is late, pixels stay: softening would buy nothing.
+- Everything held to the end of a visit: the next one starts a preset higher, and that is taken back if it proves too much.
+- An old fault went with it: with the processor as the limit, pixels used to go down and back every ten seconds.
+- The map's Places list, the race builder and the shop card load once the town is ready: that pays for the new script.
+- Switches: `?extras=0`, `?gputimer=0`, `?q=auto&from=low|medium|high`. Check: `tools/perf/climb.mjs` (made-up frames);
+  `--real --dist --case 0|1|2` times real ones with `DIST_ROOT` (hold the graphics turn).
+
+Measured on the laptop with the graphics turn held, the real town at the pier, the screen at 60 a second:
+
+| | goes up at | longest frame in the 1.5 s after a step up | graphics card slowed | let go |
+| --- | --- | --- | --- | --- |
+| Low, phone-sized window | 65 to 197 s, 7 of 7 | 17 ms at every step | 4 rungs back in 26 s | stayed at full Low and 2 rungs |
+| Medium, computer | 18, 35, 52, 64 s, 4 of 4 | 17, 17, 17, 25 ms | all back, then pixels to 80 % in 20 s | full in 56 s, 4 of 4 by 108 s |
+
+- Other runs of the phone size lost one or more rungs to bursts from other programs. After two slow spells it rests six minutes, so one run
+  was still at plain Low when the four minutes of watching ended. With the processor five times slower frames are 65 to 90 ms whatever is done.
+- Start, taking turns with c979499, middle of the runs: High 25.8 to 18.9 s, Medium 19.2 to 16.7, Low phone-sized 18.0 to 16.9 s (the
+  faster start above is in there). 2.21 MB before the start on Low in both.
+- The same preset without additions, main thread per frame against c979499: Low +0.2 ms (level), Medium -1.9, High -2.8.
+
+- Low's trees (`liveTrees.ts`): the models load quietly during play, are built 3 ms a frame, and each simple tree changes over only
+  when it is out of the picture or more than 240 m off. Going back works the same way, and hurries after 3 s if the device is late. Not with data saver
+  or `?flora=0`. They cost the card about 1 to 1.5 ms a frame here and the processor up to about 5 %.
+- What is known about a device (town, step, preset to try next) now stays when the opening benchmark is run again on a second visit.
+- When the card has time left and frames are late all the same, another program is the cause: pixels stay as they are.
+- A two-sided shadow shader was sometimes still made at the switch: three does not see that its one shared shadow material changed `side`.
+  `warmup.ts` now sets it up the way the drawing does, and what comes into the town after the rehearsal is rehearsed too.
+
+- Traps: three counts the lights that cast shadows after its shadow pass, so shadows need two frames with `autoUpdate` off when they first go on.
+  Wait on the program you asked for, not on the material's `currentProgram`: another mesh may have changed it.
+  Making shaders ahead still costs a long frame now and then during play when the laptop is busy (up to 225 ms seen on a quiet one).
+  Do not run anything else on the laptop during `--real`: a burst takes everything back, and the rest after it is three minutes or more.
+
+- `touch/overlap` does not get to its end on this laptop: the browser's page dies after 460 to 530 of its passes, no FAIL before that.
+  c979499 does the same (463). The page's own memory stays level at about 470 MB, so the cause is still to be found.
+
+Owed (honest): no real phone was tried. Low does not get Medium's yards, nearer car models, materials or finish in the same visit; the
+numbers of cars and people do not change live. A screen steady at 120 a second gets something only if the frame fits in 8.3 ms.
+A phone that says it has 4 GB or less and starts on Medium gets nothing (memory). The shadows added to Low
+are drawn at 80 % (`SHADE`): at full strength its shaded streets came out darker than Medium's. In the evening and under cloud they still are, a little.
+
 ### Checks in one command, two walled-in ducks: Dec 21, ET
 
-`npm test` (quick, no browser), `npm run test:game` (46 checks in a real browser, an hour or more), `npm run test:net` (11, shared town):
+`npm test` (quick, no browser), `npm run test:game` (48 checks in a real browser, an hour or more), `npm run test:net` (11, shared town):
 all `tools/test.mjs`; `--only a,b` picks some. A browser check that fails is tried once more and then listed as FLAKY, not as
 a pass. Checks get `season=summer&xmas=0` (PW_QUERY, `tools/pw.mjs`) unless they ask for a season: the game follows the real
 calendar, and December's ice was failing them. `deploy.yml` runs `npm test` before the build; the service's checks are
