@@ -78,7 +78,7 @@ function shapeOf(kind) {
     for (let i = 0; i < 3; i++) { o.lo[i] = Math.min(o.lo[i], a.min[i] / q * s[i] + t[i]); o.hi[i] = Math.max(o.hi[i], a.max[i] / q * s[i] + t[i]); }
   }
   const p = box.paint, g = box.glass;
-  return { zf: p.hi[2], zr: -p.lo[2], cf: g.hi[2], cr: -g.lo[2], hw: Math.min(p.hi[0], 1.3), belt: g.lo[1], top: g.hi[1], axle: 1.35 };
+  return { zf: p.hi[2], zr: -p.lo[2], cf: g.hi[2], cr: -g.lo[2], hw: Math.min(p.hi[0], 1.3), belt: g.lo[1], top: g.hi[1] };
 }
 /** Where six dents put a point, one after the other as the shader does (the hood's fold aside). */
 function put(row, n, belt, p) {

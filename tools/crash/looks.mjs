@@ -17,8 +17,13 @@
 //  6. A hard hit that takes the bonnet announces 'partDrop' once.
 //  7. The camera leans along a hit on the player's car (not with the Calmer screen on); a phone buzzes 20 to 80 ms (not with
 //     it on, and not at a keyboard).
-//  8. A van and a bus pushed sideways into a wall at 20 and 34 mph, square and off center: the dented panel stays paint, with no block
-//     of the dark lining behind it showing through (counted in the picture, the same car with its dents and without).
+//  8. Every kind of car pushed sideways into a wall 4.6 feet wide at 20 and 34 mph and into a pole a foot thick at 22 and 36, at four
+//     places along it: the dented side stays paint, with no black hole or slit where what lies behind it shows
+//     through (looked for in the picture, the same car in white with its dents and without, from level with the dent and from above). LOOKS_KINDS=hatch,cmax tries those alone.
+//     And what is dark on that side of its own accord stays whole: the sports car's air intake behind the door, the taxi's checkered stripe
+//     and the bus's middle door, which the paint under them used to come through.
+//  9. A few pixels in view that are not a number (the tip of the casino's searchlight was one) stay a few: mirrored in the lacquer
+//     from frame to frame they used to grow into black holes all along a door. (Not on a phone, which mirrors no frame.)
 // Pictures (unless --noshots) in shots/crash-looks-*.png.
 // Prints PASS or FAIL per check, ALL PASS at the end; exits 1 on a FAIL.
 
@@ -247,30 +252,121 @@ const feel = await G(async (g) => {
 check(feel.lean > 0.3 && Math.abs(feel.dir[0] - 1) < 0.05 && feel.calm === 0 && feel.stranger === 0, 'the camera leans along a hit on the player\'s car, not on a stranger\'s and not with the Calmer screen', JSON.stringify(feel));
 check(feel.buzz.join() === '50,80,20', 'a phone buzzes 20 to 80 ms, not with the Calmer screen and not at a keyboard', JSON.stringify(feel.buzz));
 
-// 8. the long flat sides
-const flank = async (kind, v, o) => {
+// 8. nothing black through a dented side
+const flank = async (kind, w, v, o) => {
   await M('cleanup'); await M('car', { h: 1.5708, kind });
-  await G((g, a) => { const c = window.__m.c, s = window.__m.spot; c.color = 0xf2f2f0; c.stale = true; const b = g.game.col.addBox(s.x + a.o - 0.7, s.z - c.hw - 1.6, s.x + a.o + 0.7, s.z - c.hw - 0.6, s.y + 3); (window.__m.dead ??= []).push(b); }, { o });
-  await M('fire', { vx: 0, vz: -v, n: 240 });
+  await G((g, a) => { const c = window.__m.c, s = window.__m.spot; c.color = 0xf2f2f0; c.stale = true; const z = s.z - c.hw - 0.6, b = g.game.col.addBox(s.x + a.o - a.w, z - (a.w < 0.3 ? 0.3 : 1), s.x + a.o + a.w, z, s.y + 3); (window.__m.dead ??= []).push(b); }, { o, w });
+  await M('fire', { vx: 0, vz: -v, n: 160 });
   return G((g, a) => {
-    const c = window.__m.c, s = window.__m.spot, R = g.game.renderer, gl = R.getContext(), d = c.dmg.dents;
+    const c = window.__m.c, s = window.__m.spot, gl = g.game.renderer.getContext(), d = c.dmg, dn = d.dents, D = 3.4;
     for (const b of window.__m.dead) b.y1 = -100;
     c.vx = c.vz = c.yawRate = 0; c.driver = null; c.h = 1.5708;
-    // Square on to the middle of the dent, a meter each way and under the windows.
-    g.view(c.x + a.o, s.y + 0.85, c.z - c.hw - 3, c.x + a.o, s.y + 0.85, c.z);
-    const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, k = H / 2 / (3 * Math.tan(g.game.camera.fov * Math.PI / 360)), w = Math.round(1.8 * k), h = Math.round(0.5 * k), px = new Uint8Array(w * h * 4);
-    const dark = () => { c.stale = true; g.step(3); gl.readPixels(Math.round((W - w) / 2), Math.round((H - h) / 2), w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 75) n++; return n / (w * h); };
-    g.step(60); const on = dark(), n = d.n; d.n = 0; d.rev++; const off = dark(); d.n = n; d.rev++; c.stale = true; g.step(3);
-    return { lod: c.lod, on: +on.toFixed(3), off: +off.toFixed(3), dents: n };
-  }, { o });
+    // (What fell off would lie in the picture.)
+    g.game.vehicles.loose.clear();
+    // (A door that came off leaves a dark hole of its own, which would hide one beside it: put back for the count.)
+    const keep = [d.doorL, d.doorR]; d.doorL = d.doorR = 0;
+    // Square on to the middle of the dent, 1.2 m each way, from the sills up to the windows.
+    const m = c.batch.draw[1].parts.shape, top = Math.min(1.5, (m?.belt ?? 0.95) - 0.08), low = Math.max(0.35, (m?.door?.[2] ?? 0.36) - 0.1) + a.up, mid = (top + low) / 2;
+    g.view(c.x + a.o, s.y + mid, c.z - c.hw - D, c.x + a.o, s.y + mid, c.z);
+    const H = gl.drawingBufferHeight, W = gl.drawingBufferWidth, k = H / 2 / (D * Math.tan(g.game.camera.fov * Math.PI / 360)), w = Math.min(W, Math.round(2.4 * k)), h = Math.min(H, Math.round((top - low) * k)), px = new Uint8Array(w * h * 4);
+    // Where it is dark, as sums, so that any square of the picture is counted at once.
+    const dark = () => { dn.rev++; c.stale = true; g.step(3); gl.readPixels(Math.round((W - w) / 2), Math.round((H - h) / 2), w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); const t = new Int32Array((w + 1) * (h + 1)); for (let y = 0; y < h; y++) for (let x = 0, r = 0; x < w; x++) { const i = (y * w + x) * 4; r += px[i] + px[i + 1] + px[i + 2] < 90 ? 1 : 0; t[(y + 1) * (w + 1) + x + 1] = t[y * (w + 1) + x + 1] + r; } return t; };
+    const share = (t, x, y, r) => { const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(w, x + r + 1), y1 = Math.min(h, y + r + 1), q = w + 1; return (t[y1 * q + x1] - t[y0 * q + x1] - t[y1 * q + x0] + t[y0 * q + x0]) / ((x1 - x0) * (y1 - y0)); };
+    g.step(100); const on = dark(), onPx = px.slice(), n = dn.n; dn.n = 0; const off = dark(), offPx = px.slice(); dn.n = n; dark();
+    const white = (t, i) => Math.min(t[i], t[i + 1], t[i + 2]) > 110 && Math.max(t[i], t[i + 1], t[i + 2]) - Math.min(t[i], t[i + 1], t[i + 2]) < 45;
+    // A hole: a patch an inch across all dark, where the straight car is paint for two inches round (seams and the edge of the fuel door aside).
+    // Under it, within six inches, there is paint on both: under a sill bent up is the ground, and under a wheel arch the tire.
+    let hole = 0, mx = 0, my = 0; const r1 = Math.round(0.013 * k), r2 = Math.round(0.05 * k);
+    for (let y = r1; y < h - r1; y++) for (let x = r1; x < w - r1; x++) if (share(on, x, y, r1) > 0.999 && share(off, x, y, r2) < 0.25) {
+      let under = false; for (let i = r1, end = Math.min(y, Math.round(0.15 * k)); i <= end && !under; i++) { const j = ((y - i) * w + x) * 4; under = white(onPx, j) && white(offPx, j); }
+      if (!under) continue;
+      hole++; mx += x; my += y;
+    }
+    // A slit: 4 inches of dark, half an inch high or more, that has bare paint (as good as white) right above it and below it and is paint on the
+    // straight car. (Nor by a wheel, whose arch moves with the dent: from there to the paint above and below, the straight car must be paint all the way, its thin seams aside, with no wheel within 8 inches.) Looked for from as high as a player sees the car from, down to the sills: a floor or a shelf in the car comes through edge on.
+    g.view(c.x + a.o, s.y + 1.7, c.z - c.hw - D, c.x + a.o, s.y + 0.5, c.z - c.hw); g.step(6);
+    const lit = dark(), was = px.slice(); dn.n = 0; const flat = dark(), even = px.slice(); dn.n = n; dark();
+    let slit = 0, sx = 0, sy = 0; const half = Math.round(0.05 * k), up = Math.round(0.12 * k), thin = Math.max(1, Math.round(0.006 * k));
+    const paint = (x, y) => { const i = (y * w + x) * 4; return white(was, i) && white(even, i); };
+    const box = (t, x, y, rx, ry) => { const x0 = Math.max(0, x - rx), y0 = Math.max(0, y - ry), x1 = Math.min(w, x + rx + 1), y1 = Math.min(h, y + ry + 1), q = w + 1; return (t[y1 * q + x1] - t[y0 * q + x1] - t[y1 * q + x0] + t[y0 * q + x0]) / ((x1 - x0) * (y1 - y0)); };
+    for (let y = up; y < h - up; y++) for (let x = half; x < w - half; x++) {
+      // (Not on the bumpers, which have a dark strip of their own.)
+      if (Math.abs(a.o - (x - w / 2) / k) > c.hl - 0.6) continue;
+      if (box(lit, x, y, 0, thin) < 0.999 || box(lit, x, y, half, 0) < 0.8 || box(flat, x, y, half, up >> 1) > 0.1 || box(flat, x, y, 4 * half, 2 * up) > 0.12) continue;
+      let above = false, under = false, tyre = 0;
+      for (let i = 1; i <= up; i++) { above ||= paint(x, y + i); under ||= paint(x, y - i); tyre += white(even, ((y + i) * w + x) * 4) ? 0 : 1; tyre += white(even, ((y - i) * w + x) * 4) ? 0 : 1; }
+      if (tyre > up * 0.4) continue;
+      if (above && under) { slit++; sx += x; sy += y; }
+    }
+    d.doorL = keep[0]; d.doorR = keep[1]; dn.rev++; c.stale = true; g.step(3);
+    // (Square centimeters; and its middle, how far along from the dent's and how high, m.)
+    return { lod: c.lod, hole: +(hole / k / k * 1e4).toFixed(0), dents: n, ...(hole ? { at: [+((mx / hole - w / 2) / k).toFixed(2), +(mid + (my / hole - h / 2) / k).toFixed(2)] } : {}), slit: +(slit / k / k * 1e4).toFixed(1), ...(slit ? { slitAt: [+((sx / slit - w / 2) / k).toFixed(2), +(0.5 + (sy / slit - h / 2) / k).toFixed(2)] } : {}) };
+    // (On a phone from a little higher: that model's sill is one long face, which a dent bends up from the dark under the car.)
+  }, { o, up: TAG ? 0.17 : 0 });
 };
 await toSpot();
-for (const kind of ['van', 'bus']) {
+const every = await G((g) => [...g.game.vehicles.assets.keys()], null), kinds = process.env.LOOKS_KINDS ? process.env.LOOKS_KINDS.split(',') : ['sedan', 'hatch', 'coupe', 'muscle', 'sports', 'pickup', 'van', 'taxi', 'tow', 'bus', 'cruiser', 'engine', 'bolt', 'cmax', 'f150', 'outback', 'rav4'];
+check(every.length >= 10 && every.every((k) => process.env.LOOKS_KINDS || kinds.includes(k)), 'every kind of car that has a model is looked at', every.join());
+for (const kind of kinds) {
   // (The near model, with the lining in it, comes a moment after the first of its kind is seen.)
   await M('cleanup'); await M('car', { h: 1.5708, kind }); await look(0, 1, -4, 0, 1, 0);
   let near = false; for (let i = 0; i < 120 && !near; i++) { await G((g) => g.step(10)); near = await G((g, a) => { const V = g.game.vehicles, x = V.assets.get(a.kind), b = window.__m.c.batch; return !!x && (a.phone || (x.lods.length === 3 && b.draw[0] !== b.draw[2])); }, { kind, phone: !!TAG }); if (!near) await new Promise((r) => setTimeout(r, 500)); }
-  const seen = []; for (const v of [9, 15]) for (const o of [-0.5, 0.4]) { seen.push(await flank(kind, v, o)); if (v === 9 && o < 0) await shot('side-' + kind); }
-  check(near && seen.every((x) => x.dents > 0 && (TAG || x.lod === 0) && x.on < x.off + 0.03), `a ${kind} pushed in at the side at 20 and 34 mph shows dented paint, no dark block`, JSON.stringify(seen));
+  // (All of them at one o'clock on a clear day: dusk and rain are dark by themselves.)
+  await G((g) => { g.setTime(13); g.setWeather('clear'); g.step(30); }, null);
+  const seen = [];
+  for (const [w, v] of [[0.7, 9], [0.7, 15], [0.15, 10], [0.15, 16]]) for (const o of [-1.4, -0.7, 0, 1.2]) {
+    seen.push({ w: w * 2, v, o, ...(await flank(kind, w, v, o)) });
+    if (o === 0 || seen.at(-1).hole > 15 || seen.at(-1).slit > 5) await shot(`side-${kind}-${w < 0.3 ? 'pole' : 'wall'}-${v}-${o}`);
+  }
+  // (The strip along a door, moved a little by the dent, can count for 3 square centimeters of slit. A real one is 5 to 400.)
+  const bad = seen.filter((x) => x.dents < 1 || (!TAG && x.lod !== 0) || x.hole > 15 || x.slit > 5);
+  check(near && !bad.length, `a ${kind} pushed in at the side by a wall and by a pole shows dented paint, no black hole`, JSON.stringify(bad.length ? bad : { most: Math.max(...seen.map((x) => x.hole)), slit: Math.max(...seen.map((x) => x.slit)) }) + (near ? '' : ' no near model'));
+}
+
+// 8b. what stands on the paint is not swallowed by it: where it is, back and front, foot and top (m, in the car's frame), the way the car
+// faces (the bus has its doors on the right) and the blows
+for (const [kind, h, box, hits] of [
+  ['sports', 1.5708, [-0.92, -0.48, 0.38, 0.7], [[0.15, 9.8, -1.1], [0.7, 15, -1.1], [0.15, 16, -0.5]]],
+  ['taxi', 1.5708, [-0.9, 0.9, 0.55, 0.85], [[0.15, 16, 0.3], [0.7, 15, 0]]],
+  ['bus', -1.5708, [-1.52, -0.3, 0.42, 0.95], [[0.7, 15, -1.4], [0.15, 16, -0.6], [0.7, 9, 0]]],
+]) {
+  if (!kinds.includes(kind)) continue;
+  const kept = [];
+  for (const [w, v, o] of hits) {
+    await M('cleanup'); await M('car', { h, kind });
+    // (Along x of the place, the car's front is where it faces.)
+    await G((g, a) => { const c = window.__m.c, s = window.__m.spot, x = s.x + a.o * Math.sin(a.h); c.color = 0xf2f2f0; c.stale = true; const z = s.z - c.hw - 0.6, b = g.game.col.addBox(x - a.w, z - (a.w < 0.3 ? 0.3 : 1), x + a.w, z, s.y + 3); (window.__m.dead ??= []).push(b); }, { o, w, h });
+    await M('fire', { vx: 0, vz: -v, n: 160 });
+    kept.push(await G((g, a) => {
+      const c = window.__m.c, s = window.__m.spot, gl = g.game.renderer.getContext(), dn = c.dmg.dents, D = 3.4, f = Math.sin(a.h), [z0, z1, y0, y1] = a.box, cx = c.x + f * (z0 + z1) / 2, cy = s.y + (y0 + y1) / 2;
+      for (const b of window.__m.dead) b.y1 = -100;
+      c.vx = c.vz = c.yawRate = 0; c.driver = null; c.h = a.h; c.dmg.doorL = c.dmg.doorR = 0; g.game.vehicles.loose.clear();
+      g.view(cx, cy, c.z - c.hw - D, cx, cy, c.z); g.step(100);
+      const H = gl.drawingBufferHeight, W = gl.drawingBufferWidth, k = H / 2 / (D * Math.tan(g.game.camera.fov * Math.PI / 360)), w = Math.round((z1 - z0) * k), hh = Math.round((y1 - y0) * k), px = new Uint8Array(w * hh * 4);
+      const dark = () => { dn.rev++; c.stale = true; g.step(3); gl.readPixels(Math.round((W - w) / 2), Math.round((H - hh) / 2), w, hh, gl.RGBA, gl.UNSIGNED_BYTE, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 200) n++; return n; };
+      const on = dark(), n = dn.n; dn.n = 0; const off = dark(); dn.n = n; dark();
+      return { dents: n, of: +(off / w / hh).toFixed(2), kept: +(on / Math.max(1, off)).toFixed(2) };
+    }, { h, box }));
+    await shot(`trim-${kind}-${w < 0.3 ? 'pole' : 'wall'}-${v}-${o}`);
+  }
+  check(kept.every((x) => x.dents > 0 && x.of > 0.2 && x.kept > 0.8), `the dark trim on the side of a ${kind} stays whole in a dent`, JSON.stringify(kept));
+}
+
+// 9. a bad pixel does not spread over a car
+if (!TAG) {
+  await flank('coupe', 0.15, 10, 0);
+  const bad = await G(async (g) => {
+    const dome = g.game.sky.dome, Mesh = dome.constructor, Box = dome.geometry.constructor, Shader = dome.material.constructor, c = window.__m.c, s = window.__m.spot, P = g.game.post, rt = P.sceneRT, r = g.game.renderer;
+    const mat = new Shader({ uniforms: { u: { value: 1 } }, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform float u; void main() { gl_FragColor = vec4(vec3(log(-u)), 1.0); }' });
+    const geo = new Box(0.08, 0.08, 0.02), dots = [];
+    for (let i = 0; i < 7; i++) { const m = new Mesh(geo, mat); m.position.set(c.x - 2.4 + 0.8 * i, s.y + 1.75, c.z + 1.5); m.frustumCulled = false; g.game.scene.add(m); dots.push(m); }
+    g.view(c.x + 1.2, s.y + 1.35, c.z - 3.6, c.x, s.y + 0.8, c.z);
+    const px = new Uint16Array(rt.width * rt.height * 4), count = () => { r.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, px); let n = 0; for (let i = 0; i < px.length; i += 4) if ((px[i] & 0x7c00) === 0x7c00) n++; return n; };
+    g.step(1); const out = { mirrors: !!P.ssr, first: count() }; g.step(90); out.later = count();
+    for (const m of dots) g.game.scene.remove(m);
+    g.step(3); out.after = count(); return out;
+  }, null);
+  check(bad.first > 0 && bad.later <= bad.first * 1.5 && bad.after === 0, 'pixels that are not a number do not spread over the paint', JSON.stringify(bad));
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

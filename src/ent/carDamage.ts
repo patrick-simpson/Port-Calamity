@@ -249,12 +249,12 @@ export function scrape(d: CarDamage, left: boolean, amount: number): void {
 const _all = new Dents();
 /**
  * A car's row of the dent table (dentTex.ts), ROW_N numbers: half length, half width, the packed glass/lamp/bumper bits,
- * scrapes; where the windows begin, how many dents, the foot of the windshield, half the way between the axles; where the cracks start in each pane; how high
+ * scrapes; where the windows begin, how many dents, the foot of the windshield; where the cracks start in each pane; how high
  * they start and how far they run beside a sedan's, and the front door's seams, back and front (with its foot, in cm, times 8 on top); then the dents. (hl, hw) the car's, `m` the model it is drawn with and (sx, sz) that model's stretch to this car.
  */
 export function rowValues(d: CarDamage | null, hl: number, hw: number, m: CarShape, sx: number, sz: number, out: Float32Array, burnt = false): void {
   out.fill(0);
-  out[0] = hl / sz; out[1] = hw / sx; out[4] = m.belt; out[6] = m.cf; out[7] = m.axle;
+  out[0] = hl / sz; out[1] = hw / sx; out[4] = m.belt; out[6] = m.cf;
   out[10] = out[11] = 99;
   // A bus has a windshield three times as tall: its star sits higher and is larger.
   out[12] = m.belt + 0.4 * (m.top - m.belt); out[13] = Math.max(1, Math.min(3, (m.top - m.belt) / 0.5));
@@ -348,15 +348,32 @@ float dmgN(vec3 x) {
              mix(mix(dmgH(i + vec3(0, 0, 1)), dmgH(i + vec3(1, 0, 1)), f.x), mix(dmgH(i + vec3(0, 1, 1)), dmgH(i + vec3(1, 1, 1)), f.x), f.y), f.z) * 2.0 - 1.0;
 }`;
 
+/** How far to the side the dents of row `ry` push the point p of a car: the vertex step's own sum (VERT), for one point of a face instead of its corners. */
+const PUSH = /* glsl */ `
+float dmgIn(vec3 o, int ry) {
+  vec4 d1 = texelFetch(tDent, ivec2(1, ry), 0);
+  float x = clamp((o.y - d1.x + 0.05) / 0.4, 0.0, 1.0), up = 0.92 * x * x * (3.0 - 2.0 * x);
+  vec2 p = o.xz;
+  for (int i = 0; i < DMG_DENTS; i++) {
+    if (i >= int(d1.y)) break;
+    vec4 a = texelFetch(tDent, ivec2(4 + 2 * i, ry), 0), b = texelFetch(tDent, ivec2(5 + 2 * i, ry), 0);
+    vec2 r = p - a.xy;
+    float D = b.y, L = b.z, s = max(-0.4, dot(r, a.zw)), q = clamp((abs(r.x * a.w - r.y * a.z) - b.x) / (0.35 + 0.5 * D), 0.0, 1.0), e = max(0.0, 1.0 - s / L);
+    p += a.zw * (D * (s < 0.0 ? 1.0 - 2.0 * s / L : e * e) * (1.0 - q * q * (3.0 - 2.0 * q)) * (1.0 - b.w * up));
+  }
+  return p.x - o.x;
+}`;
+
 // Local frame: +z forward, +x the car's left, y up from the road. (aDirt is declared by the hooks this one is chained onto.)
 // Each dent moves the point the one before it left, so however many there are no part of the skin passes through another.
 // A move along `dir` by h(p) turns the normal N into N (1 + dir.grad h) - grad h (dir.N).
 const VERT = /* glsl */ `
 vDmgP = vec4(position, 0.0); vDmgS = vec4(0.0); vDmgN = objectNormal; vDmgQ = vec4(0.0); vDmgB = vec2(0.0);
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
-vDmgI = vec3(99.0, 0.0, 0.0);
+vDmgI = vec2(0.0);
 #endif
 float dRow = floor(aDirt * 0.125);
+vec3 dSunk = vec3(0.0);
 if (dRow > 0.5) {
   int ry = int(dRow) - 1;
   vec4 d0 = texelFetch(tDent, ivec2(0, ry), 0), d1 = texelFetch(tDent, ivec2(1, ry), 0);
@@ -375,19 +392,12 @@ if (dRow > 0.5) {
   vec3 p = position, N = objectNormal;
   float crush = 0.0;
   int nd = int(d1.y);
-#if defined(DMG_DETAIL) && !defined(DMG_LITE)
-  // How far along this side of the car its dents reach, back and front.
-  vec2 dAlong = vec2(99.0, -99.0);
-#endif
   for (int i = 0; i < DMG_DENTS; i++) {
     if (i >= nd) break;
     vec4 a = texelFetch(tDent, ivec2(4 + 2 * i, ry), 0), b = texelFetch(tDent, ivec2(5 + 2 * i, ry), 0);
     vec3 dir = vec3(a.z, 0.0, a.w), tan = vec3(a.w, 0.0, -a.z);
     vec2 r = p.xz - a.xy;
     float D = b.y, L = b.z, F = 0.35 + 0.5 * D;
-#if defined(DMG_DETAIL) && !defined(DMG_LITE)
-    if (a.z * position.x < 0.0 && abs(a.z) > 0.25) { float al = (b.x + F) / max(abs(a.z), 0.5); dAlong = vec2(min(dAlong.x, a.y - al), max(dAlong.y, a.y + al)); }
-#endif
     float s = max(-0.4, dot(r, a.zw)), t = r.x * a.w - r.y * a.z;
     // Most of a car is out of reach of most of its dents.
     if (s >= L || abs(t) >= b.x + F) continue;
@@ -412,6 +422,16 @@ if (dRow > 0.5) {
     }
   }
   vec3 d = p - position;
+  dSunk = d;
+#if defined(DMG_DETAIL) && !defined(DMG_LITE)
+  // What lies hidden behind the paint of a side (vehicleAssets.ts backs()) goes in deeper than the paint does, by up to 3 cm; and FRAG_COLOR
+  // is told how far in it is drawn, to leave out what its few corners have not taken along.
+  if (nd > 0 && aPbr.z < -0.1 && aPbr.z > -0.5) {
+    float si = sign(position.x);
+    d.x -= si * clamp(-3.0 * d.x * si, 0.0, 0.03);
+    vDmgI = vec2(dRow, d.x);
+  }
+#endif
 #ifndef DMG_GLASS
   float bz = smoothstep(0.84, 0.93, abs(u)) * (1.0 - smoothstep(0.62, 0.8, position.y));
   float bst = u > 0.0 ? mod(floor(bits / 4096.0), 4.0) : mod(floor(bits / 16384.0), 4.0);
@@ -443,15 +463,6 @@ if (dRow > 0.5) {
 #ifdef DMG_DETAIL
   if (aPbr.z > 0.5 && aPbr.z < 6.5 && dead) { vPbr.z = 0.0; vDmgS.w = 1.0; }
   if (vDmgB.x > 0.5) vPbr.z = 0.0;
-#ifndef DMG_LITE
-  // The lining close behind the skin (FRAG_COLOR leaves it out there): how far along the dents of this side, -1 to 1, how far under the
-  // windows, and where the wheels are, whose wells it is not (a lining as far out as this runs on over them: 99, no wheel).
-  // (With the door off, what backs the pillar just under the skin goes too, though not the sill under the door, which on the police car is of this material; in a bus the lining runs on up past the foot of the windows.)
-  float dOff = mod(floor(vDmgQ.x / (position.x > 0.0 ? 1.0 : 2.0)), 2.0) * step(0.0, vDmgQ.w), dUp = 0.02 + step(2.0, texelFetch(tDent, ivec2(3, ry), 0).y) * 0.35;
-  // (Not the lamps; nor on the real cars, whose axle is told as less than zero: their lining is small faces that go in along with the skin, and all there is behind its seams.)
-  if (d1.w > 0.0 && aPbr.z < 0.5 && dAlong.y > dAlong.x && abs(position.x) < hw - 0.05 + 0.03 * dOff)
-    vDmgI = vec3((2.0 * position.z - dAlong.x - dAlong.y) / (dAlong.y - dAlong.x), belt + dUp - position.y, abs(position.x) > hw - 0.2 ? 99.0 : d1.w);
-#endif
 #endif
 #ifdef DMG_GLASS
   // A lamp's cover, which is glass too: it breaks with its lamp and not with the windshield. For a window: where its cracks start.
@@ -464,12 +475,42 @@ if (dRow > 0.5) {
 }
 `;
 
+/**
+ * What stands on the paint (a vent, a strip, a bus door and its windows) has other corners than the paint under it, so in a dent the paint, bent
+ * a little less there, came through it, and so did one piece of trim through another. Each point of it is weighed as near (but for a centimeter) as where the line
+ * of sight to it goes in through the side as that was before the dent: then all of it wins or loses as it did then, whatever its corners, and still
+ * loses to the rim of the dent in front of it, which that line goes through no later. Of the trim only what does stand on the paint
+ * (vehicleAssets.ts UNDER), of the glass only that of the sides.
+ */
+const STICK = /* glsl */ `
+#ifdef DMG_GLASS
+if (dRow > 0.5 && dot(dSunk, dSunk) > 1e-6 && abs(objectNormal.x) > 0.7 && abs(position.x) > 0.75 * texelFetch(tDent, ivec2(0, int(dRow) - 1), 0).y) {
+#else
+if (dRow > 0.5 && dot(dSunk, dSunk) > 1e-6 && abs(aPbr.z) < 0.01) {
+#endif
+  vec3 dOut = abs(objectNormal.x) >= abs(objectNormal.z) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  float dIn = dot(dSunk, dOut), dFar;
+  #ifdef USE_INSTANCING
+  dOut = mat3(instanceMatrix) * dOut;
+  #endif
+  dOut = normalize(mat3(modelViewMatrix) * dOut);
+  dFar = dot(mvPosition.xyz, dOut);
+  // (Seen nearly along the side that is very far off: no more than three times as far as it was pushed.)
+  float near = min(mvPosition.z + clamp(-mvPosition.z * dIn / (abs(dFar) < 1e-3 ? 1e-3 : dFar) - 0.01, 0.0, 3.0 * length(dSunk)), -0.05);
+  gl_Position.z = (projectionMatrix[2][2] * near + projectionMatrix[3][2]) * gl_Position.w / -near;
+}
+`;
+
 const FRAG_COLOR = /* glsl */ `
 float dMetal = 0.0, dRel = 0.5, dHole = 0.0, dShine = 1.0;
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
-// The backs of the seats and the lining stand on a few big faces, which a side pushed in would go through: never seen but then, so left out as far
-// as it is pushed in. (Asked before the rest: their corners are out of the dent's reach, so on a car with nothing broken they carry no other mark.)
-if (abs(vDmgI.x) < 1.0 && vDmgI.y > 0.0 && abs(vDmgN.x) > 0.6 && vDmgN.x * vDmgP.x > 0.0 && abs(abs(vDmgP.z) - vDmgI.z) > 0.6) discard;
+// The lining and what else is hidden behind the paint of a side stands on a few big faces, whose corners are often out of a dent's reach: where
+// the dent would have pushed it in farther than it is drawn, it would come through the dented paint as a black hole. So it is left out there.
+// (Not a ceiling or the top of a seat, which show through the windows: hardly any dent reaches up there.)
+if (vDmgI.x > 0.5) {
+  int ry = int(vDmgI.x + 0.5) - 1;
+  if ((vDmgI.y - dmgIn(vDmgP.xyz, ry)) * sign(vDmgP.x) > 0.004 && (abs(vDmgN.x) > 0.3 || vDmgP.y < texelFetch(tDent, ivec2(1, ry), 0).x + 0.05)) discard;
+}
 #endif
 if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x + vDmgB.y > 0.0) {
 #ifdef DMG_GLASS
@@ -643,14 +684,14 @@ export function damageShader(mat: THREE.Material, part: 'paint' | 'detail' | 'gl
   // (Phones never fetch the sheet.)
   if (!lite) { uni = { value: damageSheet() }; users.push(uni); }
   const def = '#define DMG_DENTS 4\n' + (part === 'glass' ? '#define DMG_GLASS\n' : part === 'detail' ? '#define DMG_DETAIL\n' : '') + (lite ? '#define DMG_LITE\n' : '');
-  const vary = 'varying vec4 vDmgP;\nvarying vec4 vDmgS;\nvarying vec4 vDmgQ;\nvarying vec3 vDmgN;\nvarying vec2 vDmgB;\n' + (part === 'detail' && !lite ? 'varying vec3 vDmgI;\n' : '');
+  const vary = 'varying vec4 vDmgP;\nvarying vec4 vDmgS;\nvarying vec4 vDmgQ;\nvarying vec3 vDmgN;\nvarying vec2 vDmgB;\n' + (part === 'detail' && !lite ? 'varying vec2 vDmgI;\n' : '');
   // (A hole shines like nothing: the paint's own step, already in there, puts the sky's gloss on last of all.)
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
     if (uni) sh.uniforms.tDmg = uni;
     sh.uniforms.tDent = dents;
-    sh.vertexShader = def + 'uniform highp sampler2D tDent;\n' + vary + sh.vertexShader.replace('#include <project_vertex>', VERT + '#include <project_vertex>');
-    sh.fragmentShader = def + (lite ? '' : 'uniform sampler2D tDmg;\n') + vary + (lite ? '' : NOISE + '\n') + sh.fragmentShader
+    sh.vertexShader = def + 'uniform highp sampler2D tDent;\n' + vary + sh.vertexShader.replace('#include <project_vertex>', VERT + '#include <project_vertex>\n' + (part !== 'paint' ? STICK : ''));
+    sh.fragmentShader = def + (lite ? '' : 'uniform sampler2D tDmg;\n') + vary + (lite ? '' : NOISE + '\n') + (part === 'detail' && !lite ? 'uniform highp sampler2D tDent;\n' + PUSH + '\n' : '') + sh.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR)
       .replace('#include <clearcoat_normal_fragment_begin>', (lite ? '' : FRAG_NORMAL) + '#include <clearcoat_normal_fragment_begin>')
       .replace('#include <lights_physical_fragment>', FRAG_LIGHT + '#include <lights_physical_fragment>\n' + FRAG_COAT)

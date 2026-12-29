@@ -121,7 +121,7 @@ async function open(query, q = 'high') {
     const cd = await import('/src/ent/carDamage.ts');
     const d = new cd.CarDamage(); cd.dent(d, 0.2, 2.2, 2.3, 0.9, 12, () => 0.9, 7);
     const a = new DataView(new ArrayBuffer(8)), b = new DataView(new ArrayBuffer(8));
-    const dn = await import('/src/ent/dents.ts'), shape = { zf: 2.3, zr: 2.3, cf: 0.9, cr: 1.4, hw: 0.9, belt: 0.95, top: 1.4, axle: 1.35 }, o = new Float32Array(dn.ROW_N);
+    const dn = await import('/src/ent/dents.ts'), shape = { zf: 2.3, zr: 2.3, cf: 0.9, cr: 1.4, hw: 0.9, belt: 0.95, top: 1.4 }, o = new Float32Array(dn.ROW_N);
     cd.rowValues(d, 2.3, 0.9, shape, 1, 1, o); const madeUp = o[5], zones = Array.from(d.z).filter((v) => v > 0).length;
     cd.pack(d, a, 0); dn.foldAt(d.dents, 0.9, 0, 2.3, 0.9, 14); dn.foldAt(d.dents, 0, -2.3, 2.3, 0.9, 14); cd.landMark(d, true, 14); cd.pack(d, b, 0);
     let same = true; for (let i = 0; i < 8; i++) if (a.getUint8(i) !== b.getUint8(i)) same = false;

@@ -336,7 +336,8 @@ export class Casino {
         varying float vT; varying vec3 vN; varying vec3 vV;
         void main() {
           float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
-          float a = edge * pow(1.0 - vT, 1.4) * smoothstep(0.0, 0.02, vT) * 0.16 * uNight;
+          // (vT can come out a hair over 1 at the beam's tip: without the max() that pixel is not a number, and the cars mirror it.)
+          float a = edge * pow(max(1.0 - vT, 0.0), 1.4) * smoothstep(0.0, 0.02, vT) * 0.16 * uNight;
           gl_FragColor = vec4(vec3(1.0, 0.9, 0.72) * a, 1.0);
         }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,

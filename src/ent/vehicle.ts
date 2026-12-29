@@ -173,7 +173,7 @@ function carShape(a: VehicleAsset): CarShape {
   const l = a.lods[a.lods.length - 1], sp = SPECS[a.kind];
   l.paint.computeBoundingBox(); l.glass?.computeBoundingBox();
   const p = l.paint.boundingBox!, g = l.glass?.boundingBox ?? null;
-  return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, axle: (a.kind === 'bolt' || a.kind === 'cmax' || isRealKind(a.kind) ? -1 : 1) * sp.wheelbase / 2, door: doorOf(a.kind) };
+  return { zf: p.max.z, zr: -p.min.z, cf: g ? g.max.z : p.max.z * 0.4, cr: g ? -g.min.z : -p.min.z * 0.6, hw: sp.width / 2, belt: g ? g.min.y : sp.height * 0.65, top: g ? g.max.y : sp.height * 0.95, door: doorOf(a.kind) };
 }
 /** How tall a car sits, a sedan's height being 1: the taller, the slower it rocks on its springs. */
 const tallOf = (c: Car): number => clamp(c.spec.height / 1.4, 0.85, 1.45);
@@ -769,7 +769,9 @@ vec4 carSsr( vec3 P, vec3 R, float facing, float fwN, float cap ) {
   // pixel, held to six texels so a hit-to-miss seam does not smear) average it down, a cheap stand-in for a mip chain.
   vec2 du = dFdx( uv ), dv = dFdy( uv ), lim = 6.0 / vec2( textureSize( tSsr, 0 ) );
   vec2 fp = clamp( dot( du, du ) > dot( dv, dv ) ? du : dv, -lim, lim ) * 0.35;
-  vec3 col = 0.5 * ( textureLod( tSsr, uv + fp, 0.0 ).rgb + textureLod( tSsr, uv - fp, 0.0 ).rgb );
+  // max(): one pixel of the last frame that is not a number (a speck of a car far down the road is enough) was mirrored in the lacquer, whether
+  // the ray hit or not, was not a number there either, and spread from frame to frame into black holes all along a door.
+  vec3 col = max( 0.5 * ( textureLod( tSsr, uv + fp, 0.0 ).rgb + textureLod( tSsr, uv - fp, 0.0 ).rgb ), 0.0 );
   col *= min( 1.0, cap / max( max( col.r, col.g ), max( col.b, 1e-4 ) ) );
   return vec4( col, hit * fw * e.x * e.y * ( 1.0 - smoothstep( 0.5, 1.0, dh ) ) );
 }
@@ -824,7 +826,7 @@ vec4 carRev( vec3 P, vec3 R, float cap ) {
   vec2 e = smoothstep( 0.0, 0.05, uv ) * smoothstep( 0.0, 0.05, 1.0 - uv );
   vec2 du = dFdx( uv ), dv = dFdy( uv ), lim = 4.0 / vec2( textureSize( tRev, 0 ) );
   vec2 fp = clamp( dot( du, du ) > dot( dv, dv ) ? du : dv, -lim, lim ) * 0.35;
-  vec3 col = 0.5 * ( textureLod( tRev, uv + fp, 0.0 ).rgb + textureLod( tRev, uv - fp, 0.0 ).rgb );
+  vec3 col = max( 0.5 * ( textureLod( tRev, uv + fp, 0.0 ).rgb + textureLod( tRev, uv - fp, 0.0 ).rgb ), 0.0 );
   col *= min( 1.0, cap / max( max( col.r, col.g ), max( col.b, 1e-4 ) ) );
   return vec4( col, max( hit * ( 1.0 - smoothstep( 0.5, 1.0, dh ) ), sky ) * fw * e.x * e.y );
 }
