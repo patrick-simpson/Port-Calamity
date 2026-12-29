@@ -486,7 +486,11 @@ float dMetal = 0.0, dRel = 0.5, dHole = 0.0, dShine = 1.0;
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
 // The lining and what else is hidden behind the paint of a side stands on a few big faces, whose corners are often out of a dent's reach: where
 // the dent would have pushed it in farther than it is drawn, it would come through the dented paint as a black hole. So it is left out there.
-if (vDmgI.x > 0.5 && (vDmgI.y - dmgIn(vDmgP.xyz, int(vDmgI.x + 0.5) - 1)) * sign(vDmgP.x) > 0.004) discard;
+// (Not a ceiling or the top of a seat, which show through the windows: hardly any dent reaches up there.)
+if (vDmgI.x > 0.5) {
+  int ry = int(vDmgI.x + 0.5) - 1;
+  if ((vDmgI.y - dmgIn(vDmgP.xyz, ry)) * sign(vDmgP.x) > 0.004 && (abs(vDmgN.x) > 0.3 || vDmgP.y < texelFetch(tDent, ivec2(1, ry), 0).x + 0.05)) discard;
+}
 #endif
 if (vDmgP.w > 0.001 || vDmgS.x + vDmgS.y + vDmgS.z + vDmgS.w + vDmgQ.x + vDmgB.x + vDmgB.y > 0.0) {
 #ifdef DMG_GLASS
