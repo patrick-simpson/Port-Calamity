@@ -2,7 +2,7 @@
 // failure, so each can still be run alone; this only gathers them.
 //
 //   npm test                    quick: rules, models and the message service. No browser, about two minutes.
-//   npm run test:game           the single-player checks in a real browser, one after another (about an hour on the laptop)
+//   npm run test:game           the single-player checks in a real browser, one after another (about two hours on the laptop)
 //   npm run test:net            the shared-town checks, against services started here
 //   node tools/test.mjs game --only fuel,taxi     just these (matched against the file's path)
 //   node tools/test.mjs game --jobs 2             two at a time (checks that time real frames want 1, the default)
@@ -40,11 +40,12 @@ const SETS = {
     ...(fs.existsSync(path.join(SERVER, 'node_modules')) ? [
       s('local.mjs'), s('local.mjs', '--home'), s('saves.mjs'), s('saves.mjs', '--worker'), s('telnet.mjs'), s('telnet.mjs', '--worker')] : []),
   ] },
-  game: { retry: true, limit: 12, list: () => [
+  game: { retry: true, limit: 20, list: () => [
     ...solos(), ...under('crash', (f) => f !== 'unit.mjs'), ...under('fire', (f) => !/net\.mjs$/.test(f)), 'tools/fuel/fuel.mjs', 'tools/weather/roads.mjs', 'tools/audio/surface.mjs',
     'tools/camera/cab.mjs', 'tools/cars/seated.mjs', 'tools/peds/react.mjs', 'tools/radio/react.mjs', 'tools/race/rivals.mjs', 'tools/traffic/bridge.mjs', 'tools/travel/grace.mjs',
     ...under('interiors'), 'tools/casino/sit.mjs', 'tools/casino/newgame.mjs', 'tools/casino/reload.mjs', 'tools/perf/presets.mjs', 'tools/perf/climb.mjs', 'tools/smooth/restore.mjs', 'tools/touch/overlap.mjs',
-    'tools/phone/powertip.mjs',
+    'tools/phone/powertip.mjs', 'tools/fx/effects.mjs', 'tools/voices/play.mjs', 'tools/smooth/cuts.mjs', 'tools/smooth/motion.mjs', 'tools/cars/late.mjs', 'tools/casino/pokerplay.mjs',
+    'tools/world/ghostwalls.mjs',
   ].map((f) => t(f)) },
   net: { retry: true, limit: 15, list: () => [...under('net'), 'tools/fire/net.mjs', 'tools/fire/flamer-net.mjs', 'tools/fire/molotov-net.mjs'].map((f) => t(f)) },
 };
