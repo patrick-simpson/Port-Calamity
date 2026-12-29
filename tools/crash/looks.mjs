@@ -20,6 +20,8 @@
 //  8. Every kind of car pushed sideways into a wall 4.6 feet wide at 20 and 34 mph and into a pole a foot thick at 22 and 36, toward its
 //     rear, in the middle and toward its front: the dented side stays paint, with no black hole where what lies behind it shows
 //     through (looked for in the picture, the same car in white with its dents and without). LOOKS_KINDS=hatch,cmax tries those alone.
+//  9. A few pixels in view that are not a number (the tip of the casino's searchlight was one) stay a few: mirrored in the lacquer
+//     from frame to frame they used to grow into black holes all along a door. (Not on a phone, which mirrors no frame.)
 // Pictures (unless --noshots) in shots/crash-looks-*.png.
 // Prints PASS or FAIL per check, ALL PASS at the end; exits 1 on a FAIL.
 
@@ -294,6 +296,23 @@ for (const kind of kinds) {
   }
   const bad = seen.filter((x) => x.dents < 1 || (!TAG && x.lod !== 0) || x.hole > 15);
   check(near && !bad.length, `a ${kind} pushed in at the side by a wall and by a pole shows dented paint, no black hole`, JSON.stringify(bad.length ? bad : { most: Math.max(...seen.map((x) => x.hole)) }) + (near ? '' : ' no near model'));
+}
+
+// 9. a bad pixel does not spread over a car
+if (!TAG) {
+  await flank('coupe', 0.15, 10, 0);
+  const bad = await G(async (g) => {
+    const dome = g.game.sky.dome, Mesh = dome.constructor, Box = dome.geometry.constructor, Shader = dome.material.constructor, c = window.__m.c, s = window.__m.spot, P = g.game.post, rt = P.sceneRT, r = g.game.renderer;
+    const mat = new Shader({ uniforms: { u: { value: 1 } }, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform float u; void main() { gl_FragColor = vec4(vec3(log(-u)), 1.0); }' });
+    const geo = new Box(0.08, 0.08, 0.02), dots = [];
+    for (let i = 0; i < 7; i++) { const m = new Mesh(geo, mat); m.position.set(c.x - 2.4 + 0.8 * i, s.y + 1.75, c.z + 1.5); m.frustumCulled = false; g.game.scene.add(m); dots.push(m); }
+    g.view(c.x + 1.2, s.y + 1.35, c.z - 3.6, c.x, s.y + 0.8, c.z);
+    const px = new Uint16Array(rt.width * rt.height * 4), count = () => { r.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, px); let n = 0; for (let i = 0; i < px.length; i += 4) if ((px[i] & 0x7c00) === 0x7c00) n++; return n; };
+    g.step(1); const out = { mirrors: !!P.ssr, first: count() }; g.step(90); out.later = count();
+    for (const m of dots) g.game.scene.remove(m);
+    g.step(3); out.after = count(); return out;
+  }, null);
+  check(bad.first > 0 && bad.later <= bad.first * 1.5 && bad.after === 0, 'pixels that are not a number do not spread over the paint', JSON.stringify(bad));
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
