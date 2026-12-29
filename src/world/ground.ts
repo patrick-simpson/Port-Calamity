@@ -1446,7 +1446,7 @@ class Ground implements WorldPart {
       if (road[3]) curb.quad(r.x0, y0, r.z0, r.x0, y0, r.z1, r.x0, CURB, r.z1, r.x0, CURB, r.z0, STONE, 0, 0, 1, 1, 0.78);
       ring(r1, r2, (x0, z0, x1, z1) => wf(surf.sidewalk, x0, z0, x1, z1, CURB, 0xffffff, TILE_M.sidewalk));
       const [kind, hex] = FILL[b.district];
-      wf(surf[kind], r2.x0, r2.z0, r2.x1, r2.z1, CURB, hex, tile[kind]);
+      wf(surf[kind], r2.x0, r2.z0, r2.x1, r2.z1, CURB, b.district === 'suburb' && this.game.quality.name === 'low' ? FILL.park[1] : hex, tile[kind]);
 
       // Working yards are never clean.
       if (b.district === 'industrial' || b.district === 'port' || b.district === 'arena') {

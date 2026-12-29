@@ -942,7 +942,8 @@ class Builder {
   private suburb(L: LotCtx): void {
     const { rng, lot } = L, r = this.fit(L.r);
     if (!r) return;
-    this.ground('grass', r, GY, 0xffffff, 8, rng.range(0.88, 1.02));
+    // (On Low the park's own tint: white came out greyer than every other lawn.)
+    this.ground('grass', r, GY, this.game.quality.name === 'low' ? 0xdfe2b0 : 0xffffff, 8, rng.range(0.88, 1.02));
     const face = lot.face, f = frameOf(r, face), len = f.len, depth = f.depth;
     if (lot.interior || len < 16 || depth < 16) { this.garden(L, r); return; }
     const two = rng.chance(0.42), gLeft = rng.chance(0.5), fs = clamp(depth * 0.24, 4.5, 7.5), gw = 4.4;
