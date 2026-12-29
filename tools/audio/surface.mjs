@@ -19,7 +19,7 @@ import { boot } from '../pw.mjs';
 let failed = 0;
 const check = (ok, what, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}${detail ? '  [' + detail + ']' : ''}`); if (!ok) failed++; };
 
-const t = await boot({ query: 'net=0&stage=4&season=winter&road=dry', width: 900, height: 520 });
+const t = await boot({ query: 'net=0&q=high&stage=4&season=winter&road=dry', width: 900, height: 520 });
 t.page.on('console', (m) => { if (m.type() === 'error') console.log('NOTE  console error: ' + m.text().slice(0, 200)); });
 await t.page.mouse.click(450, 260); await t.page.keyboard.press('Shift');
 await t.game((g) => { g.bridge(8); g.setTime(12); g.setWeather('clear'); g.game.sky.lead(12, 0); g.game.sky.setSnowCover(0); g.step(30); });
