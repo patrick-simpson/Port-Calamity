@@ -16,6 +16,7 @@
 // road's width and its lane centres' distances from the middle, in metres, u being across the road), slush between them. Interiors that face up would take snow too: mark their floors noSnow.
 
 import * as THREE from 'three';
+import { URB } from './urbanDetail';
 
 /** x: cover 0..1. y: 1 on the presets that can afford the noise, else 0. */
 export const SNOW_U = { value: new THREE.Vector2(0, 1) };
@@ -40,6 +41,7 @@ if ( uSnow.x > 0.003 ) {
   // The noise only where the preset affords it (uSnow.y): without it the cover is even, and the eight hashes are skipped
   // (they used to run and then be mixed away).
   float sn = 0.5; vec2 sG = vec2( 0.0 );
+  #ifndef SNOW_LITE
   #ifndef SNOW_ROAD
   if ( uSnow.y > 0.5 && sOn > 0.5 )
   #endif
@@ -57,10 +59,34 @@ if ( uSnow.x > 0.003 ) {
     sG = vec2( mix( h10 - h00, h11 - h01, sqf.y ), mix( h01 - h00, h11 - h10, sqf.x ) ) * sqd;
     sn = sn * 0.7 + 0.3 * sn2;
   }
+  #endif
   // Steeper faces hold snow only once it is deep; patchy at first, from the noise.
   float up = sN.y + ( sn - 0.5 ) * 0.5 * ( 1.2 - c );
   float above = step( -0.6, sW.y );
-  #ifdef SNOW_ROAD
+  #ifdef SNOW_LITE
+    // Low's roads: dark asphalt with white snow along the kerbs and a few clean-edged scraps between the wheels. The shapes come from
+    // the blotches in the phones' street sheet, read at two sizes and turned so that they never line up with the road: cheaper than
+    // the hashes below, and without their squares.
+    float side = 0.12, rut = 0.0, clear = 0.0, sFar = length( vViewPosition );
+    #ifdef USE_MAP
+    if ( uSnowLane.x > 0.0 ) {
+      float lx = abs( vMapUv.x - 0.5 ) * uSnowLane.x;
+      float ld = min( abs( abs( lx - uSnowLane.y ) - 0.82 ), abs( abs( lx - uSnowLane.z ) - 0.82 ) );
+      rut = 1.0 - smoothstep( 0.2, 0.62, ld );
+      side = smoothstep( 1.9, 0.5, 0.5 * uSnowLane.x - lx );
+      // The yellow line stays clear of all but deep snow.
+      clear = 0.4 * ( 1.0 - smoothstep( 0.35, 0.8, lx ) );
+    }
+    #endif
+    float n1 = texture2D( uSnowTex, mat2( 0.8, 0.6, - 0.6, 0.8 ) * sW.xz / 11.0 ).r - 0.5;
+    float n2 = texture2D( uSnowTex, mat2( 0.6, - 0.8, 0.8, 0.6 ) * sW.xz / 37.0 ).r - 0.5;
+    float keep = c * 1.35 - 0.62 + 0.62 * side - 0.85 * rut + 1.5 * n1 + 1.7 * n2 - ( 0.2 + clear ) * ( 1.0 - smoothstep( 0.45, 0.95, c ) );
+    float s = smoothstep( 0.0, 0.05 + 0.002 * sFar, keep ) * smoothstep( 0.55, 0.8, sN.y ) * smoothstep( 0.0, 0.18, c ) * above;
+    vec3 sCol = mix( vec3( 0.5, 0.51, 0.53 ), vec3( 0.80, 0.83, 0.88 ), smoothstep( 0.02, 0.16, keep ) );
+    // In deep snow the wheel tracks are slush, not black stripes.
+    s = max( s, 0.24 * smoothstep( 0.5, 0.8, c ) * above );
+    diffuseColor.rgb *= 1.0 - 0.38 * smoothstep( 0.02, 0.3, c ) * above;
+  #elif defined( SNOW_ROAD )
     // Ploughed and driven on: the wheels keep two tracks a lane down to wet asphalt, grey slush lies between them and
     // along the middle, and the snow the plough missed stays white toward the kerbs.
     float rut = 0.0, side = 0.35, rough = 1.0, dirt = 0.0;
@@ -81,7 +107,7 @@ if ( uSnow.x > 0.003 ) {
       // Broken edges, for as far as they are wider than a pixel.
       vec2 g = sW.xz * 6.3, gi = floor( g ), gf = fract( g ); gf = gf * gf * ( 3.0 - 2.0 * gf );
       grain = 0.62 * ( mix( mix( snowHash( gi ), snowHash( gi + vec2( 1.0, 0.0 ) ), gf.x ), mix( snowHash( gi + vec2( 0.0, 1.0 ) ), snowHash( gi + vec2( 1.0, 1.0 ) ), gf.x ), gf.y ) - 0.5 ) * ( 1.0 - smoothstep( 15.0, 60.0, sFar ) );
-      if ( uSnow.y > 0.5 && sFar < 24.0 ) {
+      if ( sFar < 24.0 ) {
         g = sW.xz * 17.0 + 3.1; gi = floor( g ); gf = fract( g );
         grain += 0.6 * ( mix( mix( snowHash( gi ), snowHash( gi + vec2( 1.0, 0.0 ) ), gf.x ), mix( snowHash( gi + vec2( 0.0, 1.0 ) ), snowHash( gi + vec2( 1.0, 1.0 ) ), gf.x ), gf.y ) - 0.5 ) * ( 1.0 - smoothstep( 8.0, 24.0, sFar ) );
       }
@@ -89,10 +115,9 @@ if ( uSnow.x > 0.003 ) {
     keep += grain * 0.5 * rough;
     float s = smoothstep( 0.0, 0.18, keep ) * smoothstep( 0.55, 0.8, sN.y ) * smoothstep( 0.0, 0.18, c ) * above;
     vec3 sCol = mix( vec3( 0.36, 0.36, 0.37 ), vec3( 0.80, 0.83, 0.88 ), smoothstep( 0.12, 0.62, keep ) );
-    // Snow beside the wheels is splashed grey-brown, and thin slush lies in its broken edges (all along a track where the preset has no
-    // fine grain to break a black stripe up).
+    // Snow beside the wheels is splashed grey-brown, and thin slush lies in its broken edges.
     sCol *= mix( vec3( 1.0 ), vec3( 0.86, 0.84, 0.81 ), dirt );
-    s = max( s, smoothstep( 0.0, 0.18, c ) * above * max( 0.42 * smoothstep( -0.14, 0.02, keep ), 0.24 * ( 1.0 - uSnow.y ) ) );
+    s = max( s, smoothstep( 0.0, 0.18, c ) * above * 0.42 * smoothstep( -0.14, 0.02, keep ) );
     // What shows between is wet.
     float melt = smoothstep( 0.02, 0.3, c ) * above;
     diffuseColor.rgb *= 1.0 - 0.38 * melt;
@@ -141,11 +166,13 @@ function snowHook(this: THREE.Material, sh: THREE.WebGLProgramParametersWithUnif
   const at = POINTS.find((p) => f.includes(p));
   if (!at || !f.includes('#include <normal_fragment_begin>') && !f.includes('nonPerturbedNormal')) return;
   sh.uniforms.uSnow = SNOW_U;
+  const lite = SNOW_U.value.y < 0.5;
   if (m.userData.snowRoad) {
     const l = m.userData.snowLanes as number[] | undefined;
     sh.uniforms.uSnowLane = { value: new THREE.Vector3(l?.[0] ?? 0, l?.[1] ?? 0, l?.[2] ?? l?.[1] ?? 0) };
+    if (lite) sh.uniforms.uSnowTex = URB.tex;
   }
-  sh.fragmentShader = (m.userData.snowRoad ? '#define SNOW_ROAD\nuniform vec3 uSnowLane;\n' : '') + SNOW_HEAD
+  sh.fragmentShader = (m.userData.snowRoad ? '#define SNOW_ROAD\nuniform vec3 uSnowLane;\n' + (lite ? '#define SNOW_LITE\nuniform sampler2D uSnowTex;\n' : '') : '') + SNOW_HEAD
     + f.replace(at, SNOW_FRAG + at);
 }
 
