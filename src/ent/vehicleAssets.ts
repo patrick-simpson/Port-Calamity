@@ -292,6 +292,28 @@ class Bin {
   }
 
   /**
+   * The taxi's far level, the one phones draw: the black band behind its white checks is one flat piece from door to door, two
+   * faces a side. Cut into twenty columns, as long as a check each, it bends with them.
+   */
+  band(): void {
+    const p = this.pos, lists: [number[], number][] = [[p, 3], [this.nor, 3], [this.col, this.alpha ? 4 : 3], [this.pbr, 3], [this.uv, 2]], out: number[] = [], sides: Set<number>[] = [new Set(), new Set()];
+    for (let i = 0; i < this.idx.length; i += 3) {
+      const f = this.idx.slice(i, i + 3), y = f.map((k) => p[k * 3 + 1]), z = f.map((k) => p[k * 3 + 2]);
+      if (f.some((k) => Math.abs(p[k * 3]) < 0.9) || Math.min(...y) < 0.55 || Math.max(...y) > 0.85 || Math.max(...z) - Math.min(...z) < 1.2) out.push(...f);
+      else for (const k of f) sides[p[k * 3] > 0 ? 0 : 1].add(k);
+    }
+    if (sides.some((s) => s.size !== 4)) return;
+    for (const s of sides) {
+      // Its corners, back to front, the lower of two first.
+      const [a, b, c, d] = [...s].sort((q, r) => Math.sign(p[q * 3 + 2] - p[r * 3 + 2]) * (Math.abs(p[q * 3 + 2] - p[r * 3 + 2]) > 0.1 ? 1 : 0) || p[q * 3 + 1] - p[r * 3 + 1]);
+      const from = p.length / 3;
+      for (let i = 0; i <= 20; i++) for (const [u, v] of [[a, c], [b, d]]) for (const [q, n] of lists) for (let k = 0; k < n; k++) q.push(q[u * n + k] + (q[v * n + k] - q[u * n + k]) * i / 20);
+      for (let i = from; i < from + 40; i += 2) if (p[a * 3] > 0) out.push(i, i + 1, i + 3, i, i + 3, i + 2); else out.push(i, i + 3, i + 1, i, i + 2, i + 3);
+    }
+    this.idx = out;
+  }
+
+  /**
    * Marks the faces that lie behind the skin of a side: the lining, the plate behind the fuel door, the ends of the dark
    * trim that run on under the panels. They are few and big, so a dent that bends the paint leaves them standing, and they
    * came through it as black holes. The skin is drawn from the side into a map of how far out it is, and every face of
@@ -477,7 +499,7 @@ function lampPoints(ps: Part[], name: string, fix: THREE.Matrix4): THREE.Vector3
   return out;
 }
 
-function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THREE.Matrix4, big: boolean): Slices<VehicleLod | null> {
+function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THREE.Matrix4, big: boolean, band = false): Slices<VehicleLod | null> {
   const paint = new Bin(), detail = new Bin(), glass = new Bin(true), m = new THREE.Matrix4();
   for (const p of parts(body)) {
     m.multiplyMatrices(fix, p.mesh.matrixWorld);
@@ -488,6 +510,8 @@ function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THRE
   if (big) {
     for (const b of [paint, detail, glass]) yield* b.slice(wheel ? 0.2 : 0.4);
   }
+  // (A dent took the white checks in and left the band behind them straight, over them.)
+  if (band) detail.band();
   // (Only the near levels are close enough to see it on.)
   if (wheel) yield* detail.backs(paint);
   const pg = yield* paint.build(false, false);
@@ -545,7 +569,7 @@ function* buildAsset(kind: VehicleKind, scene: THREE.Object3D, named = namesIn(s
     const body = named.get('LOD' + i);
     if (!body) break;
     // (The far level's wheel is every kind's: vehicleModels.ts farWheelGeometry. One in the file is not looked at.)
-    const l = yield* buildLod(body, i === 2 ? null : named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix, i >= (BIG_PANELS[kind] ?? 9));
+    const l = yield* buildLod(body, i === 2 ? null : named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix, i >= (BIG_PANELS[kind] ?? 9), i === 2 && kind === 'taxi');
     if (!l) { if (i === first) return null; break; }
     lods.push(l);
   }
