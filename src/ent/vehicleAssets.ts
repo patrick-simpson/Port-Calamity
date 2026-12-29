@@ -343,16 +343,20 @@ class Bin {
     // How much of a face is hidden, 0 to 1, and how close behind the skin it comes.
     let close = 0;
     const hidden = (i: number, j: number, k: number, size: number, maps = skin): number => {
-      const a = i * 3, b = j * 3, c = k * 3, s = p[a] + p[b] + p[c] > 0 ? 1 : -1, map = maps[s > 0 ? 0 : 1], m = Math.min(24, Math.max(2, Math.ceil(size / 0.03)));
+      const a = i * 3, b = j * 3, c = k * 3, m = Math.min(24, Math.max(2, Math.ceil(size / 0.03)));
+      // (Its slope along the car and up it, to weigh it against the skin at the very middle of the map's cell: half a cell off, the slanted
+      // top of a door is 5 mm behind itself.)
+      const by = p[b + 1] - p[a + 1], bz = p[b + 2] - p[a + 2], cy = p[c + 1] - p[a + 1], cz = p[c + 2] - p[a + 2], bx = p[b] - p[a], cx = p[c] - p[a], area = by * cz - bz * cy, flat = Math.abs(area) < 0.3 * Math.hypot(area, bz * cx - bx * cz, bx * cy - by * cx) || !area;
+      const sy = flat ? 0 : (bx * cz - bz * cx) / area, sz = flat ? 0 : (by * cx - bx * cy) / area;
       let under = 0, all = 0;
       close = Infinity;
       for (let u = 0; u < m; u++) {
         for (let v = 0; u + v < m; v++) {
           const A = (u + 1 / 3) / m, B = (v + 1 / 3) / m, C = 1 - A - B;
-          const iy = Math.round((A * p[a + 1] + B * p[b + 1] + C * p[c + 1] - y0) / CELL_M), iz = Math.round((A * p[a + 2] + B * p[b + 2] + C * p[c + 2] - z0) / CELL_M);
+          const v1 = (A * p[a + 1] + B * p[b + 1] + C * p[c + 1] - y0) / CELL_M, u1 = (A * p[a + 2] + B * p[b + 2] + C * p[c + 2] - z0) / CELL_M, iy = Math.round(v1), iz = Math.round(u1);
           all++;
           if (iy < 0 || iz < 0 || iy >= ny || iz >= nz) continue;
-          const d = map[iy * nz + iz] - (A * p[a] + B * p[b] + C * p[c]) * s;
+          const x = A * p[a] + B * p[b] + C * p[c] + ((iy - v1) * sy + (iz - u1) * sz) * CELL_M, d = x > 0 ? maps[0][iy * nz + iz] - x : maps[1][iy * nz + iz] + x;
           if (d > 0.0005) { under++; close = Math.min(close, d); }
         }
       }
@@ -380,9 +384,11 @@ class Bin {
         if (i % PIECE === PIECE - 3) yield;
         if (what[i / 3]) continue;
         const a = ix[i], b = ix[i + 1], c = ix[i + 2], x = p[a * 3] + p[b * 3] + p[c * 3], nx = n[a * 3] + n[b * 3] + n[c * 3];
-        // (No part of a side, or a lamp.)
-        if (nx * x <= 0 || Math.abs(nx) < 1 || Math.abs(x) < 0.6 || Math.abs(this.pbr[a * 3 + 2]) > 0.5) { what[i / 3] = 1; continue; }
+        // (Facing in, or nowhere near a side, or a lamp.)
+        if ((nx * x < 0 && Math.abs(nx) >= 1) || Math.max(Math.abs(p[a * 3]), Math.abs(p[b * 3]), Math.abs(p[c * 3])) < 0.3 || Math.abs(this.pbr[a * 3 + 2]) > 0.5) { what[i / 3] = 1; continue; }
         const ab = long(a, b), bc = long(b, c), ca = long(c, a), size = Math.max(ab, bc, ca), h = hidden(a, b, c, size);
+        // (One that lies flat or stands across the car is seen from the side only once a dent has gone past its edge: no cutting up.)
+        if (Math.abs(nx) < 1) { what[i / 3] = h > 0.05 ? 2 : 1; continue; }
         if (pass === 6 || size <= BIT || h < 0.05 || h > 0.95 || close > REACH) { what[i / 3] = h >= 0.5 || (hidden(a, b, c, size, every) >= 0.5 && close > WELL_IN) ? 2 : 1; continue; }
         const from = Math.max(BIT, size * 0.6);
         if (ab > from) cuts.add(edge(a, b));

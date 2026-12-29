@@ -17,9 +17,9 @@
 //  6. A hard hit that takes the bonnet announces 'partDrop' once.
 //  7. The camera leans along a hit on the player's car (not with the Calmer screen on); a phone buzzes 20 to 80 ms (not with
 //     it on, and not at a keyboard).
-//  8. Every kind of car pushed sideways into a wall 4.6 feet wide at 20 and 34 mph and into a pole a foot thick at 22 and 36, toward its
-//     rear, in the middle and toward its front: the dented side stays paint, with no black hole where what lies behind it shows
-//     through (looked for in the picture, the same car in white with its dents and without). LOOKS_KINDS=hatch,cmax tries those alone.
+//  8. Every kind of car pushed sideways into a wall 4.6 feet wide at 20 and 34 mph and into a pole a foot thick at 22 and 36, at four
+//     places along it: the dented side stays paint, with no black hole or slit where what lies behind it shows
+//     through (looked for in the picture, the same car in white with its dents and without, from level with the dent and from above). LOOKS_KINDS=hatch,cmax tries those alone.
 //  9. A few pixels in view that are not a number (the tip of the casino's searchlight was one) stay a few: mirrored in the lacquer
 //     from frame to frame they used to grow into black holes all along a door. (Not on a phone, which mirrors no frame.)
 // Pictures (unless --noshots) in shots/crash-looks-*.png.
@@ -270,13 +270,35 @@ const flank = async (kind, w, v, o) => {
     // Where it is dark, as sums, so that any square of the picture is counted at once.
     const dark = () => { dn.rev++; c.stale = true; g.step(3); gl.readPixels(Math.round((W - w) / 2), Math.round((H - h) / 2), w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); const t = new Int32Array((w + 1) * (h + 1)); for (let y = 0; y < h; y++) for (let x = 0, r = 0; x < w; x++) { const i = (y * w + x) * 4; r += px[i] + px[i + 1] + px[i + 2] < 90 ? 1 : 0; t[(y + 1) * (w + 1) + x + 1] = t[y * (w + 1) + x + 1] + r; } return t; };
     const share = (t, x, y, r) => { const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(w, x + r + 1), y1 = Math.min(h, y + r + 1), q = w + 1; return (t[y1 * q + x1] - t[y0 * q + x1] - t[y1 * q + x0] + t[y0 * q + x0]) / ((x1 - x0) * (y1 - y0)); };
-    g.step(100); const on = dark(), n = dn.n; dn.n = 0; const off = dark(); dn.n = n; dark();
+    g.step(100); const on = dark(), onPx = px.slice(), n = dn.n; dn.n = 0; const off = dark(), offPx = px.slice(); dn.n = n; dark();
+    const white = (t, i) => Math.min(t[i], t[i + 1], t[i + 2]) > 110 && Math.max(t[i], t[i + 1], t[i + 2]) - Math.min(t[i], t[i + 1], t[i + 2]) < 45;
     // A hole: a patch an inch across all dark, where the straight car is paint for two inches round (seams and the edge of the fuel door aside).
+    // Under it, within six inches, there is paint on both: under a sill bent up is the ground, and under a wheel arch the tire.
     let hole = 0, mx = 0, my = 0; const r1 = Math.round(0.013 * k), r2 = Math.round(0.05 * k);
-    for (let y = r1; y < h - r1; y++) for (let x = r1; x < w - r1; x++) if (share(on, x, y, r1) > 0.999 && share(off, x, y, r2) < 0.25) { hole++; mx += x; my += y; }
+    for (let y = r1; y < h - r1; y++) for (let x = r1; x < w - r1; x++) if (share(on, x, y, r1) > 0.999 && share(off, x, y, r2) < 0.25) {
+      let under = false; for (let i = r1, end = Math.min(y, Math.round(0.15 * k)); i <= end && !under; i++) { const j = ((y - i) * w + x) * 4; under = white(onPx, j) && white(offPx, j); }
+      if (!under) continue;
+      hole++; mx += x; my += y;
+    }
+    // A slit: 4 inches of dark, half an inch high or more, that has bare paint (as good as white) right above it and below it and is paint on the
+    // straight car. (Nor by a wheel, whose arch moves with the dent: from there to the paint above and below, the straight car must be paint all the way, its thin seams aside, with no wheel within 8 inches.) Looked for from as high as a player sees the car from, down to the sills: a floor or a shelf in the car comes through edge on.
+    g.view(c.x + a.o, s.y + 1.7, c.z - c.hw - D, c.x + a.o, s.y + 0.5, c.z - c.hw); g.step(6);
+    const lit = dark(), was = px.slice(); dn.n = 0; const flat = dark(), even = px.slice(); dn.n = n; dark();
+    let slit = 0, sx = 0, sy = 0; const half = Math.round(0.05 * k), up = Math.round(0.12 * k), thin = Math.max(1, Math.round(0.006 * k));
+    const paint = (x, y) => { const i = (y * w + x) * 4; return white(was, i) && white(even, i); };
+    const box = (t, x, y, rx, ry) => { const x0 = Math.max(0, x - rx), y0 = Math.max(0, y - ry), x1 = Math.min(w, x + rx + 1), y1 = Math.min(h, y + ry + 1), q = w + 1; return (t[y1 * q + x1] - t[y0 * q + x1] - t[y1 * q + x0] + t[y0 * q + x0]) / ((x1 - x0) * (y1 - y0)); };
+    for (let y = up; y < h - up; y++) for (let x = half; x < w - half; x++) {
+      // (Not on the bumpers, which have a dark strip of their own.)
+      if (Math.abs(a.o - (x - w / 2) / k) > c.hl - 0.6) continue;
+      if (box(lit, x, y, 0, thin) < 0.999 || box(lit, x, y, half, 0) < 0.8 || box(flat, x, y, half, up >> 1) > 0.1 || box(flat, x, y, 4 * half, 2 * up) > 0.12) continue;
+      let above = false, under = false, tyre = 0;
+      for (let i = 1; i <= up; i++) { above ||= paint(x, y + i); under ||= paint(x, y - i); tyre += white(even, ((y + i) * w + x) * 4) ? 0 : 1; tyre += white(even, ((y - i) * w + x) * 4) ? 0 : 1; }
+      if (tyre > up * 0.4) continue;
+      if (above && under) { slit++; sx += x; sy += y; }
+    }
     d.doorL = keep[0]; d.doorR = keep[1]; dn.rev++; c.stale = true; g.step(3);
     // (Square centimeters; and its middle, how far along from the dent's and how high, m.)
-    return { lod: c.lod, hole: +(hole / k / k * 1e4).toFixed(0), dents: n, ...(hole ? { at: [+((mx / hole - w / 2) / k).toFixed(2), +(mid + (my / hole - h / 2) / k).toFixed(2)] } : {}) };
+    return { lod: c.lod, hole: +(hole / k / k * 1e4).toFixed(0), dents: n, ...(hole ? { at: [+((mx / hole - w / 2) / k).toFixed(2), +(mid + (my / hole - h / 2) / k).toFixed(2)] } : {}), slit: +(slit / k / k * 1e4).toFixed(1), ...(slit ? { slitAt: [+((sx / slit - w / 2) / k).toFixed(2), +(0.5 + (sy / slit - h / 2) / k).toFixed(2)] } : {}) };
     // (On a phone from a little higher: that model's sill is one long face, which a dent bends up from the dark under the car.)
   }, { o, up: TAG ? 0.17 : 0 });
 };
@@ -290,12 +312,13 @@ for (const kind of kinds) {
   // (All of them at one o'clock on a clear day: dusk and rain are dark by themselves.)
   await G((g) => { g.setTime(13); g.setWeather('clear'); g.step(30); }, null);
   const seen = [];
-  for (const [w, v] of [[0.7, 9], [0.7, 15], [0.15, 10], [0.15, 16]]) for (const o of [-1.4, 0, 1.2]) {
+  for (const [w, v] of [[0.7, 9], [0.7, 15], [0.15, 10], [0.15, 16]]) for (const o of [-1.4, -0.7, 0, 1.2]) {
     seen.push({ w: w * 2, v, o, ...(await flank(kind, w, v, o)) });
-    if (o === 0 || seen.at(-1).hole > 15) await shot(`side-${kind}-${w < 0.3 ? 'pole' : 'wall'}-${v}-${o}`);
+    if (o === 0 || seen.at(-1).hole > 15 || seen.at(-1).slit > 5) await shot(`side-${kind}-${w < 0.3 ? 'pole' : 'wall'}-${v}-${o}`);
   }
-  const bad = seen.filter((x) => x.dents < 1 || (!TAG && x.lod !== 0) || x.hole > 15);
-  check(near && !bad.length, `a ${kind} pushed in at the side by a wall and by a pole shows dented paint, no black hole`, JSON.stringify(bad.length ? bad : { most: Math.max(...seen.map((x) => x.hole)) }) + (near ? '' : ' no near model'));
+  // (The strip along a door, moved a little by the dent, can count for 3 square centimeters of slit. A real one is 5 to 400.)
+  const bad = seen.filter((x) => x.dents < 1 || (!TAG && x.lod !== 0) || x.hole > 15 || x.slit > 5);
+  check(near && !bad.length, `a ${kind} pushed in at the side by a wall and by a pole shows dented paint, no black hole`, JSON.stringify(bad.length ? bad : { most: Math.max(...seen.map((x) => x.hole)), slit: Math.max(...seen.map((x) => x.slit)) }) + (near ? '' : ' no near model'));
 }
 
 // 9. a bad pixel does not spread over a car
