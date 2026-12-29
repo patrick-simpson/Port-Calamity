@@ -18,12 +18,27 @@ const SH = 'scratch/q2-20/shots/';
 
 const SETUP = async (g) => {
   const { groundAt } = await import('/src/world/plan.ts');
-  const G = g.game;
+  const { Navigator } = await import('/src/game/nav.ts');
+  const G = g.game, way = new Navigator();
   window.__px = {
     G, groundAt,
     plow() { return G.todo.plow; },
     mv(x, z, h, sp, keepY = false) { const v = G.player.vehicle; v.x = x; v.z = z; if (!keepY) v.y = groundAt(x, z) + 0.4; v.h = h; v.vx = Math.sin(h) * sp; v.vz = Math.cos(h) * sp; v.vy = 0; },
-    // Drive the route points in order at 10 m/s, a frame pair at a time.
+    // One straight stretch at 10 m/s, a frame pair at a time, for at most `most` pairs.
+    go(tx, tz, most) {
+      const v = G.player.vehicle, pl = this.plow();
+      for (let k = 0; k < most && pl.run; k++) {
+        const dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
+        if (d < 1.6) break;
+        const st = Math.min(d, 10 / 30), h = Math.atan2(dx, dz);
+        G.player.heat = 0; G.player.health = 100; v.health = 100;
+        this.mv(v.x + dx / d * st, v.z + dz / d * st, h, 10, true);
+        window.__game.step(2, 1 / 60);
+      }
+    },
+    // Drive the route points in order. A route that comes back along a street it has already cleared has no points there (a
+    // street driven twice counts once), so the next point can be a block or more away: the way to it is by the streets, as the
+    // radar's line has it, not straight through the houses.
     drive(maxPts = 99999) {
       const v = G.player.vehicle, pl = this.plow(), pts = pl.points();
       let n = 0, from = 0;
@@ -31,14 +46,11 @@ const SETUP = async (g) => {
       for (let i = from; i < pts.length && n < maxPts; i++, n++) {
         if (pl.run && pl.run.done[i]) continue;
         const [tx, tz] = pts[i];
-        for (let k = 0; k < 40 && pl.run; k++) {
-          const dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
-          if (d < 1.6) break;
-          const st = Math.min(d, 10 / 30), h = Math.atan2(dx, dz);
-          G.player.heat = 0; G.player.health = 100; v.health = 100;
-          this.mv(v.x + dx / d * st, v.z + dz / d * st, h, 10, true);
-          window.__game.step(2, 1 / 60);
+        if (Math.hypot(tx - v.x, tz - v.z) > 20) {
+          const t = way.trace(G.plan, v.x, v.z, tx, tz);
+          if (t) for (let k = 2; k < t.poly.length; k += 2) this.go(t.poly[k], t.poly[k + 1], 40 + 4 * Math.hypot(t.poly[k] - v.x, t.poly[k + 1] - v.z));
         }
+        this.go(tx, tz, 40);
         if (!pl.run) break;
       }
     },

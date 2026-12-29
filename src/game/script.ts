@@ -18,8 +18,8 @@ import type { Look, Person, Vehicle } from '../core/api';
 import { kindCode, type VehicleKind } from '../ent/vehicleSpecs';
 import type { WeaponId } from '../ent/weapons';
 import type { Blip } from '../ui/hud';
-import { groundAt } from '../world/plan';
-import type { CityPlan } from '../world/plan';
+import { groundAt, isWater } from '../world/plan';
+import type { CityPlan, RoadNode } from '../world/plan';
 import { progress } from '../world/progress';
 import { RNG, money } from '../core/util';
 import { save } from './save';
@@ -102,6 +102,22 @@ const KID_DESTROY_TEXT = 'Kid-friendly mode: shove all three empty Syndicate van
 const HOLDING = new Set(['wait', 'goto', 'getVehicle', 'deliver', 'collect', 'destroy', 'loseHeat', 'tail', 'race', 'survive']);
 export const clock = (s: number): string => { const t = Math.max(0, Math.ceil(s)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 export const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/**
+ * One of a junction's four corners, just off the junction, where a car can pull up beside it: the one asked for (sx, sz: -1 or 1)
+ * if it will do, else another. At the ring roads and the Thruway's exits some corners are far from any lane, in a wall or in
+ * the river. Null when none will do.
+ */
+export function cornerOf(game: Game, n: RoadNode, sx: number, sz: number): Pt | null {
+  const G = game.plan.streets;
+  for (const [a, b] of [[sx, sz], [-sx, sz], [sx, -sz], [-sx, -sz]]) {
+    const x = n.x + a * (n.hx + 1.8), z = n.z + b * (n.hz + 1.8);
+    if (isWater(x, z) || game.col.pointBlocked(x, z, groundAt(x, z) + 0.6)) continue;
+    if (G) { const ne = G.nearestEdge(x, z, (e) => !e.closed); if (ne.d - ne.edge.hw > 6) continue; }
+    return { x, z };
+  }
+  return null;
+}
 
 /** The streets between two points as a line a car can follow: intersection to intersection, kept to the right-hand lane. */
 export function streetRoute(plan: CityPlan, a: Pt, b: Pt, lane = 3): Pt[] {
