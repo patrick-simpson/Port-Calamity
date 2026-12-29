@@ -473,6 +473,14 @@ if (dRow > 0.5) {
 }
 `;
 
+/** The stripe on a far taxi (vehicleAssets.ts band()): in a dent it counts as up to 15 cm nearer than it is, or the coarser paint would swallow it. */
+const STICK = /* glsl */ `
+if (aPbr.z < -0.01 && aPbr.z > -0.1 && dRow > 0.5) {
+  float near = min(mvPosition.z + 0.15, -0.05);
+  gl_Position.z = (projectionMatrix[2][2] * near + projectionMatrix[3][2]) * gl_Position.w / -near;
+}
+`;
+
 const FRAG_COLOR = /* glsl */ `
 float dMetal = 0.0, dRel = 0.5, dHole = 0.0, dShine = 1.0;
 #if defined(DMG_DETAIL) && !defined(DMG_LITE)
@@ -658,7 +666,7 @@ export function damageShader(mat: THREE.Material, part: 'paint' | 'detail' | 'gl
     prev(sh, r);
     if (uni) sh.uniforms.tDmg = uni;
     sh.uniforms.tDent = dents;
-    sh.vertexShader = def + 'uniform highp sampler2D tDent;\n' + vary + sh.vertexShader.replace('#include <project_vertex>', VERT + '#include <project_vertex>');
+    sh.vertexShader = def + 'uniform highp sampler2D tDent;\n' + vary + sh.vertexShader.replace('#include <project_vertex>', VERT + '#include <project_vertex>\n' + (part === 'detail' ? STICK : ''));
     sh.fragmentShader = def + (lite ? '' : 'uniform sampler2D tDmg;\n') + vary + (lite ? '' : NOISE + '\n') + (part === 'detail' && !lite ? 'uniform highp sampler2D tDent;\n' + PUSH + '\n' : '') + sh.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR)
       .replace('#include <clearcoat_normal_fragment_begin>', (lite ? '' : FRAG_NORMAL) + '#include <clearcoat_normal_fragment_begin>')

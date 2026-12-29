@@ -169,6 +169,8 @@ const SKIN = 1.1, ACROSS = 0.36;
 const CELL_M = 0.02, REACH = 0.3, BIT = 0.22, WELL_IN = 0.01;
 /** The lamp class such a face carries, which is no lamp: a dent pushes it in deeper than the skin, and leaves out what would still show (carDamage.ts). */
 const HIDDEN = -0.25;
+/** The class of the taxi's checkered stripe on its far level: no lamp either, but a thing stuck on the paint, which goes on showing where a dent takes it in farther than the few corners of the paint under it. */
+const STUCK = -0.05;
 
 /**
  * One face (its corners at a, b and c of `q`) drawn from the side into the map of how far out the skin is (Bin.backs), one map
@@ -299,7 +301,9 @@ class Bin {
     const p = this.pos, lists: [number[], number][] = [[p, 3], [this.nor, 3], [this.col, this.alpha ? 4 : 3], [this.pbr, 3], [this.uv, 2]], out: number[] = [], sides: Set<number>[] = [new Set(), new Set()];
     for (let i = 0; i < this.idx.length; i += 3) {
       const f = this.idx.slice(i, i + 3), y = f.map((k) => p[k * 3 + 1]), z = f.map((k) => p[k * 3 + 2]);
-      if (f.some((k) => Math.abs(p[k * 3]) < 0.9) || Math.min(...y) < 0.55 || Math.max(...y) > 0.85 || Math.max(...z) - Math.min(...z) < 1.2) out.push(...f);
+      const on = f.every((k) => Math.abs(p[k * 3]) >= 0.9) && Math.min(...y) >= 0.55 && Math.max(...y) <= 0.85;
+      if (on) for (const k of f) this.pbr[k * 3 + 2] = STUCK;
+      if (!on || Math.max(...z) - Math.min(...z) < 1.2) out.push(...f);
       else for (const k of f) sides[p[k * 3] > 0 ? 0 : 1].add(k);
     }
     if (sides.some((s) => s.size !== 4)) return;
@@ -505,7 +509,7 @@ function lampPoints(ps: Part[], name: string, fix: THREE.Matrix4): THREE.Vector3
   return out;
 }
 
-function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THREE.Matrix4, big: boolean, band = false): Slices<VehicleLod | null> {
+function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THREE.Matrix4, big: boolean, kind: VehicleKind): Slices<VehicleLod | null> {
   const paint = new Bin(), detail = new Bin(), glass = new Bin(true), m = new THREE.Matrix4();
   for (const p of parts(body)) {
     m.multiplyMatrices(fix, p.mesh.matrixWorld);
@@ -517,7 +521,7 @@ function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THRE
     for (const b of [paint, detail, glass]) yield* b.slice(wheel ? 0.2 : 0.4);
   }
   // (A dent took the white checks in and left the band behind them straight, over them.)
-  if (band) detail.band();
+  if (!wheel && kind === 'taxi') detail.band();
   // (Only the near levels are close enough to see it on.)
   if (wheel) yield* detail.backs(paint);
   const pg = yield* paint.build(false, false);
@@ -575,7 +579,7 @@ function* buildAsset(kind: VehicleKind, scene: THREE.Object3D, named = namesIn(s
     const body = named.get('LOD' + i);
     if (!body) break;
     // (The far level's wheel is every kind's: vehicleModels.ts farWheelGeometry. One in the file is not looked at.)
-    const l = yield* buildLod(body, i === 2 ? null : named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix, i >= (BIG_PANELS[kind] ?? 9), i === 2 && kind === 'taxi');
+    const l = yield* buildLod(body, i === 2 ? null : named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix, i >= (BIG_PANELS[kind] ?? 9), kind);
     if (!l) { if (i === first) return null; break; }
     lods.push(l);
   }
