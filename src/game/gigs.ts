@@ -28,6 +28,7 @@ import * as THREE from 'three';
 import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import type { Blip } from '../ui/hud';
+import { pinTo } from '../ent/occupants';
 import { isCycleKind, isBoatKind, isPickupKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { places, ARRIVE, type Category, type Place } from '../world/business';
 import { BUILDING_SITES } from '../world/buildings';
@@ -634,9 +635,7 @@ export class Gigs {
     if (!v || !r || r.phase !== 1) { if (this.load) { this.load.removeFromParent(); this.load = null; this.loadFor = null; this.loadCargo = null; } return; }
     if (this.loadFor !== v || !this.load || this.loadCargo !== r.gig.cargo) this.buildLoad(v, r.gig.cargo);
     const grp = this.load as THREE.Group;
-    const e = new THREE.Euler(-v.pitch, v.h, v.roll, 'YXZ');
-    grp.quaternion.setFromEuler(e);
-    grp.position.set(v.x, v.y, v.z);
+    pinTo(grp, v);
   }
 
   // ── The meter ──────────────────────────────────────────────────────────────

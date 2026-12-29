@@ -50,6 +50,7 @@ import type { ParkedSpot, Vehicle } from '../core/api';
 import { angleDiff } from '../core/util';
 import { KINDS, SPECS, baseKind, fromWire, paintFromWire, wireKind, type VehicleKind } from '../ent/vehicleSpecs';
 import { charCar } from '../ent/weapons';
+import { damageOf, type CarDamage } from '../ent/carDamage';
 import {
   CAR_HIT_HZ, CarClass, GRANT_BYTES, LEAVE_BYTES, LEAVE_COLOR_BYTES, LEFT_BYTES, PARKED_CHANGE_BYTES, PARKED_HEADER_BYTES, PARKED_MAX_CHANGES, PARKED_REFRESH_MS,
   PARKED_TOWN_SHARE, PARK_HIT_BYTES, TAKE_BYTES, TRAFFIC_DAMAGE_SHIFT, ToHostKind, ToPlayerKind, TrafficFlag, WorldKind, Frame,
@@ -57,7 +58,7 @@ import {
   encodeTake, frameSender, type TrafficCar,
 } from './protocol';
 import type { Connection } from './conn';
-import type { Remote } from './remote';
+import { Remote } from './remote';
 import { oddPaint, paintIndex, type SharedTraffic } from './shared';
 
 /** A parked car further than this from its place (meters, |dx| + |dz|), or turned more than that (radians), has been moved. */
@@ -102,7 +103,7 @@ interface Pending { v: Vehicle; cls: number; n: number; at: number; refused: boo
 interface Handed { id: number; token: number; car: TrafficCar; health: number; color: number; wreck: boolean; at: number }
 /** A car of this player's that the town may have too: where the town has it, and its number or place once that is known (-1). was: the number it was driven under (0: it stood). */
 interface Copy { v: Vehicle; cls: number; n: number; was: number; kind: VehicleKind; color: number; x: number; z: number; reach: number; asks: number; at: number }
-interface Stray { id: number; kind: VehicleKind; color: number; x: number; z: number; h: number; at: number }
+interface Stray { dmg: CarDamage | null; id: number; kind: VehicleKind; color: number; x: number; z: number; h: number; at: number }
 
 export class TownCars {
   readonly stats = {
@@ -478,7 +479,7 @@ export class TownCars {
   }
 
   /** A car for the town where somebody left one. Returns its number in the traffic frames, 0 when there is none to give. */
-  private stand(kind: VehicleKind, color: number, x: number, z: number, h: number, health: number, wreck = false): number {
+  private stand(kind: VehicleKind, color: number, x: number, z: number, h: number, health: number, wreck: boolean, dmg: CarDamage | null): number {
     const tr = this.shared.sim, vs = this.game.vehicles;
     if (!tr) return 0;
     // (The leaver's car, shown rolling on here since they got out (remote.ts coast), is this one from now on.)
@@ -487,6 +488,8 @@ export class TownCars {
     v.health = Math.max(0, Math.min(100, health));
     // Burnt out on its player's own browser, which has already told the town of the blast: here it is only what is left.
     if (wreck) charCar(v);
+    // Its dents as they were shown here (dents.ts): a picture, it drives as a whole one.
+    Remote.dents?.handOn(dmg, v);
     const w = tr.abandon(v);
     if (!w) vs.remove(v);
     // (On the leaver's screen it may have been pressed into a car that could not give way there. Here it can.)
@@ -498,7 +501,7 @@ export class TownCars {
   dropped(r: Remote, now: number): void {
     if (!this.shared.town || !r.seen || !r.kind || !r.vehicle) return;
     if (this.handed.some((l) => l.id === r.id)) return;
-    this.strays.push({ id: r.id, kind: r.kind, color: r.color, x: r.x, z: r.z, h: r.h, at: now });
+    this.strays.push({ dmg: damageOf(r.vehicle), id: r.id, kind: r.kind, color: r.color, x: r.x, z: r.z, h: r.h, at: now });
   }
 
   // ── Guest ──────────────────────────────────────────────────────────────────
@@ -708,7 +711,7 @@ export class TownCars {
       if (r && r.vehicle && now - l.at < GHOST_MS) continue;
       ha.splice(k--, 1);
       const kind = fromWire(l.car.kind, l.car.paint) ?? 'sedan', colors = SPECS[kind].colors;
-      const w = this.stand(kind, l.color >= 0 ? l.color : colors[paintFromWire(l.car.kind, l.car.paint)] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck);
+      const w = this.stand(kind, l.color >= 0 ? l.color : colors[paintFromWire(l.car.kind, l.car.paint)] ?? colors[0], l.car.x, l.car.z, l.car.yaw, l.health, l.wreck, r ? Remote.dents?.leftBy(r, kind, l.car.x, l.car.z, now) ?? null : null);
       if (w) this.stats.stood++;
       if (r) { this.conn.send(encodeLeft(l.id, l.token, w)); this.stats.answerBytes += LEFT_BYTES; }
     }
@@ -718,7 +721,7 @@ export class TownCars {
       const s = st[k];
       st.splice(k, 1);
       if (now - s.at > STRAY_MS) continue;
-      if (this.stand(s.kind, s.color, s.x, s.z, s.h, 100)) this.stats.strays++;
+      if (this.stand(s.kind, s.color, s.x, s.z, s.h, 100, false, s.dmg)) this.stats.strays++;
     }
   }
 

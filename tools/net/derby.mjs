@@ -107,7 +107,9 @@ try {
     const pod = await A.hwait((r) => r.phase === 'podium', 40000);
     check(!!pod && pod.results.length === 8 && pod.results[0].place === 1, 'the round ends on a podium of 8', pod ? JSON.stringify(pod.results.map((r) => r.num)) : 'no');
     const card = await A.page.evaluate(() => { const c = document.getElementById('dd-card'); return c && c.style.display === 'block' ? c.innerText : ''; });
-    check(/DEMOLITION DERBY/.test(card) && /\(you\)/.test(card), 'the podium card is up', card.slice(0, 80).replace(/\n/g, ' '));
+    // (On a Friday evening in the game's calendar, which follows the real one, the card has the night's title.)
+    const title = await A.page.evaluate(() => window.__game.game.todo.events?.derbyNight ? 'DERBY NIGHT' : 'DEMOLITION DERBY');
+    check(card.includes(title) && /\(you\)/.test(card), 'the podium card is up', card.slice(0, 80).replace(/\n/g, ' '));
     await A.key('KeyG');
     const back = await A.hwait((r) => r.phase === 'idle', 4000);
     const out = await carOf(A);

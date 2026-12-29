@@ -1057,6 +1057,7 @@ export class Police {
     if (car && car.driver === 'player' && Math.abs(car.speed) > 6 && c.down <= 0) {
       // Run down by the suspect. It goes in the report.
       c.down = 6; p.pose = 'down'; p.speed = 0; p.health = Math.max(1, p.health - 40);
+      g.vehicles.pedStruck(car, Math.abs(car.speed), p.x, p.z);
       g.people.rag.hitByCar(p, car.vx, car.vz, { by: 'player', silly: false, onDone: () => { c.down = Math.min(c.down, 2.5); } });
       this.pending.push({ kind: 'officerDown', x: p.x, z: p.z, weight: 1.5 });
       return;

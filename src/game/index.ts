@@ -205,7 +205,7 @@ export class ThingsToDo {
       save.data.stats.cars++;
     });
     // A crash in your own car buzzes the pad (a no-op without one).
-    game.on('impact', (e) => { if (e.vehicle === game.player.vehicle && e.speed > 6) game.input.rumble(Math.min(1, e.speed / 22)); });
+    game.on('impact', (e) => { const mine = game.player.vehicle; if (mine && (e.vehicle === mine || e.other === mine) && e.speed > 6) game.input.rumble(Math.min(1, e.speed / 22)); });
     game.on('booked', () => { save.data.stats.booked++; });
     // A stranger's first minute: say where the work is.
     game.on('start', () => { if (!save.data.missions.length && !this.tutorial.offerable() && !this.tutorial.active) game.hud.toast('Lou, the watchman at your yard, wants a word. He is the L on the radar: The Cannery, Strand Blvd.', 9); });

@@ -299,9 +299,9 @@ export class CabView {
     const e = this.eye, rig = s === 2 && v.id === RAIL_SEAT ? 'seat' : this.rigOf(v);
     if (!rig) return false;
     const calm = ACC.calm ? 0.3 : 1;
-    let x = v.x, y = v.y, z = v.z, h = v.h, pitch = v.pitch, roll = v.roll, lx = 0, ly = 0, lz = 0, look = 0, fov = 72;
+    let x = v.x + (v.offX ?? 0), y = v.y, z = v.z + (v.offZ ?? 0), h = v.h, pitch = v.pitch, roll = v.roll, lx = 0, ly = 0, lz = 0, look = 0, fov = 72;
     const live = v as unknown as { pitchV?: number; rollV?: number };
-    pitch += live.pitchV ?? 0; roll += live.rollV ?? 0;
+    pitch += (live.pitchV ?? 0) + (v.tip ?? 0); roll += (live.rollV ?? 0) + (v.lean ?? 0);
     if (rig === 'loco') {
       const T = trains.cur;
       if (v.id === RAIL_SEAT) {

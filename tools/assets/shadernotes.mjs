@@ -2,13 +2,17 @@
 // minifier cannot take them out by itself: a shader is a piece of text to it. Only `vite build` uses this; the game
 // compiles the same shaders with or without them. Measured Dec 23, 2026: 15.6 kB less of the phone's opening download.
 //
-// A line goes only when all of it is a note and it lies whole inside one piece of a template string that reads like a
-// shader. A note at the end of a line of code stays, and so does one with a ${...} in it.
+// A note goes only when it lies whole inside one piece of a template string that reads like a shader: one with a ${...} in
+// it stays. Since Dec 24 a note at the end of a line of code goes too, and so does the space that sets a line in.
 
 const SHADER = /\b(?:gl_\w+|vec[234]|mat[34]|sampler2D|uniform|varying|float)\b|#include </;
 // Not the first line of a piece (what stands before it may be code), and nothing near a backslash (it carries a line on, or
 // writes a line break of its own) or the end of a /* note */.
 const NOTE = /(?<=(?<!\\)\n)[ \t]*\/\/(?![^\n]*\*\/)[^\n\\]*\n/g;
+// At the end of a line: after code (a ; { } ) or ,) and a space, so that an address (https://) is never taken for one.
+const TAIL = /(?<=[;{}),])[ \t]+\/\/(?![^\n]*(?:\*\/|\\))[^\n]*(?=\n)/g;
+// The space at the start of a line, and empty lines, unless the line before runs on into it.
+const INDENT = /(?<!\\)\n\s+/g;
 
 /** `code` without the notes in its shaders; `parse` turns code into a syntax tree. */
 export function stripNotes(code, parse) {
@@ -22,7 +26,7 @@ export function stripNotes(code, parse) {
   walk(parse(code));
   let out = code;
   for (const p of pieces.sort((a, b) => b.start - a.start)) {
-    const text = out.slice(p.start, p.end), less = text.replace(NOTE, '');
+    const text = out.slice(p.start, p.end), less = text.replace(NOTE, '').replace(TAIL, '').replace(INDENT, '\n');
     if (less !== text) out = out.slice(0, p.start) + less + out.slice(p.end);
   }
   return out;

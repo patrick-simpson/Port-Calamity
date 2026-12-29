@@ -1,0 +1,8420 @@
+{
+ "spot": {
+  "x": 582,
+  "z": -1686
+ },
+ "wall sedan 5 120fps": {
+  "kind": "sedan",
+  "mph": 5,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 0,
+    "soon": -1,
+    "px": 589.6451,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 6 120fps": {
+  "kind": "sedan",
+  "mph": 6,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 0,
+    "soon": -1,
+    "px": 589.6419,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 8 120fps": {
+  "kind": "sedan",
+  "mph": 8,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    3.3818
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 99.4273,
+    "z": [
+     0.0339,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9936,
+    "grip": 0.9969,
+    "sev": 0.0254,
+    "end": 0,
+    "soon": 0.1685,
+    "px": 589.6337,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 10 120fps": {
+  "kind": "sedan",
+  "mph": 10,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    4.3236
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 98.0146,
+    "z": [
+     0.0701,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9868,
+    "grip": 0.9937,
+    "sev": 0.0526,
+    "end": 0,
+    "soon": 0.2333,
+    "px": 589.6233,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 15 120fps": {
+  "kind": "sedan",
+  "mph": 15,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    6.6114
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 94.5828,
+    "z": [
+     0.1581,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9704,
+    "grip": 0.9858,
+    "sev": 0.1186,
+    "end": 0,
+    "soon": 0.3906,
+    "px": 589.5882,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 20 120fps": {
+  "kind": "sedan",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.541,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 30 120fps": {
+  "kind": "sedan",
+  "mph": 30,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 84.4589,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 0,
+    "soon": 0.8549,
+    "px": 589.4123,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 45 120fps": {
+  "kind": "sedan",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.1457,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 60 120fps": {
+  "kind": "sedan",
+  "mph": 60,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    26.7843
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 64.3236,
+    "z": [
+     0.7,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8688,
+    "grip": 0.937,
+    "sev": 0.525,
+    "end": 0.3123,
+    "soon": 1.7782,
+    "px": 588.8334,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 20 60fps": {
+  "kind": "sedan",
+  "mph": 20,
+  "fps": 60,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.4571,
+    "px": 589.541,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 30 60fps": {
+  "kind": "sedan",
+  "mph": 30,
+  "fps": 60,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 84.4589,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 0,
+    "soon": 0.7602,
+    "px": 589.4123,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 45 60fps": {
+  "kind": "sedan",
+  "mph": 45,
+  "fps": 60,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.2301,
+    "px": 589.1457,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 60 60fps": {
+  "kind": "sedan",
+  "mph": 60,
+  "fps": 60,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    26.7843
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 64.3236,
+    "z": [
+     0.7,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8688,
+    "grip": 0.937,
+    "sev": 0.525,
+    "end": 0.3123,
+    "soon": 1.6832,
+    "px": 588.8334,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 20 240fps": {
+  "kind": "sedan",
+  "mph": 20,
+  "fps": 240,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8685
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.1973,
+    "z": [
+     0.2449,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1837,
+    "end": 0,
+    "soon": 0.5832,
+    "px": 589.5395,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 30 240fps": {
+  "kind": "sedan",
+  "mph": 30,
+  "fps": 240,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 84.4589,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 0,
+    "soon": 0.8949,
+    "px": 589.4101,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 45 240fps": {
+  "kind": "sedan",
+  "mph": 45,
+  "fps": 240,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3612,
+    "px": 589.1423,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sedan 60 240fps": {
+  "kind": "sedan",
+  "mph": 60,
+  "fps": 240,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    26.7938
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 64.3093,
+    "z": [
+     0.7,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8688,
+    "grip": 0.937,
+    "sev": 0.525,
+    "end": 0.3069,
+    "soon": 1.827,
+    "px": 588.8279,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall hatch 20": {
+  "kind": "hatch",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.991,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall hatch 45": {
+  "kind": "hatch",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.5957,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall pickup 20": {
+  "kind": "pickup",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.241,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall pickup 45": {
+  "kind": "pickup",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 588.8457,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall bus 20": {
+  "kind": "bus",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8453
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2321,
+    "z": [
+     0.244,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9542,
+    "grip": 0.978,
+    "sev": 0.183,
+    "end": 0,
+    "soon": 0.5327,
+    "px": 586.6569,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall bus 45": {
+  "kind": "bus",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.073
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3905,
+    "z": [
+     0.6759,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8733,
+    "grip": 0.9392,
+    "sev": 0.5069,
+    "end": 0,
+    "soon": 1.3046,
+    "px": 586.3116,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall cmax 20": {
+  "kind": "cmax",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.686,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall cmax 45": {
+  "kind": "cmax",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.2907,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall bolt 20": {
+  "kind": "bolt",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.806,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall bolt 45": {
+  "kind": "bolt",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.4107,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall f150 20": {
+  "kind": "f150",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 588.946,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall f150 45": {
+  "kind": "f150",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 588.5507,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall outback 20": {
+  "kind": "outback",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.4795,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall outback 45": {
+  "kind": "outback",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.0842,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall rav4 20": {
+  "kind": "rav4",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.5935,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall rav4 45": {
+  "kind": "rav4",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.1982,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sports 20": {
+  "kind": "sports",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.716,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall sports 45": {
+  "kind": "sports",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.3207,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall coupe 20": {
+  "kind": "coupe",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.691,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall coupe 45": {
+  "kind": "coupe",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.2957,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall muscle 20": {
+  "kind": "muscle",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.416,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall muscle 45": {
+  "kind": "muscle",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.0207,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall van 20": {
+  "kind": "van",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8544
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2184,
+    "z": [
+     0.2444,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9542,
+    "grip": 0.978,
+    "sev": 0.1833,
+    "end": 0,
+    "soon": 0.5403,
+    "px": 589.298,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall van 45": {
+  "kind": "van",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0778
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3834,
+    "z": [
+     0.6761,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9392,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3121,
+    "px": 588.9243,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall taxi 20": {
+  "kind": "taxi",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.491,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall taxi 45": {
+  "kind": "taxi",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.0957,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall cruiser 20": {
+  "kind": "cruiser",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 589.441,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall cruiser 45": {
+  "kind": "cruiser",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0,
+    "soon": 1.3171,
+    "px": 589.0457,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall tow 20": {
+  "kind": "tow",
+  "mph": 20,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    8.8453
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2321,
+    "z": [
+     0.244,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9542,
+    "grip": 0.978,
+    "sev": 0.183,
+    "end": 0,
+    "soon": 0.5327,
+    "px": 588.8069,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall tow 45": {
+  "kind": "tow",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    20.073
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3905,
+    "z": [
+     0.6759,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8733,
+    "grip": 0.9392,
+    "sev": 0.5069,
+    "end": 0,
+    "soon": 1.3046,
+    "px": 588.4616,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "glance 3deg 30": {
+  "kind": "sedan",
+  "mph": 30,
+  "fps": 120,
+  "headDeg": 3,
+  "events": [
+   [
+    0,
+    -1,
+    13.0407
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 84.9389,
+    "z": [
+     0.4054,
+     0,
+     0.1419,
+     0
+    ],
+    "glass": 1,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.914,
+    "grip": 0.9587,
+    "sev": 0.344,
+    "end": 0.4903,
+    "soon": 1.8166,
+    "px": 588.9411,
+    "pz": -1685.839,
+    "ph": 2.1346
+   }
+  ]
+ },
+ "glance 3deg 60": {
+  "kind": "sedan",
+  "mph": 60,
+  "fps": 120,
+  "headDeg": 3,
+  "events": [
+   [
+    0,
+    -1,
+    26.5765
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 64.6352,
+    "z": [
+     0.7,
+     0,
+     0.245,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 1,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 1,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.7015,
+    "grip": 0.6887,
+    "sev": 0.5939,
+    "end": 1.4786,
+    "soon": 3.6963,
+    "px": 587.8311,
+    "pz": -1685.7355,
+    "ph": 1.997
+   }
+  ]
+ },
+ "glance 10deg 30": {
+  "kind": "sedan",
+  "mph": 30,
+  "fps": 120,
+  "headDeg": 10,
+  "events": [
+   [
+    0,
+    -1,
+    12.8602
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 85.2097,
+    "z": [
+     0.3985,
+     0,
+     0.1395,
+     0
+    ],
+    "glass": 0,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9155,
+    "grip": 0.9594,
+    "sev": 0.3381,
+    "end": 0.0265,
+    "soon": 0.0459,
+    "px": 589.4601,
+    "pz": -1685.6083,
+    "ph": 1.8587
+   }
+  ]
+ },
+ "glance 10deg 60": {
+  "kind": "sedan",
+  "mph": 60,
+  "fps": 120,
+  "headDeg": 10,
+  "events": [
+   [
+    0,
+    -1,
+    26.2274
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 65.1589,
+    "z": [
+     0.7,
+     0,
+     0.245,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0.0012,
+    "scrR": 0,
+    "power": 0.8515,
+    "grip": 0.9287,
+    "sev": 0.5939,
+    "end": 0.2461,
+    "soon": 0.1582,
+    "px": 588.9591,
+    "pz": -1685.5675,
+    "ph": 2.2955
+   }
+  ]
+ },
+ "glance 30deg 30": {
+  "kind": "sedan",
+  "mph": 30,
+  "fps": 120,
+  "headDeg": 30,
+  "events": [
+   [
+    0,
+    -1,
+    11.2801
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 87.5799,
+    "z": [
+     0.3377,
+     0,
+     0.1182,
+     0
+    ],
+    "glass": 0,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0016,
+    "scrR": 0,
+    "power": 0.9284,
+    "grip": 0.9656,
+    "sev": 0.2865,
+    "end": 1.1491,
+    "soon": 3.64,
+    "px": 589.6196,
+    "pz": -1683.3672,
+    "ph": 0.7291
+   }
+  ]
+ },
+ "glance 30deg 60": {
+  "kind": "sedan",
+  "mph": 60,
+  "fps": 120,
+  "headDeg": 30,
+  "events": [
+   [
+    0,
+    -1,
+    23.0311
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 69.9534,
+    "z": [
+     0.7,
+     0,
+     0.245,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0.0033,
+    "scrR": 0,
+    "power": 0.8515,
+    "grip": 0.9287,
+    "sev": 0.5939,
+    "end": 5.5875,
+    "soon": 7.8315,
+    "px": 589.8336,
+    "pz": -1680.1523,
+    "ph": 0.2102
+   }
+  ]
+ },
+ "glance 60deg 30": {
+  "kind": "sedan",
+  "mph": 30,
+  "fps": 120,
+  "headDeg": 60,
+  "events": [
+   [
+    0,
+    -1,
+    6.2869
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 95.0697,
+    "z": [
+     0.1456,
+     0,
+     0.051,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0654,
+    "scrR": 0,
+    "power": 0.9691,
+    "grip": 0.9852,
+    "sev": 0.1236,
+    "end": 9.1616,
+    "soon": 10.2238,
+    "px": 590.9565,
+    "pz": -1677.6812,
+    "ph": 0.051
+   }
+  ]
+ },
+ "glance 60deg 60": {
+  "kind": "sedan",
+  "mph": 60,
+  "fps": 120,
+  "headDeg": 60,
+  "events": [
+   [
+    0,
+    -1,
+    13.1736
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 84.7396,
+    "z": [
+     0.4105,
+     0,
+     0.1437,
+     0
+    ],
+    "glass": 1,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0157,
+    "scrR": 0,
+    "power": 0.9129,
+    "grip": 0.9582,
+    "sev": 0.3483,
+    "end": 18.3688,
+    "soon": 21.5616,
+    "px": 590.4494,
+    "pz": -1669.7127,
+    "ph": -0.1516
+   }
+  ]
+ },
+ "wall offset 0.6 30": {
+  "kind": "sedan",
+  "mph": 30,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 84.4589,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 0,
+    "soon": 0.8549,
+    "px": 589.4123,
+    "pz": -1685.4,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "wall offset 0.9 30": {
+  "kind": "sedan",
+  "mph": 30,
+  "fps": 120,
+  "headDeg": 0,
+  "events": [
+   [
+    0,
+    -1,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 84.4589,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 0,
+    "soon": 0.8549,
+    "px": 589.4123,
+    "pz": -1685.1,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "glance sedan 20deg 45": {
+  "kind": "sedan",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 20,
+  "events": [
+   [
+    0,
+    -1,
+    18.6679
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 76.4981,
+    "z": [
+     0.6218,
+     0,
+     0.2176,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0.0017,
+    "scrR": 0,
+    "power": 0.8681,
+    "grip": 0.9367,
+    "sev": 0.5276,
+    "end": 0.2544,
+    "soon": 2.4719,
+    "px": 589.1702,
+    "pz": -1684.4235,
+    "ph": 1.318
+   }
+  ]
+ },
+ "glance bus 15deg 45": {
+  "kind": "bus",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 15,
+  "events": [
+   [
+    0,
+    -1,
+    19.1356
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 75.7966,
+    "z": [
+     0.6398,
+     0,
+     0.2239,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0013,
+    "scrR": 0,
+    "power": 0.8643,
+    "grip": 0.9349,
+    "sev": 0.5429,
+    "end": 0.1852,
+    "soon": 1.3384,
+    "px": 586.2444,
+    "pz": -1685.121,
+    "ph": 1.2591
+   }
+  ]
+ },
+ "glance f150 25deg 45": {
+  "kind": "f150",
+  "mph": 45,
+  "fps": 120,
+  "headDeg": 25,
+  "events": [
+   [
+    0,
+    -1,
+    17.9885
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 77.5173,
+    "z": [
+     0.5957,
+     0,
+     0.2085,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 1,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 1,
+    "scrL": 0.0021,
+    "scrR": 0,
+    "power": 0.7236,
+    "grip": 0.6993,
+    "sev": 0.5054,
+    "end": 1.124,
+    "soon": 4.0614,
+    "px": 588.5031,
+    "pz": -1683.2618,
+    "ph": 0.7404
+   }
+  ]
+ },
+ "inside corner 15": {
+  "mph": 15,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 4.8388,
+    "soon": -1,
+    "px": 588.0739,
+    "pz": -1671.9253,
+    "ph": 0.7853
+   }
+  ]
+ },
+ "inside corner 30": {
+  "mph": 30,
+  "events": [
+   [
+    0,
+    -1,
+    8.7487
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.377,
+    "z": [
+     0.2403,
+     0,
+     0.0841,
+     0
+    ],
+    "glass": 0,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0022,
+    "scrR": 0,
+    "power": 0.949,
+    "grip": 0.9755,
+    "sev": 0.2039,
+    "end": 0.0069,
+    "soon": 0.3987,
+    "px": 588.6616,
+    "pz": -1671.3796,
+    "ph": 0.8081
+   }
+  ]
+ },
+ "inside corner 45": {
+  "mph": 45,
+  "events": [
+   [
+    0,
+    -1,
+    13.7051
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 83.9423,
+    "z": [
+     0.431,
+     0,
+     0.1508,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0034,
+    "scrR": 0,
+    "power": 0.9086,
+    "grip": 0.9561,
+    "sev": 0.3656,
+    "end": 0.0001,
+    "soon": 0.6565,
+    "px": 588.6423,
+    "pz": -1671.4628,
+    "ph": 0.8292
+   }
+  ]
+ },
+ "inside corner head sedan": {
+  "mph": 30,
+  "events": [
+   [
+    0,
+    -1,
+    12.5597
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 85.6604,
+    "z": [
+     0.3869,
+     0,
+     0.1354,
+     0
+    ],
+    "glass": 0,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0.0033,
+    "power": 0.9179,
+    "grip": 0.9606,
+    "sev": 0.3283,
+    "end": 0.1835,
+    "soon": 0.4362,
+    "px": 585.3314,
+    "pz": -1696.0743,
+    "ph": 1.857
+   }
+  ]
+ },
+ "inside corner head bus": {
+  "mph": 30,
+  "events": [
+   [
+    0,
+    -1,
+    12.8213
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 85.2681,
+    "z": [
+     0.397,
+     0,
+     0.1389,
+     0
+    ],
+    "glass": 0,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0.0033,
+    "power": 0.9158,
+    "grip": 0.9596,
+    "sev": 0.3368,
+    "end": 0.008,
+    "soon": 0.6166,
+    "px": 582.4928,
+    "pz": -1696.1806,
+    "ph": 1.5387
+   }
+  ]
+ },
+ "inside corner head cmax": {
+  "mph": 30,
+  "events": [
+   [
+    0,
+    -1,
+    12.5284
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 85.7074,
+    "z": [
+     0.3857,
+     0,
+     0.135,
+     0
+    ],
+    "glass": 0,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0.0033,
+    "power": 0.9182,
+    "grip": 0.9607,
+    "sev": 0.3272,
+    "end": 0.1676,
+    "soon": 0.5864,
+    "px": 585.4441,
+    "pz": -1696.0657,
+    "ph": 1.8729
+   }
+  ]
+ },
+ "lamp sedan 10": {
+  "kind": "sedan",
+  "mph": 10,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    4.3236
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 98.0146,
+    "z": [
+     0.0701,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9868,
+    "grip": 0.9937,
+    "sev": 0.0526,
+    "end": 0,
+    "soon": 0.2333,
+    "px": 565.4733,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 15": {
+  "kind": "sedan",
+  "mph": 15,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    6.6114
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 94.5828,
+    "z": [
+     0.1581,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9704,
+    "grip": 0.9858,
+    "sev": 0.1186,
+    "end": 0,
+    "soon": 0.3906,
+    "px": 565.4382,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 18": {
+  "kind": "sedan",
+  "mph": 18,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    7.9671
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.5493,
+    "z": [
+     0.2103,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9606,
+    "grip": 0.9811,
+    "sev": 0.1577,
+    "end": 0,
+    "soon": 0.4839,
+    "px": 565.4112,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 20": {
+  "kind": "sedan",
+  "mph": 20,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 565.391,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 20.4": {
+  "kind": "sedan",
+  "mph": 20.4,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    9.0552
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 90.9172,
+    "z": [
+     0.2521,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9527,
+    "grip": 0.9773,
+    "sev": 0.1891,
+    "end": 0,
+    "soon": 0.5587,
+    "px": 565.3864,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 20.6": {
+  "kind": "sedan",
+  "mph": 20.6,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    9.1446
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 90.7831,
+    "z": [
+     0.2556,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9521,
+    "grip": 0.977,
+    "sev": 0.1917,
+    "end": 0,
+    "soon": 0.5649,
+    "px": 565.3842,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 20.8": {
+  "kind": "sedan",
+  "mph": 20.8,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    9.2339
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 90.6491,
+    "z": [
+     0.259,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9514,
+    "grip": 0.9767,
+    "sev": 0.1942,
+    "end": 0,
+    "soon": 0.571,
+    "px": 565.3821,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 21": {
+  "kind": "sedan",
+  "mph": 21,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    9.3233
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 95.2576,
+    "z": [
+     0.2624,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9508,
+    "grip": 0.9764,
+    "sev": 0.1968,
+    "end": 5.4666,
+    "soon": 6.448,
+    "px": 568.9046,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 22": {
+  "kind": "sedan",
+  "mph": 22,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    9.77
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 94.9225,
+    "z": [
+     0.2796,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9476,
+    "grip": 0.9748,
+    "sev": 0.2097,
+    "end": 5.7758,
+    "soon": 6.7604,
+    "px": 569.0957,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 25": {
+  "kind": "sedan",
+  "mph": 25,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    11.1102
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.9173,
+    "z": [
+     0.3312,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9379,
+    "grip": 0.9702,
+    "sev": 0.2484,
+    "end": 6.7034,
+    "soon": 7.6978,
+    "px": 569.6689,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 30": {
+  "kind": "sedan",
+  "mph": 30,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 8.245,
+    "soon": 9.2718,
+    "px": 570.5885,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 45": {
+  "kind": "sedan",
+  "mph": 45,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 87.1893,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 12.8786,
+    "soon": 13.972,
+    "px": 573.3854,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp sedan 60": {
+  "kind": "sedan",
+  "mph": 60,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    26.7843
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 82.1618,
+    "z": [
+     0.7,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8688,
+    "grip": 0.937,
+    "sev": 0.525,
+    "end": 17.5165,
+    "soon": 18.6605,
+    "px": 576.2182,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp hatch 18": {
+  "kind": "hatch",
+  "mph": 18,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    7.9671
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.5493,
+    "z": [
+     0.2103,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9606,
+    "grip": 0.9811,
+    "sev": 0.1577,
+    "end": 0,
+    "soon": 0.4839,
+    "px": 565.8612,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp hatch 20": {
+  "kind": "hatch",
+  "mph": 20,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 565.841,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp hatch 25": {
+  "kind": "hatch",
+  "mph": 25,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    11.1102
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.9173,
+    "z": [
+     0.3312,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9379,
+    "grip": 0.9702,
+    "sev": 0.2484,
+    "end": 6.7034,
+    "soon": 7.6978,
+    "px": 570.1189,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp hatch 30": {
+  "kind": "hatch",
+  "mph": 30,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 8.245,
+    "soon": 9.2718,
+    "px": 571.0385,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp bus 6": {
+  "kind": "bus",
+  "mph": 6,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 0,
+    "soon": -1,
+    "px": 562.5934,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp bus 8": {
+  "kind": "bus",
+  "mph": 8,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    3.3532
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 99.4702,
+    "z": [
+     0.0328,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9938,
+    "grip": 0.997,
+    "sev": 0.0246,
+    "end": 0,
+    "soon": 0.155,
+    "px": 562.5864,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp bus 10": {
+  "kind": "bus",
+  "mph": 10,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    4.2996
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 99.0253,
+    "z": [
+     0.0692,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.987,
+    "grip": 0.9938,
+    "sev": 0.0519,
+    "end": 1.6444,
+    "soon": 2.9047,
+    "px": 563.8465,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp bus 20": {
+  "kind": "bus",
+  "mph": 20,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    8.8453
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 95.616,
+    "z": [
+     0.244,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9542,
+    "grip": 0.978,
+    "sev": 0.183,
+    "end": 4.9675,
+    "soon": 6.0996,
+    "px": 565.7794,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp f150 15": {
+  "kind": "f150",
+  "mph": 15,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    6.6114
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 97.2914,
+    "z": [
+     0.1581,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9704,
+    "grip": 0.9858,
+    "sev": 0.1186,
+    "end": 3.5206,
+    "soon": 4.5479,
+    "px": 567.1788,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp f150 25": {
+  "kind": "f150",
+  "mph": 25,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    11.1102
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.9173,
+    "z": [
+     0.3312,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9379,
+    "grip": 0.9702,
+    "sev": 0.2484,
+    "end": 6.7034,
+    "soon": 7.6978,
+    "px": 569.0739,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp rav4 15": {
+  "kind": "rav4",
+  "mph": 15,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    6.6114
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 94.5828,
+    "z": [
+     0.1581,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9704,
+    "grip": 0.9858,
+    "sev": 0.1186,
+    "end": 0,
+    "soon": 0.3906,
+    "px": 565.4907,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp rav4 25": {
+  "kind": "rav4",
+  "mph": 25,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    11.1102
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.9173,
+    "z": [
+     0.3312,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9379,
+    "grip": 0.9702,
+    "sev": 0.2484,
+    "end": 6.7034,
+    "soon": 7.6978,
+    "px": 569.7214,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp bolt 15": {
+  "kind": "bolt",
+  "mph": 15,
+  "r": 0.15,
+  "hard": true,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    6.6114
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 94.5828,
+    "z": [
+     0.1581,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9704,
+    "grip": 0.9858,
+    "sev": 0.1186,
+    "end": 0,
+    "soon": 0.3906,
+    "px": 565.7032,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "lamp bolt 25": {
+  "kind": "bolt",
+  "mph": 25,
+  "r": 0.15,
+  "hard": true,
+  "broke": true,
+  "events": [
+   [
+    0,
+    -1,
+    11.1102
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.9173,
+    "z": [
+     0.3312,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9379,
+    "grip": 0.9702,
+    "sev": 0.2484,
+    "end": 6.7034,
+    "soon": 7.6978,
+    "px": 569.9339,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "solid sedan 10": {
+  "kind": "sedan",
+  "mph": 10,
+  "r": 0.3,
+  "hard": false,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    4.3236
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 98.0146,
+    "z": [
+     0.0701,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9868,
+    "grip": 0.9937,
+    "sev": 0.0526,
+    "end": 0,
+    "soon": 0.2333,
+    "px": 565.3233,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "solid sedan 20": {
+  "kind": "sedan",
+  "mph": 20,
+  "r": 0.3,
+  "hard": false,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.2093,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.5453,
+    "px": 565.241,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "solid sedan 30": {
+  "kind": "sedan",
+  "mph": 30,
+  "r": 0.3,
+  "hard": false,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 84.4589,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 0,
+    "soon": 0.8549,
+    "px": 565.1123,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "solid sedan 45": {
+  "kind": "sedan",
+  "mph": 45,
+  "r": 0.3,
+  "hard": false,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0.2966,
+    "soon": 1.3171,
+    "px": 564.8713,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "solid sedan 60": {
+  "kind": "sedan",
+  "mph": 60,
+  "r": 0.3,
+  "hard": false,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    26.7843
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 64.3236,
+    "z": [
+     0.7,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8688,
+    "grip": 0.937,
+    "sev": 0.525,
+    "end": 0.6637,
+    "soon": 1.7782,
+    "px": 564.6291,
+    "pz": -1686,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "solid offset sedan 30": {
+  "kind": "sedan",
+  "mph": 30,
+  "r": 0.3,
+  "hard": false,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 84.4589,
+    "z": [
+     0.4177,
+     0,
+     0.1462,
+     0
+    ],
+    "glass": 1,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9114,
+    "grip": 0.9575,
+    "sev": 0.3544,
+    "end": 0.448,
+    "soon": 0.8877,
+    "px": 565.1177,
+    "pz": -1685.3709,
+    "ph": 2.1894
+   }
+  ]
+ },
+ "solid offset sedan 45": {
+  "kind": "sedan",
+  "mph": 45,
+  "r": 0.3,
+  "hard": false,
+  "broke": false,
+  "events": [
+   [
+    0,
+    -1,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 74.3786,
+    "z": [
+     0.6762,
+     0,
+     0.2367,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 1,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 1,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.7066,
+    "grip": 0.6912,
+    "sev": 0.5737,
+    "end": 0.1414,
+    "soon": 1.3503,
+    "px": 565.2127,
+    "pz": -1685.31,
+    "ph": 2.1697
+   }
+  ]
+ },
+ "car rear 10": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 10,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    4.3236
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 99.0073,
+    "z": [
+     0.0701,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9868,
+    "grip": 0.9937,
+    "sev": 0.0526,
+    "end": 0,
+    "soon": 1.5928,
+    "px": 571.812,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 99.0073,
+    "z": [
+     0,
+     0.0701,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9934,
+    "grip": 0.9968,
+    "sev": 0.0263,
+    "end": 0,
+    "soon": 2.3334,
+    "px": 576.512,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car tbone 10": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 10,
+  "mode": "front-side",
+  "events": [
+   [
+    1,
+    0,
+    4.3236
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 99.0073,
+    "z": [
+     0.0701,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9868,
+    "grip": 0.9937,
+    "sev": 0.0526,
+    "end": 0.6206,
+    "soon": 1.5928,
+    "px": 573.3304,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 99.0073,
+    "z": [
+     0,
+     0,
+     0,
+     0.0701
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9951,
+    "grip": 0.9976,
+    "sev": 0.0197,
+    "end": 0.5277,
+    "soon": 2.382,
+    "px": 576.7698,
+    "pz": -1674,
+    "ph": 0
+   }
+  ]
+ },
+ "car rear 20": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 20,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 95.6047,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 2.2067,
+    "soon": 3.3666,
+    "px": 572.9166,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 95.6047,
+    "z": [
+     0,
+     0.2446,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9771,
+    "grip": 0.989,
+    "sev": 0.0917,
+    "end": 1.4363,
+    "soon": 5.1192,
+    "px": 577.9434,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car tbone 20": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 20,
+  "mode": "front-side",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 95.6047,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 2.2067,
+    "soon": 3.3666,
+    "px": 574.3416,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 95.6047,
+    "z": [
+     0,
+     0,
+     0,
+     0.2446
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9828,
+    "grip": 0.9917,
+    "sev": 0.0688,
+    "end": 1.8872,
+    "soon": 5.119,
+    "px": 578.0315,
+    "pz": -1674,
+    "ph": 0
+   }
+  ]
+ },
+ "car rear 30": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.111,
+    "soon": 5.1335,
+    "px": 573.9974,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.2294,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 4.1887,
+    "soon": 7.8621,
+    "px": 579.5481,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car tbone 30": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 30,
+  "mode": "front-side",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.111,
+    "soon": 5.1335,
+    "px": 575.4224,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.2294,
+    "z": [
+     0,
+     0,
+     0,
+     0.4177
+    ],
+    "glass": 128,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 1,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9706,
+    "grip": 0.9859,
+    "sev": 0.1175,
+    "end": 4.4342,
+    "soon": 7.8642,
+    "px": 579.6147,
+    "pz": -1674,
+    "ph": 0
+   }
+  ]
+ },
+ "car rear 45": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 45,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 87.1893,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 6.7257,
+    "soon": 7.7521,
+    "px": 575.5581,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 87.1893,
+    "z": [
+     0,
+     0.6762,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 2,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9366,
+    "grip": 0.9696,
+    "sev": 0.2536,
+    "end": 8.1923,
+    "soon": 11.958,
+    "px": 581.9604,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car tbone 45": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 45,
+  "mode": "front-side",
+  "events": [
+   [
+    1,
+    0,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 87.1893,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 6.7257,
+    "soon": 7.7521,
+    "px": 576.9831,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 87.1893,
+    "z": [
+     0,
+     0,
+     0,
+     0.6762
+    ],
+    "glass": 128,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 1,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9525,
+    "grip": 0.9772,
+    "sev": 0.1902,
+    "end": 8.4799,
+    "soon": 11.9635,
+    "px": 582.0426,
+    "pz": -1674,
+    "ph": 0
+   }
+  ]
+ },
+ "car offset 20": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 20,
+  "mode": "offset-rear",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 95.6047,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 2.5273,
+    "soon": 3.6917,
+    "px": 573.0968,
+    "pz": -1673.1629,
+    "ph": 1.7474
+   },
+   {
+    "hp": 95.6047,
+    "z": [
+     0,
+     0.2446,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 8,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9771,
+    "grip": 0.989,
+    "sev": 0.0917,
+    "end": 1.0697,
+    "soon": 4.7963,
+    "px": 577.7492,
+    "pz": -1674.012,
+    "ph": 1.7474
+   }
+  ]
+ },
+ "car offset 30": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 30,
+  "mode": "offset-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 1,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.4964,
+    "soon": 5.6194,
+    "px": 574.2431,
+    "pz": -1673.288,
+    "ph": 1.8376
+   },
+   {
+    "hp": 92.2294,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 8,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 3.5404,
+    "soon": 7.3757,
+    "px": 579.2314,
+    "pz": -1674.1324,
+    "ph": 1.8376
+   }
+  ]
+ },
+ "car offset 45": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 45,
+  "mode": "offset-rear",
+  "events": [
+   [
+    1,
+    0,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 87.1893,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 1,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 1,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.7232,
+    "grip": 0.6991,
+    "sev": 0.5071,
+    "end": 6.3378,
+    "soon": 8.4365,
+    "px": 575.6766,
+    "pz": -1673.4281,
+    "ph": 2.0253
+   },
+   {
+    "hp": 87.1893,
+    "z": [
+     0,
+     0.6762,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 8,
+    "bumpF": 0,
+    "bumpR": 2,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 8,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.7866,
+    "grip": 0.7296,
+    "sev": 0.2536,
+    "end": 6.7538,
+    "soon": 11.1809,
+    "px": 581.3223,
+    "pz": -1674.1393,
+    "ph": 1.6962
+   }
+  ]
+ },
+ "car head-on 20": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 20,
+  "mode": "head-on",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 95.6047,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 2.2067,
+    "soon": 3.3666,
+    "px": 572.9166,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 95.6047,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 1.4363,
+    "soon": 5.1192,
+    "px": 577.9434,
+    "pz": -1674,
+    "ph": -1.5708
+   }
+  ]
+ },
+ "car head-on 30": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 30,
+  "mode": "head-on",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.111,
+    "soon": 5.1335,
+    "px": 573.9974,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.1887,
+    "soon": 7.8621,
+    "px": 579.5481,
+    "pz": -1674,
+    "ph": -1.5708
+   }
+  ]
+ },
+ "car hatch>pickup 20": {
+  "kA": "hatch",
+  "kB": "pickup",
+  "mph": 20,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 94.2356,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0.6285,
+    "soon": 1.6772,
+    "px": 572.1272,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 96.9737,
+    "z": [
+     0,
+     0.2446,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9771,
+    "grip": 0.989,
+    "sev": 0.0917,
+    "end": 0,
+    "soon": 3.4255,
+    "px": 576.9725,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car hatch>bus 20": {
+  "kA": "hatch",
+  "kB": "bus",
+  "mph": 20,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.0842,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 0,
+    "soon": 0.7941,
+    "px": 568.6479,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 99.1251,
+    "z": [
+     0,
+     0.2446,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9771,
+    "grip": 0.989,
+    "sev": 0.0917,
+    "end": 0,
+    "soon": 0.7744,
+    "px": 576.0836,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car pickup>hatch 20": {
+  "kA": "pickup",
+  "kB": "hatch",
+  "mph": 20,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 96.9737,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 4.0667,
+    "soon": 5.0619,
+    "px": 574.0664,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 94.2356,
+    "z": [
+     0,
+     0.2446,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9771,
+    "grip": 0.989,
+    "sev": 0.0917,
+    "end": 3.2181,
+    "soon": 6.8013,
+    "px": 578.9139,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car bus>hatch 20": {
+  "kA": "bus",
+  "kB": "hatch",
+  "mph": 20,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    8.8453
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 99.1274,
+    "z": [
+     0.244,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9542,
+    "grip": 0.978,
+    "sev": 0.183,
+    "end": 6.5208,
+    "soon": 7.6772,
+    "px": 572.8969,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.1047,
+    "z": [
+     0,
+     0.244,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9771,
+    "grip": 0.989,
+    "sev": 0.0915,
+    "end": 5.8612,
+    "soon": 9.428,
+    "px": 580.3941,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car bolt>f150 20": {
+  "kA": "bolt",
+  "kB": "f150",
+  "mph": 20,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 94.9373,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 1.3551,
+    "soon": 2.5398,
+    "px": 572.1044,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 96.272,
+    "z": [
+     0,
+     0.2446,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9771,
+    "grip": 0.989,
+    "sev": 0.0917,
+    "end": 0.6013,
+    "soon": 4.2948,
+    "px": 577.4625,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car rav4>outback 20": {
+  "kA": "rav4",
+  "kB": "outback",
+  "mph": 20,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 95.4673,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 2.0199,
+    "soon": 3.1965,
+    "px": 572.8072,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 95.742,
+    "z": [
+     0,
+     0.2446,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9771,
+    "grip": 0.989,
+    "sev": 0.0917,
+    "end": 1.2607,
+    "soon": 4.9505,
+    "px": 577.8444,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car cmax>bolt 20": {
+  "kA": "cmax",
+  "kB": "bolt",
+  "mph": 20,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    8.8605
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 95.645,
+    "z": [
+     0.2446,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9541,
+    "grip": 0.978,
+    "sev": 0.1835,
+    "end": 2.2615,
+    "soon": 3.4166,
+    "px": 573.3561,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 95.5643,
+    "z": [
+     0,
+     0.2446,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9771,
+    "grip": 0.989,
+    "sev": 0.0917,
+    "end": 1.4882,
+    "soon": 5.1688,
+    "px": 577.9724,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car hatch>pickup 30": {
+  "kA": "hatch",
+  "kB": "pickup",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 89.8091,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 1.3545,
+    "soon": 2.5773,
+    "px": 572.6101,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 94.6498,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 1.5329,
+    "soon": 5.3257,
+    "px": 578.0655,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car hatch>bus 30": {
+  "kA": "hatch",
+  "kB": "bus",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 86.0056,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 0.241,
+    "soon": 1.2301,
+    "px": 568.4224,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 98.4533,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 0,
+    "soon": 1.3111,
+    "px": 576.177,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car pickup>hatch 30": {
+  "kA": "pickup",
+  "kB": "hatch",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 94.6498,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 6.6601,
+    "soon": 7.6699,
+    "px": 575.6101,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 89.8091,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 6.707,
+    "soon": 10.3985,
+    "px": 581.005,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car bus>hatch 30": {
+  "kA": "bus",
+  "kB": "hatch",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3505
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 98.4548,
+    "z": [
+     0.4173,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9218,
+    "grip": 0.9624,
+    "sev": 0.313,
+    "end": 10.3743,
+    "soon": 11.6305,
+    "px": 575.2289,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 86.0194,
+    "z": [
+     0,
+     0.4173,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9609,
+    "grip": 0.9812,
+    "sev": 0.1565,
+    "end": 10.6396,
+    "soon": 14.3732,
+    "px": 583.2874,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car bolt>f150 30": {
+  "kA": "bolt",
+  "kB": "f150",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.0496,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 2.7415,
+    "soon": 3.8882,
+    "px": 572.9161,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 93.4093,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 2.9148,
+    "soon": 6.6257,
+    "px": 578.8325,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car rav4>outback 30": {
+  "kA": "rav4",
+  "kB": "outback",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.9866,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 3.8313,
+    "soon": 4.8784,
+    "px": 573.8349,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.4723,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 3.9302,
+    "soon": 7.6076,
+    "px": 579.4015,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car cmax>bolt 30": {
+  "kA": "cmax",
+  "kB": "bolt",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.3007,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.1916,
+    "soon": 5.2082,
+    "px": 574.4518,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.1581,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 4.2642,
+    "soon": 7.9368,
+    "px": 579.5911,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car hatch>pickup 45": {
+  "kA": "hatch",
+  "kB": "pickup",
+  "mph": 45,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 83.1991,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 2.7704,
+    "soon": 3.9315,
+    "px": 573.4426,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 91.1795,
+    "z": [
+     0,
+     0.6762,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 2,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9366,
+    "grip": 0.9696,
+    "sev": 0.2536,
+    "end": 4.4168,
+    "soon": 8.1458,
+    "px": 579.7423,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car hatch>bus 45": {
+  "kA": "hatch",
+  "kB": "bus",
+  "mph": 45,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 76.9286,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 0.7456,
+    "soon": 1.881,
+    "px": 568.0785,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 97.45,
+    "z": [
+     0,
+     0.6762,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 2,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9366,
+    "grip": 0.9696,
+    "sev": 0.2536,
+    "end": 0,
+    "soon": 2.1203,
+    "px": 576.3907,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car pickup>hatch 45": {
+  "kA": "pickup",
+  "kB": "hatch",
+  "mph": 45,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 91.1795,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 10.4969,
+    "soon": 11.5643,
+    "px": 577.926,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 83.1991,
+    "z": [
+     0,
+     0.6762,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 2,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9366,
+    "grip": 0.9696,
+    "sev": 0.2536,
+    "end": 11.9635,
+    "soon": 15.7702,
+    "px": 584.1783,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car bus>hatch 45": {
+  "kA": "bus",
+  "kB": "hatch",
+  "mph": 45,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    20.073
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 97.4512,
+    "z": [
+     0.6759,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8733,
+    "grip": 0.9392,
+    "sev": 0.5069,
+    "end": 16.1586,
+    "soon": 17.5293,
+    "px": 578.7305,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 76.9393,
+    "z": [
+     0,
+     0.6759,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 2,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9366,
+    "grip": 0.9696,
+    "sev": 0.2535,
+    "end": 17.881,
+    "soon": 21.7522,
+    "px": 587.6586,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car bolt>f150 45": {
+  "kA": "bolt",
+  "kB": "f150",
+  "mph": 45,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 85.2442,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 4.8869,
+    "soon": 5.8938,
+    "px": 574.1469,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 89.1344,
+    "z": [
+     0,
+     0.6762,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 2,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9366,
+    "grip": 0.9696,
+    "sev": 0.2536,
+    "end": 6.3541,
+    "soon": 10.0997,
+    "px": 580.8792,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car rav4>outback 45": {
+  "kA": "rav4",
+  "kB": "outback",
+  "mph": 45,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 86.789,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 6.3474,
+    "soon": 7.3697,
+    "px": 575.3265,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 87.5896,
+    "z": [
+     0,
+     0.6762,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 2,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9366,
+    "grip": 0.9696,
+    "sev": 0.2536,
+    "end": 7.814,
+    "soon": 11.5755,
+    "px": 581.7378,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car cmax>bolt 45": {
+  "kA": "cmax",
+  "kB": "bolt",
+  "mph": 45,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    20.0809
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 87.3068,
+    "z": [
+     0.6762,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 2,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 1,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.8732,
+    "grip": 0.9391,
+    "sev": 0.5071,
+    "end": 6.8368,
+    "soon": 7.8644,
+    "px": 576.0334,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 87.0718,
+    "z": [
+     0,
+     0.6762,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 2,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9366,
+    "grip": 0.9696,
+    "sev": 0.2536,
+    "end": 8.3034,
+    "soon": 12.0703,
+    "px": 582.0257,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car hatch>bus tbone 30": {
+  "kA": "hatch",
+  "kB": "bus",
+  "mph": 30,
+  "mode": "front-side",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 86.0056,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 0.241,
+    "soon": 1.2301,
+    "px": 572.4224,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 98.4533,
+    "z": [
+     0,
+     0,
+     0,
+     0.4177
+    ],
+    "glass": 128,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9706,
+    "grip": 0.9859,
+    "sev": 0.1175,
+    "end": 0.4384,
+    "soon": 1.5098,
+    "px": 576.5725,
+    "pz": -1674,
+    "ph": 0
+   }
+  ]
+ },
+ "car f150>cmax tbone 30": {
+  "kA": "f150",
+  "kB": "cmax",
+  "mph": 30,
+  "mode": "front-side",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.3395,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 5.3015,
+    "soon": 6.2968,
+    "px": 575.5116,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 91.1194,
+    "z": [
+     0,
+     0,
+     0,
+     0.4177
+    ],
+    "glass": 128,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 1,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9706,
+    "grip": 0.9859,
+    "sev": 0.1175,
+    "end": 5.4393,
+    "soon": 9.0163,
+    "px": 580.2399,
+    "pz": -1674,
+    "ph": 0
+   }
+  ]
+ },
+ "car rear 30 60fps": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.111,
+    "soon": 5.0409,
+    "px": 573.9974,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.2294,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 4.1887,
+    "soon": 7.5169,
+    "px": 579.5481,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car tbone 30 60fps": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 30,
+  "mode": "front-side",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.111,
+    "soon": 5.0409,
+    "px": 575.4224,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.2294,
+    "z": [
+     0,
+     0,
+     0,
+     0.4177
+    ],
+    "glass": 128,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 1,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9706,
+    "grip": 0.9859,
+    "sev": 0.1175,
+    "end": 4.4342,
+    "soon": 7.5427,
+    "px": 579.6147,
+    "pz": -1674,
+    "ph": 0
+   }
+  ]
+ },
+ "car rear 30 240fps": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 30,
+  "mode": "front-rear",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.1106,
+    "soon": 5.1721,
+    "px": 573.9997,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.2294,
+    "z": [
+     0,
+     0.4177,
+     0,
+     0
+    ],
+    "glass": 4,
+    "lamps": 12,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 1,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9608,
+    "grip": 0.9812,
+    "sev": 0.1566,
+    "end": 4.1886,
+    "soon": 8.0061,
+    "px": 579.5565,
+    "pz": -1674,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "car tbone 30 240fps": {
+  "kA": "sedan",
+  "kB": "sedan",
+  "mph": 30,
+  "mode": "front-side",
+  "events": [
+   [
+    1,
+    0,
+    13.3608
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 92.2294,
+    "z": [
+     0.4177,
+     0,
+     0,
+     0
+    ],
+    "glass": 1,
+    "lamps": 3,
+    "tyres": 0,
+    "bumpF": 1,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9217,
+    "grip": 0.9624,
+    "sev": 0.3133,
+    "end": 4.1106,
+    "soon": 5.1721,
+    "px": 575.4247,
+    "pz": -1674,
+    "ph": 1.5708
+   },
+   {
+    "hp": 92.2294,
+    "z": [
+     0,
+     0,
+     0,
+     0.4177
+    ],
+    "glass": 128,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 1,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9706,
+    "grip": 0.9859,
+    "sev": 0.1175,
+    "end": 4.4432,
+    "soon": 8.0071,
+    "px": 579.6276,
+    "pz": -1674,
+    "ph": 0
+   }
+  ]
+ },
+ "drop sedan 0.5": {
+  "kind": "sedan",
+  "hM": 0.5,
+  "fwd": 0,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 0,
+    "soon": -1,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 1": {
+  "kind": "sedan",
+  "hM": 1,
+  "fwd": 0,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 0,
+    "soon": -1,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 2": {
+  "kind": "sedan",
+  "hM": 2,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    3.1688
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0.0257
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9982,
+    "grip": 0.9991,
+    "sev": 0.0072,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 3": {
+  "kind": "sedan",
+  "hM": 3,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    3.9
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0.0538
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9962,
+    "grip": 0.9982,
+    "sev": 0.0151,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 4": {
+  "kind": "sedan",
+  "hM": 4,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    4.485
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0.0763
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9946,
+    "grip": 0.9974,
+    "sev": 0.0215,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 6": {
+  "kind": "sedan",
+  "hM": 6,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    5.5575
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 97.3,
+    "z": [
+     0,
+     0,
+     0,
+     0.1176
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9917,
+    "grip": 0.996,
+    "sev": 0.0331,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 8": {
+  "kind": "sedan",
+  "hM": 8,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    6.3862
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.6167,
+    "z": [
+     0,
+     0,
+     0,
+     0.1495
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9895,
+    "grip": 0.995,
+    "sev": 0.042,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 12": {
+  "kind": "sedan",
+  "hM": 12,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    7.8487
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 87.1167,
+    "z": [
+     0,
+     0,
+     0,
+     0.2057
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9855,
+    "grip": 0.9931,
+    "sev": 0.0579,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 20": {
+  "kind": "sedan",
+  "hM": 20,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    10.1888
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 76.7167,
+    "z": [
+     0,
+     0,
+     0,
+     0.2957
+    ],
+    "glass": 64,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9792,
+    "grip": 0.99,
+    "sev": 0.0832,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop bus 8": {
+  "kind": "bus",
+  "hM": 8,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    6.3375
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.8333,
+    "z": [
+     0,
+     0,
+     0,
+     0.1476
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9896,
+    "grip": 0.995,
+    "sev": 0.0415,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop f150 8": {
+  "kind": "f150",
+  "hM": 8,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    6.3862
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.6167,
+    "z": [
+     0,
+     0,
+     0,
+     0.1495
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9895,
+    "grip": 0.995,
+    "sev": 0.042,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop bolt 8": {
+  "kind": "bolt",
+  "hM": 8,
+  "fwd": 0,
+  "events": [
+   [
+    0,
+    -1,
+    6.435
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 93.4,
+    "z": [
+     0,
+     0,
+     0,
+     0.1513
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9894,
+    "grip": 0.9949,
+    "sev": 0.0426,
+    "end": 0,
+    "soon": 0,
+    "px": 576,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 6 nose": {
+  "kind": "sedan",
+  "hM": 6,
+  "fwd": 20,
+  "events": [
+   [
+    0,
+    -1,
+    5.46
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 97.7333,
+    "z": [
+     0,
+     0,
+     0,
+     0.1138
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.992,
+    "grip": 0.9962,
+    "sev": 0.032,
+    "end": 5.6986,
+    "soon": 8.623,
+    "px": 587.7405,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "drop sedan 6 tail": {
+  "kind": "sedan",
+  "hM": 6,
+  "fwd": 20,
+  "events": [
+   [
+    0,
+    -1,
+    5.3137
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 98.3833,
+    "z": [
+     0,
+     0,
+     0,
+     0.1082
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0,
+    "scrR": 0,
+    "power": 0.9924,
+    "grip": 0.9963,
+    "sev": 0.0304,
+    "end": 5.9794,
+    "soon": 8.8924,
+    "px": 587.8643,
+    "pz": -1698,
+    "ph": 1.5708
+   }
+  ]
+ },
+ "scrape 30 2": {
+  "mph": 30,
+  "deg": 2,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0396,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 12.0491,
+    "soon": -1,
+    "px": 590.9929,
+    "pz": -1693.3381,
+    "ph": 0.0352
+   }
+  ]
+ },
+ "scrape 30 5": {
+  "mph": 30,
+  "deg": 5,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.1282,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 11.7065,
+    "soon": -1,
+    "px": 590.9998,
+    "pz": -1693.5001,
+    "ph": 0.0322
+   }
+  ]
+ },
+ "scrape 60 2": {
+  "mph": 60,
+  "deg": 2,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.2686,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 24.8484,
+    "soon": -1,
+    "px": 590.9901,
+    "pz": -1685.4738,
+    "ph": 0.0364
+   }
+  ]
+ },
+ "scrape 60 5": {
+  "mph": 60,
+  "deg": 5,
+  "events": [],
+  "cars": [
+   {
+    "hp": 100,
+    "z": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0375,
+    "scrR": 0,
+    "power": 1,
+    "grip": 1,
+    "sev": 0,
+    "end": 24.7385,
+    "soon": -1,
+    "px": 590.7689,
+    "pz": -1685.679,
+    "ph": -0.0599
+   }
+  ]
+ },
+ "scrape 60 8": {
+  "mph": 60,
+  "deg": 8,
+  "events": [
+   [
+    0,
+    -1,
+    3.7302
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 98.9046,
+    "z": [
+     0.0473,
+     0,
+     0.0166,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0563,
+    "scrR": 0,
+    "power": 0.99,
+    "grip": 0.9952,
+    "sev": 0.0401,
+    "end": 24.1985,
+    "soon": 26.1819,
+    "px": 590.5804,
+    "pz": -1685.9901,
+    "ph": -0.0933
+   }
+  ]
+ },
+ "scrape 60 15": {
+  "mph": 60,
+  "deg": 15,
+  "events": [
+   [
+    0,
+    -1,
+    6.9372
+   ]
+  ],
+  "cars": [
+   {
+    "hp": 94.0943,
+    "z": [
+     0.1707,
+     0,
+     0.0597,
+     0
+    ],
+    "glass": 0,
+    "lamps": 0,
+    "tyres": 0,
+    "bumpF": 0,
+    "bumpR": 0,
+    "doorL": 0,
+    "doorR": 0,
+    "hood": 0,
+    "wheelOff": 0,
+    "scrL": 0.0433,
+    "scrR": 0,
+    "power": 0.9638,
+    "grip": 0.9826,
+    "sev": 0.1448,
+    "end": 22.7211,
+    "soon": 25.3372,
+    "px": 590.333,
+    "pz": -1686.8056,
+    "ph": -0.152
+   }
+  ]
+ },
+ "six hits 25": [
+  {
+   "hit": 1,
+   "events": [
+    [
+     0,
+     -1,
+     11.1102
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 87.8347,
+     "z": [
+      0.3312,
+      0,
+      0,
+      0
+     ],
+     "glass": 0,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 1,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 0,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.9379,
+     "grip": 0.9702,
+     "sev": 0.2484,
+     "end": 0.2204,
+     "soon": 0.7001,
+     "px": 589.4962,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 2,
+   "events": [
+    [
+     0,
+     -1,
+     11.1102
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 75.6693,
+     "z": [
+      0.6239,
+      0,
+      0,
+      0
+     ],
+     "glass": 1,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 1,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.883,
+     "grip": 0.9438,
+     "sev": 0.468,
+     "end": 0.2204,
+     "soon": 0.7001,
+     "px": 589.4962,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 3,
+   "events": [
+    [
+     0,
+     -1,
+     11.1102
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 63.504,
+     "z": [
+      0.8828,
+      0,
+      0,
+      0
+     ],
+     "glass": 2,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 1,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8345,
+     "grip": 0.9205,
+     "sev": 0.6621,
+     "end": 0.2204,
+     "soon": 0.7001,
+     "px": 589.4962,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 4,
+   "events": [
+    [
+     0,
+     -1,
+     11.1102
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 51.3386,
+     "z": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "glass": 2,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 1,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8125,
+     "grip": 0.91,
+     "sev": 0.75,
+     "end": 0.2204,
+     "soon": 0.7001,
+     "px": 589.4962,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 5,
+   "events": [
+    [
+     0,
+     -1,
+     11.1102
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 39.1733,
+     "z": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "glass": 2,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 1,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8125,
+     "grip": 0.91,
+     "sev": 0.75,
+     "end": 0.2204,
+     "soon": 0.7001,
+     "px": 589.4962,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 6,
+   "events": [
+    [
+     0,
+     -1,
+     11.1102
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 27.0079,
+     "z": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "glass": 2,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 1,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8125,
+     "grip": 0.91,
+     "sev": 0.75,
+     "end": 0.2204,
+     "soon": 0.7001,
+     "px": 589.4962,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  }
+ ],
+ "six hits 45 bus": [
+  {
+   "hit": 1,
+   "events": [
+    [
+     0,
+     -1,
+     20.073
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 74.3905,
+     "z": [
+      0.6759,
+      0,
+      0,
+      0
+     ],
+     "glass": 1,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 0,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8733,
+     "grip": 0.9392,
+     "sev": 0.5069,
+     "end": 0.6495,
+     "soon": 1.3046,
+     "px": 586.4137,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 2,
+   "events": [
+    [
+     0,
+     -1,
+     20.073
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 48.781,
+     "z": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "glass": 2,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 0,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8125,
+     "grip": 0.91,
+     "sev": 0.75,
+     "end": 0.6495,
+     "soon": 1.3046,
+     "px": 586.4137,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 3,
+   "events": [
+    [
+     0,
+     -1,
+     20.073
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 23.1715,
+     "z": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "glass": 2,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 0,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8125,
+     "grip": 0.91,
+     "sev": 0.75,
+     "end": 0.6495,
+     "soon": 1.3046,
+     "px": 586.4137,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 4,
+   "events": [
+    [
+     0,
+     -1,
+     20.073
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 0,
+     "z": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "glass": 2,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 0,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8125,
+     "grip": 0.91,
+     "sev": 0.75,
+     "end": 0.6495,
+     "soon": 1.3046,
+     "px": 586.4137,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 5,
+   "events": [
+    [
+     0,
+     -1,
+     20.073
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 0,
+     "z": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "glass": 2,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 0,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8125,
+     "grip": 0.91,
+     "sev": 0.75,
+     "end": 0.6495,
+     "soon": 1.3046,
+     "px": 586.4137,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  },
+  {
+   "hit": 6,
+   "events": [
+    [
+     0,
+     -1,
+     20.073
+    ]
+   ],
+   "cars": [
+    {
+     "hp": 0,
+     "z": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "glass": 2,
+     "lamps": 3,
+     "tyres": 0,
+     "bumpF": 2,
+     "bumpR": 0,
+     "doorL": 0,
+     "doorR": 0,
+     "hood": 0,
+     "wheelOff": 0,
+     "scrL": 0,
+     "scrR": 0,
+     "power": 0.8125,
+     "grip": 0.91,
+     "sev": 0.75,
+     "end": 0.6495,
+     "soon": 1.3046,
+     "px": 586.4137,
+     "pz": -1686,
+     "ph": 1.5708
+    }
+   ]
+  }
+ ]
+}

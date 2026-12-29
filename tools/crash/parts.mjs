@@ -108,7 +108,8 @@ for (let k = 0; k < 14 && !got; k++) {
 check(got && got.wheelOff === 1 && got.tyres === 1, 'a very hard corner hit takes the front-left wheel (tyre bit alone)', JSON.stringify(got && { wheelOff: got.wheelOff, tyres: got.tyres }));
 parts = await T('loose');
 check(parts.some((p) => p.kind === 3), 'a wheel is in the road, bounding away');
-const wm = await G((g) => { const c = window.__t.c; g.step(2); return Array.from(c.wmat.slice(0, 16)); });
+// (It is off for the car itself at once; it is seen to go when the metal has done folding, a tenth of a second later: ent/crumple.ts.)
+const wm = await G((g) => { const c = window.__t.c; g.step(12); return Array.from(c.wmat.slice(0, 16)); });
 check(Math.abs(wm[0]) < 0.01 && Math.abs(wm[5]) < 0.01, 'the car shows no wheel at that corner', `scale ${wm[0].toFixed(4)}`);
 // drag test: the damaged car and an undamaged twin, same throttle, over a stretch short enough to stay clear of walls.
 const run = await G((g) => {

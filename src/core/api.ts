@@ -139,6 +139,8 @@ export interface Vehicle {
   lent?: boolean;
   /** Half length and half width of the collision box, meters. */
   readonly hl: number; readonly hw: number;
+  /** In a crash, and for most of a second after: where the body is drawn, from (x, z), and its nod and lean on top of pitch and roll (ent/crumple.ts). For things drawn on the car; nothing else may read them. */
+  readonly offX?: number; readonly offZ?: number; readonly tip?: number; readonly lean?: number;
   /** How far left of the middle line the driver sits, meters (the model's seat). */
   readonly seatX?: number;
   /** Where a person stands to use a door. side: -1 = left (driver), +1 = right. */
@@ -276,6 +278,12 @@ export interface HudApi {
 export interface GameEvents {
   /** A vehicle hit something hard. speed = closing speed in m/s. */
   impact: { vehicle: Vehicle; speed: number; other: Vehicle | null; x: number; z: number };
+  /** A tyre burst in a crash (ent/vehicle.ts). x, z: where the car was hit. */
+  tyreBurst: { vehicle: Vehicle; x: number; z: number };
+  /** Metal dragged along something (ent/vehicle.ts), announced at most four times a second a car; speed in m/s along it. Only for the sound. */
+  scrape: { vehicle: Vehicle; x: number; z: number; speed: number };
+  /** A door, bonnet, bumper or wheel has come off a car (ent/vehicle.ts): where, and how heavy a thing it is, 0 to 1. Only for the sound of it hitting the road. */
+  partDrop: { x: number; z: number; heavy: number };
   enter: { vehicle: Vehicle };
   exit: { vehicle: Vehicle };
   propBreak: { prop: Prop; vx: number; vz: number };

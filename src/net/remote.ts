@@ -24,12 +24,16 @@ import { RNG, angleDiff, clamp } from '../core/util';
 import { SPECS, baseKind, isBoatKind, kindFrom, type VehicleKind } from '../ent/vehicleSpecs';
 import type { Boat, BoatKind } from '../ent/boat';
 import { trainRemote } from '../world/train';
-import { DAMAGE_WRECK, POSES, RAG_FLOATS, stepHealth, PlayerEvent, PlayerFlag, PlayerMode, type PlayerState } from './protocol';
+import { DAMAGE_WRECK, DENT_AT, DENT_MARK, DMG_MARK, PLAYER_STATE_BYTES, POSES, RAG_FLOATS, stepHealth, PlayerEvent, PlayerFlag, PlayerMode, type PlayerState } from './protocol';
 import { groundAt } from '../world/plan';
 import { charCar } from '../ent/weapons';
-import { CarDamage, DAMAGE_BYTES, unpack } from '../ent/carDamage';
+import { damageOf, type CarDamage } from '../ent/carDamage';
+import { DENTS_UNKNOWN, dentsLength } from '../ent/dents';
+import type { TownDents } from './dents';
 import { SAYS, nameText } from './names';
 
+/** What stands for a car's dents when none have been told of (ent/dentWire.ts). */
+const NOT_KNOWN = Uint8Array.of(DENTS_UNKNOWN, 0, 0);
 /** How far in the past the others are shown, ms. A little over one send interval, so there is nearly always a frame on each side. */
 export const INTERP_MS = 130;
 /** The longest a late frame is covered for by carrying on along the last velocity, ms. (Was 150: shorter than one lost packet's stall.) */
@@ -165,6 +169,7 @@ function drawTag(cv: HTMLCanvasElement, text: string, say = false, paused = fals
   return w / TAG_H;
 }
 
+
 export class Remote {
   /** Smoothed, as drawn this frame. */
   x = 0; y = 0; z = 0; h = 0;
@@ -207,26 +212,48 @@ export class Remote {
   rideBus = 0;
   /** How bent the car they are driving is, in the 16 steps of the wire (0 on foot). */
   damage = 0;
-  /** Nov 23: their car's dents, glass, lamps, bumpers and tyres as their state frames' tail says (ent/carDamage.ts). */
-  readonly dmgTail = new Uint8Array(DAMAGE_BYTES);
-  hasDmg = false;
-  private dmgShown = new Uint8Array(DAMAGE_BYTES);
+  /** What puts damage on the cars shown here (dents.ts), once it has been fetched; until then they are shown whole. */
+  static dents: TownDents | null = null;
+  /**
+   * Nov 23: their car's dents, glass, lamps, bumpers and tyres as their state frames' tail says (ent/carDamage.ts), and since
+   * Dec 24 the dents themselves behind it, as they came (ent/dentWire.ts); three bytes that say "not known" from an older page.
+   */
+  private dmg: Uint8Array | null = null;
+  private dmgNew = false;
+  private dmgDue = 0;
   private dmgCar: Vehicle | null = null;
-  /** Put the tail's damage on the car shown for them (only when it changes, or the car is a new one). */
-  private showCarDamage(car: Vehicle, g: Game): void {
-    let same = car === this.dmgCar;
-    for (let i = 0; same && i < DAMAGE_BYTES; i++) if (this.dmgTail[i] !== this.dmgShown[i]) same = false;
-    if (same || car.wreck) return;
-    const fresh = car !== this.dmgCar;
-    this.dmgCar = car; this.dmgShown.set(this.dmgTail);
-    const host = car as unknown as { dmg: CarDamage | null };
-    if (!('dmg' in host)) return;
-    if (this.dmgTail.every((b) => b === 0)) { host.dmg = null; return; }
-    const d = host.dmg ?? (host.dmg = new CarDamage());
-    const dropped = unpack(d, new DataView(this.dmgTail.buffer), 0);
-    // (A car first shown already without its bumper does not drop one in the road here.)
-    const v = g.vehicles as unknown as { showDamage?: (v: Vehicle, dropped: number) => void };
-    if (dropped && !fresh) v.showDamage?.(car, dropped);
+  /** A state frame's tail, if it has one. */
+  hearDamage(buf: ArrayBuffer, now: number): void {
+    if (buf.byteLength < DENT_AT) return;
+    const u = new Uint8Array(buf);
+    // (Bytes that are not dents are as if none had been sent; anything behind them is not kept.)
+    const o = PLAYER_STATE_BYTES + 1, was = this.dmg, from = DENT_AT + 1, long = u[DENT_AT] === DENT_MARK ? dentsLength(u, from) : 0, more = long > 0;
+    if (u[o - 1] !== DMG_MARK) return;
+    let same = was !== null, any = 0;
+    for (let i = 0; i < 8; i++) { any |= u[o + i]; if (was && was[i] !== u[o + i]) same = false; }
+    // (Dents come only now and then: without them those told of last still hold, unless all is well again.)
+    const src = more ? u.subarray(from, from + long) : was && any ? was.subarray(8) : NOT_KNOWN;
+    if (same && (!more || (long === was!.length - 8 && src.every((b, i) => b === was![8 + i])))) return;
+    const b = this.dmg = new Uint8Array(8 + src.length);
+    b.set(u.subarray(o, o + 8)); b.set(src, 8);
+    // Shown when the crash is: as far in the past as they are.
+    if (!this.dmgNew) this.dmgDue = now + INTERP_MS;
+    this.dmgNew = true;
+  }
+  /** Put it on the car shown for them (only when it changes, or the car is a new one: that is simply seen that way). */
+  private showCarDamage(car: Vehicle, now: number): void {
+    const to = Remote.dents, fresh = car !== this.dmgCar;
+    if (to === null || this.dmg === null || car.wreck || (!fresh && (!this.dmgNew || now < this.dmgDue))) return;
+    this.dmgCar = car; this.dmgNew = false;
+    to.put(car, this.dmg, !fresh);
+  }
+  /** The car they got out of last, and its damage. */
+  left: { d: CarDamage | null; kind: VehicleKind; at: number } | null = null;
+  /** The damage of the car they have just got out of, or are in, if it is one of this kind (cars.ts, the host standing it for the town). */
+  leftDamage(kind: VehicleKind, now: number): CarDamage | null {
+    const v = this.car, l = this.left;
+    if (v) return baseKind(v.spec.kind) === baseKind(kind) ? damageOf(v) : null;
+    return l && now - l.at < 15000 && baseKind(l.kind) === baseKind(kind) ? l.d : null;
   }
   /** Stage 3, step 3 (fight.ts): the health they last told of, whether they are dead until they say otherwise, and the counts. */
   health = 100;
@@ -626,7 +653,7 @@ export class Remote {
       // Stage 3, step 4: as bent as its owner's browser says, which is what makes it steam, smoke and burn here.
       showDamage(car, c.damage);
       this.damage = c.damage;
-      if (this.hasDmg) this.showCarDamage(car, g);
+      this.showCarDamage(car, now);
       if (!car.wreck) car.color = c.color;
       else car.driver = null;
       // Their Garage (game/looks.ts): the finish goes with their own paint; rims and horn with any car they drive.
@@ -704,6 +731,7 @@ export class Remote {
     const v = this.car;
     if (!v || isBoatKind(v.spec.kind)) { this.drop(); return; }
     this.endCoast();
+    this.left = { d: damageOf(v), kind: v.spec.kind, at: now };
     this.coast = { v, at: now, sp: v.vx * Math.sin(v.h) + v.vz * Math.cos(v.h) };
     v.driver = null;
     this.car = null;
@@ -719,6 +747,8 @@ export class Remote {
     for (const o of g.vehicles.list) {
       // (An older host stands an F-150 as the pickup it takes it for: baseKind.)
       if (baseKind(o.spec.kind) === baseKind(v.spec.kind) && !o.removed && Math.abs(o.x - v.x) + Math.abs(o.z - v.z) < COAST_TWIN) {
+        // (An older host does not tell of its dents: they go over from this one.)
+        if (o.shared && o.color === v.color && Math.abs(o.x - v.x) + Math.abs(o.z - v.z) < 2.5 && damageOf(o) === null) Remote.dents?.handOn(damageOf(v), o);
         Remote.coasts.twinned++; this.endCoast(); return;
       }
     }

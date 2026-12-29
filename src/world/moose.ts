@@ -588,10 +588,10 @@ export class Moose implements WorldPart {
       c.t += dt;
       if (v.removed || v.sunk || c.t > 240 || v.health > 99) { this.group.remove(c.mesh); c.mesh.geometry.dispose(); this.cracks.splice(i, 1); continue; }
       const H = v.spec.height, L = v.spec.length;
-      this._e.set(-v.pitch, v.h, v.roll);
+      this._e.set(-(v.pitch + (v.tip ?? 0)), v.h, v.roll + (v.lean ?? 0));
       c.mesh.quaternion.setFromEuler(this._e);
       this._v.set(0, H * 0.8, L * 0.11).applyQuaternion(c.mesh.quaternion);
-      c.mesh.position.set(v.x + this._v.x, v.y + this._v.y, v.z + this._v.z);
+      c.mesh.position.set(v.x + (v.offX ?? 0) + this._v.x, v.y + this._v.y, v.z + (v.offZ ?? 0) + this._v.z);
       c.mesh.rotateX(-1.0);
       c.mesh.scale.set(v.hw * 1.5, 0.62, 1);
     }

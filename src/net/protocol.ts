@@ -402,6 +402,12 @@ export function readRagTail(buf: ArrayBuffer, s: PlayerState, out: Float32Array)
 //   34 mark u8 (DMG_MARK)  35..42 the damage
 export const DMG_MARK = 0xd4;
 export const DMG_TAIL_BYTES = 9;
+// Behind that (Dec 24), now and then: a mark and the dents themselves (ent/dentWire.ts), up to 39 bytes, so 83 in all. An older page
+// reads the nine and stops; whatever is added behind the dents one day, this page does not look at.
+//   43 mark u8 (DENT_MARK)  44.. the dents
+export const DENT_MARK = 0xd5;
+/** Where that mark stands in the frame, and the longest frame there is. */
+export const DENT_AT = PLAYER_STATE_BYTES + DMG_TAIL_BYTES, DENT_FRAME_MAX = DENT_AT + 40;
 
 /** Write the damage after a state frame already encoded in `buf` (PLAYER_STATE_BYTES + DMG_TAIL_BYTES long). */
 export function writeDmgTail(buf: ArrayBuffer, bytes: Uint8Array): void {
@@ -423,7 +429,8 @@ export function readDmgTail(buf: ArrayBuffer, out: Uint8Array): boolean {
 export const PLAYER_EVENT_BYTES = 4;
 // (Stage 3, step 3 adds longer events with the same first four bytes: see "Weapons between players" below. A page that
 // does not know a code ignores the event, so they needed no new version.)
-export const PlayerEvent = { Horn: 1, Wave: 2, Shout: 3, Fire: 4, Rocket: 5, Blast: 6, Vital: 7, Prop: 8, Held: 9, Crew: 10, Job: 11, Ride: 12, Seats: 13, Look: 14, Emote: 15, Race: 16, Pursuit: 17, Derby: 18, Fireworks: 19, Duck: 20, Chat: 21, Cab: 22, Built: 23, Coop: 24, Convoy: 25, Store: 26, Snow: 27, Splash: 28, Flame: 29 } as const;
+export const PlayerEvent = { Horn: 1, Wave: 2, Shout: 3, Fire: 4, Rocket: 5, Blast: 6, Vital: 7, Prop: 8, Held: 9, Crew: 10, Job: 11, Ride: 12, Seats: 13, Look: 14, Emote: 15, Race: 16, Pursuit: 17, Derby: 18, Fireworks: 19, Duck: 20, Chat: 21, Cab: 22, Built: 23, Coop: 24, Convoy: 25, Store: 26, Snow: 27, Splash: 28, Flame: 29, Dents: 30 } as const;
+// Dents (Dec 24), 6 + 8 + 3 to 39 bytes: the damage of a car nobody in town is driving. Its bytes are in net/dents.ts, which is not in the opening download.
 // Emote (4 bytes): [kind, id, 15, emote id] (game/emotes.ts EMOTES; 0 = stopped). Sent when a player starts or stops one,
 // and again every few seconds while a looping one runs, for anybody who arrives. Relayed unread by the service; a page
 // that does not know code 15 hands it to the weapons code, which ignores codes it does not know: no new version.

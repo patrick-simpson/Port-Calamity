@@ -24,6 +24,8 @@ import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import type { Blip } from '../ui/hud';
 import type { VehicleKind } from '../ent/vehicleSpecs';
+import { foldAt } from '../ent/dents';
+import { pinTo } from '../ent/occupants';
 import { CarDamage, damageOf, dent, partCaps, pack, unpack, DAMAGE_BYTES } from '../ent/carDamage';
 import { DERBY } from '../world/places';
 import { groundAt } from '../world/plan';
@@ -31,6 +33,9 @@ import { RNG, TAU } from '../core/util';
 import { save } from './save';
 import { taper } from './activities';
 import type { Markers, Pt } from './script';
+
+/** A car's zones as they were before the latest news of them. */
+const ZONES = new Float32Array(4);
 
 export const JOIN_S = 30;
 export const ROUND_S = 240;
@@ -115,7 +120,8 @@ interface VehiclesX {
   ghost(kind: VehicleKind, color: number): Vehicle;
   unghost(v: Vehicle): void;
   ghostPose(v: Vehicle, x: number, y: number, z: number, h: number, pitch: number, roll: number, steer: number, speed: number, braking: boolean, reversing: boolean, dt: number): void;
-  showDamage(v: Vehicle, dropped: number): void;
+  showDamage(v: Vehicle, dropped: number, burst?: number, was?: ArrayLike<number>): void;
+  brace(v: Vehicle): void;
   wake(v: Vehicle): void;
 }
 
@@ -320,12 +326,19 @@ export class Derby {
     const c = v as unknown as { dmg: CarDamage | null };
     if (!('dmg' in c)) return;
     const d = c.dmg ?? (c.dmg = new CarDamage());
-    for (let i = 0; i < 3; i++) { const a = rng.next() * TAU; dent(d, Math.sin(a) * v.hw, Math.cos(a) * v.hl, v.hl, v.hw, 6 + rng.next() * 30 * k, () => rng.next()); }
+    for (let i = 0; i < 3; i++) { const a = rng.next() * TAU, x = Math.sin(a) * v.hw, z = Math.cos(a) * v.hl, sp = 6 + rng.next() * 30 * k; dent(d, x, z, v.hl, v.hw, sp, () => rng.next()); foldAt(d.dents, x, z, v.hl, v.hw, sp * 0.6); }
     d.scrL = rng.next() * 0.6; d.scrR = rng.next() * 0.6;
     v.health = 100;
   }
 
   // ── The network's ──────────────────────────────────────────────────────────
+
+  /** The locals this browser drives in a derby its player has called for, with somebody else in town: their dents are its to tell (net/dents.ts). */
+  eachLocal(fn: (n: number, v: Vehicle) => void): void {
+    if (this.amCaller && this.phase !== 'idle' && !this.watching) for (const e of this.ents.values()) if (e.ai && e.car) fn(e.id - AI_BASE, e.car);
+  }
+  /** One of them, as shown here in a derby that `from` called; null when there is none. */
+  localCar(from: number, n: number): Vehicle | null { return from === this.caller && !this.amCaller && this.phase !== 'idle' ? this.ents.get(AI_BASE + n)?.car ?? null : null; }
 
   got(from: number, m: DerbyWire): void {
     this.stats.got++;
@@ -376,9 +389,12 @@ export class Derby {
         const e = this.ents.get(AI_BASE + m.bytes[o]);
         const host = e?.car as unknown as { dmg: CarDamage | null } | undefined;
         if (!e || !host || !('dmg' in host)) continue;
-        const d = host.dmg ?? (host.dmg = new CarDamage());
-        const dropped = unpack(d, dv, o + 1);
-        if (dropped) { this.vx.showDamage(e.car!, dropped); this.stats.bumpers++; }
+        const first = !host.dmg;
+        if (!first) { this.vx.brace(e.car!); ZONES.set(host.dmg!.z); }
+        const d = host.dmg ?? (host.dmg = new CarDamage()), flat = d.tyres;
+        const dropped = unpack(d, dv, o + 1), burst = first ? 0 : d.tyres & ~flat & ~d.wheelOff;
+        if (!first) this.vx.showDamage(e.car!, dropped, burst, ZONES); else if (dropped) this.vx.showDamage(e.car!, dropped, burst);
+        if (dropped) this.stats.bumpers++;
       }
     } else if (m.kind === DK.Stat) {
       const e = this.ents.get(from);
@@ -463,12 +479,14 @@ export class Derby {
     v.health = Math.max(FLOOR, v.health - (speed - 3) * EXTRA * k);
     const c = v as unknown as { dmg: CarDamage | null };
     if ('dmg' in c && speed > 5) {
-      const d = c.dmg ?? (c.dmg = new CarDamage());
+      const d = c.dmg ?? (c.dmg = new CarDamage()), flat = d.tyres;
       const dx = x - v.x, dz = z - v.z, s = Math.sin(v.h), co = Math.cos(v.h);
       const r = dent(d, dx * co - dz * s, dx * s + dz * co, v.hl, v.hw, speed * 1.35, Math.random, partCaps(v.spec.kind));
+      // (The crash itself has drawn its dent; this only deepens it.)
+      foldAt(d.dents, dx * co - dz * s, dx * s + dz * co, v.hl, v.hw, speed * 0.5);
       // (Doors, the bonnet and wheels fly off too: the pieces go into the dirt on every screen, from the damage bytes.)
+      if (r.dropped || r.tyre) this.vx.showDamage(v, r.dropped, r.tyre ? d.tyres & ~flat : 0);
       if (r.dropped) {
-        this.vx.showDamage(v, r.dropped);
         this.stats.bumpers++;
         if (this.clk - this.paAt > 5000) this.pa(pick(r.dropped & 3 ? PA.bumper : PA.part).replace(/\{n\}/g, String(e.num)));
       }
@@ -853,8 +871,7 @@ export class Derby {
         e.plates = grp;
       }
       e.plates.visible = true;
-      e.plates.position.set(v.x, v.y, v.z);
-      e.plates.rotation.set(-v.pitch, v.h, v.roll);
+      pinTo(e.plates, v);
     }
   }
 

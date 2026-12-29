@@ -159,6 +159,10 @@ const _v = new THREE.Vector3();
 /** Vertices poured, or read, between two yields (core/slices.ts): about half a millisecond's worth. */
 const PIECE = 1500;
 
+/** Kinds whose sides are a few big flat panels, too few points for a dent to show, with the first level that is so; and how far from the middle (m) their skin is. */
+const BIG_PANELS: Partial<Record<VehicleKind, number>> = { engine: 0, bus: 2 };
+const SKIN = 1.1, ACROSS = 0.36;
+
 /** Several primitives poured into one geometry. */
 class Bin {
   pos: number[] = []; nor: number[] = []; col: number[] = []; pbr: number[] = []; idx: number[] = []; uv: number[] = [];
@@ -195,6 +199,64 @@ class Bin {
       const a = base + (ix ? ix.getX(i) : i), b = base + (ix ? ix.getX(i + 1) : i + 1), d = base + (ix ? ix.getX(i + 2) : i + 2);
       if (flip) this.idx.push(a, d, b); else this.idx.push(a, b, d);
     }
+  }
+
+  /**
+   * Big flat sides in smaller pieces: a panel four corners big has nothing in its middle for a dent to push in (dents.ts).
+   * On the skin (|x| over SKIN) every edge longer than ACROSS along the car is cut, at the same upright planes whatever the
+   * layer, so the layers of a side bend alike. Two faces that share an edge cut it at the same place, so no gap opens, and
+   * an undented car looks the same as before. Tall panels are cut at level planes too, `up` apart; the dark plates a
+   * centimeter behind the shutters are marked (lamp class -1, which is no lamp), for the dents to push them in farther.
+   */
+  *slice(up: number): Slices<void> {
+    const p = this.pos, lists: [number[], number][] = [[p, 3], [this.nor, 3], [this.col, this.alpha ? 4 : 3], [this.pbr, 3], [this.uv, 2]];
+    // The tall panels: the corners of each, and what is cut from it, under how high and how long it is and whether it is such a plate.
+    const tall = new Map<number, number[]>(), same = new Map<string, number[]>();
+    for (let i = 0; i < this.idx.length && !this.alpha; i += 3) {
+      if (i % (PIECE * 6) === PIECE * 6 - 3) yield;
+      const f = this.idx.slice(i, i + 3), y = f.map((k) => p[k * 3 + 1]), z = f.map((k) => p[k * 3 + 2]);
+      if (Math.max(...y) - Math.min(...y) < 1.2 || Math.max(...z) - Math.min(...z) < 0.6 || f.some((k) => Math.abs(p[k * 3]) < SKIN)) continue;
+      // (Both halves of a panel share the one.)
+      let box = [Math.min(...y), Math.max(...y), Math.min(...z), Math.max(...z), this.pbr[f[0] * 3] > 0 && this.col[f[0] * 3] < 0.1 ? 1 : 0];
+      const key = box.join() + Math.sign(p[f[0] * 3]);
+      box = same.get(key) ?? (same.set(key, box), box);
+      for (const k of f) tall.set(k, box);
+    }
+    for (let pass = 0, more = true; more && pass < 12; pass++) {
+      const made = new Map<number, number>(), out: number[] = [], ix = this.idx;
+      const cut = (a: number, b: number): number => {
+        const xa = p[a * 3], xb = p[b * 3], box = tall.get(a);
+        if (Math.min(Math.abs(xa), Math.abs(xb)) < SKIN || xa * xb < 0) return -1;
+        let ax = 2, step = ACROSS;
+        if (Math.abs(p[a * 3 + 2] - p[b * 3 + 2]) <= step + 1e-3) {
+          if (!box || box !== tall.get(b) || Math.abs(p[a * 3 + 1] - p[b * 3 + 1]) <= up + 1e-3) return -1;
+          ax = 1; step = up;
+        }
+        const key = Math.min(a, b) * 1e6 + Math.max(a, b);
+        let m = made.get(key);
+        if (m === undefined) {
+          const [lo, hi] = p[a * 3 + ax] < p[b * 3 + ax] ? [a, b] : [b, a], l = p[lo * 3 + ax], h = p[hi * 3 + ax];
+          const at = Math.round((l + h) / 2 / step) * step, t = (at - l) / (h - l);
+          made.set(key, m = p.length / 3);
+          for (const [q, n] of lists) for (let k = 0; k < n; k++) q.push(q[lo * n + k] + (q[hi * n + k] - q[lo * n + k]) * t);
+          if (box && box === tall.get(b)) tall.set(m, box);
+        }
+        return m;
+      };
+      for (let i = 0; i < ix.length; i += 3) {
+        if (i % PIECE === PIECE - 3) yield;
+        let a = ix[i], b = ix[i + 1], c = ix[i + 2], ab = cut(a, b), bc = cut(b, c), ca = cut(c, a);
+        // Turned until the cut edges come first.
+        for (let k = 0; k < 2 && (ab < 0 || (ca >= 0 && bc < 0)); k++) [a, b, c, ab, bc, ca] = [b, c, a, bc, ca, ab];
+        if (ab < 0) out.push(a, b, c);
+        else if (bc < 0) out.push(a, ab, c, ab, b, c);
+        else if (ca < 0) out.push(ab, b, bc, a, ab, bc, a, bc, c);
+        else out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+      }
+      this.idx = out;
+      more = made.size > 0;
+    }
+    for (const [k, box] of tall) if (box[4]) this.pbr[k * 3 + 2] = -1;
   }
 
   *build(pbr: boolean, sky: boolean): Slices<THREE.BufferGeometry | null> {
@@ -259,13 +321,16 @@ function lampPoints(ps: Part[], name: string, fix: THREE.Matrix4): THREE.Vector3
   return out;
 }
 
-function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THREE.Matrix4): Slices<VehicleLod | null> {
+function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THREE.Matrix4, big: boolean): Slices<VehicleLod | null> {
   const paint = new Bin(), detail = new Bin(), glass = new Bin(true), m = new THREE.Matrix4();
   for (const p of parts(body)) {
     m.multiplyMatrices(fix, p.mesh.matrixWorld);
     if (p.name === 'paint') yield* paint.add(p.mesh.geometry, m, 0, 0, 0);
     else if (p.name === 'glass' || p.name === 'lens') yield* glass.add(p.mesh.geometry, m, 0, 0, 0);
     else yield* detail.add(p.mesh.geometry, m, p.rough, p.metal, LAMP[p.name] ?? 0);
+  }
+  if (big) {
+    for (const b of [paint, detail, glass]) yield* b.slice(wheel ? 0.2 : 0.4);
   }
   const pg = yield* paint.build(false, false);
   if (!pg) return null;
@@ -322,7 +387,7 @@ function* buildAsset(kind: VehicleKind, scene: THREE.Object3D, named = namesIn(s
     const body = named.get('LOD' + i);
     if (!body) break;
     // (The far level's wheel is every kind's: vehicleModels.ts farWheelGeometry. One in the file is not looked at.)
-    const l = yield* buildLod(body, i === 2 ? null : named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix);
+    const l = yield* buildLod(body, i === 2 ? null : named.get('WHEEL' + i) ?? named.get('WHEEL' + (i - 1)) ?? named.get('WHEEL0') ?? null, fix, i >= (BIG_PANELS[kind] ?? 9));
     if (!l) { if (i === first) return null; break; }
     lods.push(l);
   }
