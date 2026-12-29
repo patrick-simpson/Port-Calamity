@@ -169,6 +169,8 @@ const SKIN = 1.1, ACROSS = 0.36;
 const CELL_M = 0.02, REACH = 0.3, BIT = 0.22, WELL_IN = 0.01;
 /** The lamp class such a face carries, which is no lamp: a dent pushes it in deeper than the skin, and leaves out what would still show (carDamage.ts). */
 const HIDDEN = -0.25;
+/** The same for what lies behind the trim of the nose: the dark plate a grille and its chrome stand on (grille()). */
+const BACKING = -0.4;
 /**
  * The class of the trim that does not stand on the paint: the linings of the wheel arches, the cabin, on a far level also what lies behind the paint.
  * No lamp either, and never let through a dent (carDamage.ts STICK). What does stand on it has paint right beneath it, no farther in than ON;
@@ -506,6 +508,34 @@ class Bin {
     }
   }
 
+  /**
+   * Marks the big dark faces of the nose that lie a little behind finer trim, seen from ahead: a dent bends the many small faces of a
+   * chrome bar and leaves the plate behind it as good as straight, so the plate came through. The shader pushes those in deeper (BACKING).
+   */
+  *grille(): Slices<void> {
+    const p = this.pos, ix = this.idx, W = 128, H = 100, near = new Float32Array(W * H).fill(-Infinity), front: number[] = [];
+    let nose = -Infinity;
+    for (let i = 2; i < p.length; i += 3) if (p[i] > nose) nose = p[i];
+    for (let i = 0; i < ix.length; i += 3) if (Math.min(p[ix[i] * 3 + 2], p[ix[i + 1] * 3 + 2], p[ix[i + 2] * 3 + 2]) > nose - 0.6 && this.nor[ix[i] * 3 + 2] + this.nor[ix[i + 1] * 3 + 2] + this.nor[ix[i + 2] * 3 + 2] > 1.5) front.push(i);
+    yield;
+    const walk = (i: number, see: (k: number, z: number) => void): void => {
+      const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3, m = Math.min(40, Math.max(2, Math.ceil(Math.max(Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1]), Math.hypot(p[b] - p[c], p[b + 1] - p[c + 1]), Math.hypot(p[c] - p[a], p[c + 1] - p[a + 1])) / 0.012)));
+      for (let u = 0; u < m; u++) for (let v = 0; u + v < m; v++) {
+        const A = (u + 1 / 3) / m, B = (v + 1 / 3) / m, C = 1 - A - B, x = Math.floor((A * p[a] + B * p[b] + C * p[c]) * 50) + W / 2, y = Math.floor((A * p[a + 1] + B * p[b + 1] + C * p[c + 1]) * 50);
+        if (x >= 0 && x < W && y >= 0 && y < H) see(y * W + x, A * p[a + 2] + B * p[b + 2] + C * p[c + 2]);
+      }
+    };
+    for (let j = 0; j < front.length; j++) { if (j % 300 === 299) yield; walk(front[j], (k, z) => { if (z > near[k]) near[k] = z; }); }
+    for (let j = 0; j < front.length; j++) {
+      if (j % 300 === 299) yield;
+      const i = front[j], a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3;
+      if (Math.max(Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1]), Math.hypot(p[b] - p[c], p[b + 1] - p[c + 1])) < 0.1 || Math.abs(this.pbr[a + 2]) > 0.5 || this.pbr[a + 1] > 0.5 || this.col[a] > 0.1) continue;
+      let under = 0, all = 0;
+      walk(i, (k, z) => { all++; if (near[k] > z + 0.006 && near[k] < z + 0.15) under++; });
+      if (under > 0.2 * all) for (let e = 0; e < 3; e++) this.pbr[ix[i + e] * 3 + 2] = BACKING;
+    }
+  }
+
   *build(pbr: boolean, sky: boolean): Slices<THREE.BufferGeometry | null> {
     if (!this.idx.length) return null;
     const g = new THREE.BufferGeometry();
@@ -587,6 +617,7 @@ function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THRE
   // (A dent took the white checks in and left the band behind them straight, over them.)
   if (!wheel && kind === 'taxi') detail.band();
   yield* detail.backs(paint, !wheel, !big);
+  if (wheel) yield* detail.grille();
   const pg = yield* paint.build(false, false);
   if (!pg) return null;
   let wg: THREE.BufferGeometry | null = null;
