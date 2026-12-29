@@ -33,6 +33,7 @@ import { putChanged } from '../core/util';
 import { flip, sendRange } from '../core/flip';
 import { assets } from '../core/assets';
 import { loadKtx, ktxUrl } from '../core/ktx';
+import type { StandIn } from './liveTrees';
 
 export type Rect4 = readonly [number, number, number, number];
 const AW = 2048, AH = 1536, Q = 256, FAR_PX = 2048;
@@ -835,6 +836,8 @@ export class TreeField {
 
 /** Plantings other builders ask for (places.ts runs after the ground is built). ground.ts adds them to its own when the models arrive. */
 export const EXTRA: Planting = { kind: [], m: [], c: [] };
+/** On Low: the college lawns' trees (dithersProps.ts), and which pieces of the simple ones each is, for the models to take their places. */
+export const LAWN: Planting & { pieces: StandIn[] } = { kind: [], m: [], c: [], pieces: [] };
 const _xm = new THREE.Matrix4(), _xq = new THREE.Quaternion(), _xe = new THREE.Euler(), _xs = new THREE.Vector3(), _xc = new THREE.Color();
 
 /**

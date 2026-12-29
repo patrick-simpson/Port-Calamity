@@ -2,11 +2,10 @@
 // campusFree and kept off the paths), grandstand seating, goals, and a fenced tennis court. Nothing here runs per frame: it is built
 // once, as a handful of instanced or merged meshes (about eleven draw calls for the whole campus), and culls as whole meshes.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Game } from '../core/game';
 import { groundAt, streetSurface } from './plan';
-import { EXTRA, treeSeason } from './floraAssets';
-import { twigGeo } from './twigs';
+import { EXTRA, LAWN } from './floraAssets';
+import { DROPS, leafGeo, leafMaterial, leafyFor, lumps, treeShade } from './leafBlob';
 import { CAMPUS_BUILDINGS, CAMPUS_DRIVES, CAMPUS_FIELDS, CAMPUS_PATHS, campusFree } from './dithersPlan';
 import { LOOKOUT } from './dithersPond';
 
@@ -74,7 +73,7 @@ function meshTex(kind: 'chain' | 'net'): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
 }
 
-export interface CampusProps { setNight(n: number): void; update(): void; dispose(): void }
+export interface CampusProps { setNight(n: number): void; dispose(): void }
 
 export function buildCampusProps(game: Game, parent: THREE.Object3D, env: THREE.Texture | null): CampusProps {
   void game;
@@ -151,8 +150,6 @@ export function buildCampusProps(game: Game, parent: THREE.Object3D, env: THREE.
       }
     }
   }
-  /** The stand-in lawn trees' leafy crowns and their bare branches: one or the other is drawn. */
-  let leafy: THREE.InstancedMesh | null = null, bare: THREE.InstancedMesh | null = null;
   let bulbMat: THREE.MeshBasicMaterial | null = null;
   if (lampM.length) {
     const g = new G(), iron = 0x1f2a24;
@@ -202,34 +199,38 @@ export function buildCampusProps(game: Game, parent: THREE.Object3D, env: THREE.
       cols.push(new THREE.Color(hues[Math.floor(rnd() * hues.length)]).offsetHSL((rnd() - 0.5) * 0.02, 0, (rnd() - 0.5) * 0.06));
     }
     // With the tree models (not on phones, not with ?flora=0) these are the town's sugar maples and red oaks, drawn by the
-    // ground's one tree field (floraAssets.ts EXTRA): the code-built crowns below are only the phones' stand-in.
+    // ground's one tree field (floraAssets.ts EXTRA): the simple ones below are only the phones' stand-in, until those models can be had there too (liveTrees.ts).
     const models = game.quality.name !== 'low' && new URLSearchParams(location.search).get('flora') !== '0';
-    if (models) {
+    const to = models ? EXTRA : LAWN;
+    spots.forEach((m, i) => {
+      to.kind.push(i % 4 === 3 ? 'redoak' : 'sugarmaple');
+      const e = m.elements;
+      // (The stand-in is drawn small: the model at the same matrix would be a sapling.)
+      for (let k = 0; k < 16; k++) to.m.push(k < 12 ? e[k] * 1.45 : e[k]);
+      to.c.push(cols[i].r * 1.2, cols[i].g * 1.2, cols[i].b * 1.2);
+    });
+    if (!models && spots.length) {
+      // The stand-ins are like every other simple tree in town (leafBlob.ts): four lumps of leaves on a trunk, and a patch of shade.
+      const LUMP = [[0, 6.4, 0, 3.4], [1.8, 5.4, 0.6, 2.4], [-1.7, 5.6, -0.8, 2.5], [0.3, 8.3, -0.3, 2.1]], K = LUMP.length;
+      const crown = new THREE.InstancedMesh(leafGeo(), leafMaterial(), spots.length * K);
+      const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.27, 5, 6, 1, true).translate(0, 2.5, 0), new THREE.MeshLambertMaterial({ color: 0x574b40 }), spots.length);
+      const shade = leafyFor(game.quality.name) ? new THREE.InstancedMesh(treeShade().geo, treeShade().mat, spots.length) : null;
+      mats.push(trunk.material as THREE.Material);
+      const m4 = new THREE.Matrix4(), c = new THREE.Color();
       spots.forEach((m, i) => {
-        EXTRA.kind.push(i % 4 === 3 ? 'redoak' : 'sugarmaple');
+        trunk.setMatrixAt(i, m);
+        LAWN.pieces.push({ of: i, i, mesh: () => trunk });
+        c.copy(cols[i]); c.r += DROPS;
+        LUMP.forEach(([x, y, z, r], k) => {
+          crown.setMatrixAt(i * K + k, m4.makeScale(r * 1.1, r * 0.88, r * 1.1).setPosition(x, y, z).premultiply(m));
+          crown.setColorAt(i * K + k, c);
+          LAWN.pieces.push({ of: i, i: i * K + k, mesh: () => crown });
+        });
         const e = m.elements;
-        // (The stand-in is drawn small: the model at the same matrix would be a sapling.)
-        for (let k = 0; k < 16; k++) EXTRA.m.push(k < 12 ? e[k] * 1.45 : e[k]);
-        EXTRA.c.push(cols[i].r * 1.2, cols[i].g * 1.2, cols[i].b * 1.2);
+        shade?.setMatrixAt(i, m4.makeScale(4.3 * Math.hypot(e[0], e[2]), 7.4 * e[5], 2).setPosition(e[12], e[13] + 0.29, e[14]));
       });
-    } else if (spots.length) {
-      const lobe = (dx: number, dy: number, dz: number, r: number): THREE.BufferGeometry => {
-        const ico = new THREE.IcosahedronGeometry(r, 1); const pos = ico.getAttribute('position');
-        for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), k = 1 + 0.16 * Math.sin(x * 2.1 + z * 1.7 + y * 2.9); pos.setXYZ(i, x * k * 1.1 + dx, y * k * 0.85 + dy, z * k * 1.1 + dz); }
-        ico.computeVertexNormals(); return ico;
-      };
-      const crown = mergeGeometries([lobe(0, 6.4, 0, 3.4), lobe(1.8, 5.4, 0.6, 2.4), lobe(-1.7, 5.6, -0.8, 2.5), lobe(0.3, 8.3, -0.3, 2.1)])!;
-      const trunkG = new G(); trunkG.box(0, 1.8, 0, 0.45, 3.6, 0.45, 0x5a4330); trunkG.box(0.35, 4.2, 0, 0.2, 2.0, 0.2, 0x5a4330);
-      // In winter: three sprays of bare boughs out of the trunk's top (60 triangles a tree, where the crown is 320).
-      const spray = (y: number, r: number, ry: number, yaw: number): THREE.BufferGeometry => twigGeo().scale(r, ry, r).rotateY(yaw).translate(0, y + 0.6 * ry, 0);
-      const boughs = mergeGeometries([spray(3.4, 4.3, 3.4, 0), spray(3.4, 3.1, 4.3, 1.3), spray(4.3, 3.5, 2.4, 2.9)])!;
-      const bm = new THREE.InstancedMesh(boughs, std({ color: 0x52402f, roughness: 0.95, side: THREE.DoubleSide }), spots.length);
-      const cm = new THREE.InstancedMesh(crown, std({ roughness: 0.9, flatShading: true }), spots.length), tm = new THREE.InstancedMesh(trunkG.geometry(), std({ vertexColors: true, roughness: 0.95 }), spots.length);
-      spots.forEach((m, i) => { cm.setMatrixAt(i, m); bm.setMatrixAt(i, m); tm.setMatrixAt(i, m); cm.setColorAt(i, cols[i]); });
-      cm.instanceMatrix.needsUpdate = true; tm.instanceMatrix.needsUpdate = true; if (cm.instanceColor) cm.instanceColor.needsUpdate = true;
-      cm.computeBoundingSphere(); tm.computeBoundingSphere(); put(cm); put(tm);
-      bm.instanceMatrix.needsUpdate = true; bm.computeBoundingSphere(); put(bm);
-      bm.visible = false; leafy = cm; bare = bm;
+      crown.computeBoundingSphere(); trunk.computeBoundingSphere(); put(crown, true); put(trunk, true);
+      if (shade) { shade.boundingSphere = crown.boundingSphere!.clone(); shade.boundingSphere.radius += 15; shade.matrixAutoUpdate = false; grp.add(shade); lumps(crown); }
     }
   }
 
@@ -320,7 +321,6 @@ export function buildCampusProps(game: Game, parent: THREE.Object3D, env: THREE.
 
   return {
     setNight(n: number): void { if (bulbMat) bulbMat.color.setRGB(0.6 + 0.4 * n, 0.58 + 0.2 * n, 0.52 - 0.02 * n).multiplyScalar(0.55 + 2.2 * n); },
-    update(): void { if (leafy && bare) { bare.visible = treeSeason.u.value.y > 0.5; leafy.visible = !bare.visible; } },
     dispose(): void { for (const m of mats) m.dispose(); },
   };
 }

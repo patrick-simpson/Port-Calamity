@@ -20,8 +20,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { MARKS, TILE_M } from './textures';
 import { signalState } from './signals';
 import type { LiveTrees, StandIn } from './liveTrees';
-import { CELL, Cover, EXTRA, TreeField, loadFlora, floraEnv, liveTrees, type FloraFile, type Planting, type Rect4 } from './floraAssets';
-import { DROPS, Sprays, TreeShade, lumps, leafGeo, leafMaterial, leafyFor } from './leafBlob';
+import { CELL, Cover, EXTRA, LAWN, TreeField, loadFlora, floraEnv, liveTrees, type FloraFile, type Planting, type Rect4 } from './floraAssets';
+import { DROPS, Sprays, lumps, treeShade, type TreeShade, leafGeo, leafMaterial, leafyFor } from './leafBlob';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RNG, TAU, clamp, hash2, noise2, smooth } from '../core/util';
 import { assets } from '../core/assets';
@@ -1033,7 +1033,7 @@ class Ground implements WorldPart {
     const flat = mats.flat;
     this.leafy = leafyFor(game.quality.name);
     this.crown = this.leafy ? [leafGeo(), leafMaterial()] : [blobGeo(), flat];
-    if (this.leafy) { this.shade = new TreeShade(); this.sprays = new Sprays(this.root); game.flip.mesh(this.sprays.mesh, true); }
+    if (this.leafy) { this.shade = treeShade(); this.sprays = new Sprays(this.root); game.flip.mesh(this.sprays.mesh, true); }
     this.trunks = new Inst(trunkGeo(), flat, WIDE_REGION, true);
     this.blobs = new Inst(...this.crown, WIDE_REGION, true);
     this.shades = this.newShades();
@@ -1140,8 +1140,14 @@ class Ground implements WorldPart {
 
   /** Low, with every tree planted: the models can be brought in from here on. */
   private growable(): void {
-    const pieces = this.pieces;
-    if (pieces) liveTrees.load = async () => { const m = await import('./liveTrees'); this.live = liveTrees.it = new m.LiveTrees(this.game, this.root, this.planted, pieces); };
+    const pieces = this.pieces, p = this.planted;
+    if (pieces) liveTrees.load = async () => {
+      // The college lawns' own (dithersProps.ts) stand after the ground's.
+      const n = p.kind.length;
+      for (const s of LAWN.pieces) pieces.push({ ...s, of: s.of + n });
+      p.kind.push(...LAWN.kind); p.m.push(...LAWN.m); p.c.push(...LAWN.c);
+      const m = await import('./liveTrees'); this.live = liveTrees.it = new m.LiveTrees(this.game, this.root, p, pieces);
+    };
   }
 
   private newShades(): Inst | null { return this.shade && new Inst(this.shade.geo, this.shade.mat, WIDE_REGION, true); }
@@ -2637,7 +2643,7 @@ class Ground implements WorldPart {
     }
     if (this.shades) {
       if (sp === 'palm') { wide = 2.6 * k; mid = th; }
-      M.makeScale(wide * 1.15, mid, 1).setPosition(x, y + 0.29, z);
+      M.makeScale(wide * 1.15, mid, drops ? 2 : 1).setPosition(x, y + 0.29, z);
       this.shades.add(x, z);
     }
     this.game.col.addProp(x, z, tr + 0.08, y + 8, 'tree', false);
