@@ -237,19 +237,19 @@ class Bin {
 
   /**
    * Big flat sides in smaller pieces: a panel four corners big has nothing in its middle for a dent to push in (dents.ts).
-   * On the skin (|x| over SKIN) every edge longer than ACROSS along the car is cut, at the same upright planes whatever the
+   * On the skin (|x| over `skin`) every edge longer than ACROSS along the car is cut, at the same upright planes whatever the
    * layer, so the layers of a side bend alike. Two faces that share an edge cut it at the same place, so no gap opens, and
    * an undented car looks the same as before. Tall panels are cut at level planes too, `up` apart; the dark plates a
    * centimeter behind the shutters are marked (lamp class -1, which is no lamp), for the dents to push them in farther.
    */
-  *slice(up: number): Slices<void> {
+  *slice(up: number, skin = SKIN): Slices<void> {
     const p = this.pos, lists: [number[], number][] = [[p, 3], [this.nor, 3], [this.col, this.alpha ? 4 : 3], [this.pbr, 3], [this.uv, 2]];
     // The tall panels: the corners of each, and what is cut from it, under how high and how long it is and whether it is such a plate.
     const tall = new Map<number, number[]>(), same = new Map<string, number[]>();
     for (let i = 0; i < this.idx.length && !this.alpha; i += 3) {
       if (i % (PIECE * 6) === PIECE * 6 - 3) yield;
       const f = this.idx.slice(i, i + 3), y = f.map((k) => p[k * 3 + 1]), z = f.map((k) => p[k * 3 + 2]);
-      if (Math.max(...y) - Math.min(...y) < 1.2 || Math.max(...z) - Math.min(...z) < 0.6 || f.some((k) => Math.abs(p[k * 3]) < SKIN)) continue;
+      if (Math.max(...y) - Math.min(...y) < 1.2 || Math.max(...z) - Math.min(...z) < 0.6 || f.some((k) => Math.abs(p[k * 3]) < skin)) continue;
       // (Both halves of a panel share the one.)
       let box = [Math.min(...y), Math.max(...y), Math.min(...z), Math.max(...z), this.pbr[f[0] * 3] > 0 && this.col[f[0] * 3] < 0.1 ? 1 : 0];
       const key = box.join() + Math.sign(p[f[0] * 3]);
@@ -260,7 +260,7 @@ class Bin {
       const made = new Map<number, number>(), out: number[] = [], ix = this.idx;
       const cut = (a: number, b: number): number => {
         const xa = p[a * 3], xb = p[b * 3], box = tall.get(a);
-        if (Math.min(Math.abs(xa), Math.abs(xb)) < SKIN || xa * xb < 0) return -1;
+        if (Math.min(Math.abs(xa), Math.abs(xb)) < skin || xa * xb < 0) return -1;
         let ax = 2, step = ACROSS;
         if (Math.abs(p[a * 3 + 2] - p[b * 3 + 2]) <= step + 1e-3) {
           if (!box || box !== tall.get(b) || Math.abs(p[a * 3 + 1] - p[b * 3 + 1]) <= up + 1e-3) return -1;
@@ -520,6 +520,8 @@ function* buildLod(body: THREE.Object3D, wheel: THREE.Object3D | null, fix: THRE
   if (big) {
     for (const b of [paint, detail, glass]) yield* b.slice(wheel ? 0.2 : 0.4);
   }
+  // (The pickup's bed has painted boxes over its wheels, a yard long and four corners each: a dent in the fender beside one went past it.)
+  if (wheel && kind === 'pickup') yield* paint.slice(9, 0.55);
   // (A dent took the white checks in and left the band behind them straight, over them.)
   if (!wheel && kind === 'taxi') detail.band();
   // (Only the near levels are close enough to see it on.)
