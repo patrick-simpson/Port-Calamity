@@ -89,8 +89,9 @@ try {
     const pr = await A.prompt();
     check(!!pr && /Hot Pursuit \(needs 2\+ players\)/.test(pr), 'alone at the station: the prompt says it needs 2+ players', pr);
     await A.key('KeyG');
-    await sleep(600);
-    const toast = await A.page.evaluate(() => (document.body.innerText.match(/needs two or more players[^\n]*/) || [''])[0]);
+    // (Three notices show at a time and a fourth waits for the oldest to go. A player who has just arrived can have three up: the
+    // pier's ramp, the first place found, and the week's town event when it has one.)
+    const toast = await wait(() => A.page.evaluate(() => (document.body.innerText.match(/needs two or more players[^\n]*/) || [''])[0]), 4000, 200) ?? '';
     const ph = (await A.hp()).phase;
     check(!!toast && ph === 'idle', 'alone: G gives the toast and no round', `${ph} / ${toast.slice(0, 60)}`);
   }
