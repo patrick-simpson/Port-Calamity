@@ -8,8 +8,9 @@
 //              is; the slip by the clock says cold to hot by the walk that is left, round the shelves. Close to it the strip says
 //              what it is lying on and a red tag shows. Walk up to it and it goes in the cart: no button, so it cannot be taken
 //              for Pardon's Finds (gold star, F).
-//   the clock  worked out from the walk itself: the shortest round at an easy 3.2 m/s, and time to look for each thing. A quarter
-//              more on a touch screen, two thirds more in kid mode, where the first time it runs out Doreen also stops it once.
+//   the clock  worked out from the walk itself: the shortest round at an easy 3.2 m/s, and time to look for each thing, then
+//              cut (`tight`), a little for the short list and more for the long one. A quarter more on a touch screen. Kid mode is
+//              not cut but gets two thirds more, and the first time it runs out Doreen stops it once.
 //   the money  a base by length and up to 40% more for time left, less each time as with every job. Losing costs nothing.
 //
 // Everything is this browser's own: nothing of it goes to the town. Away from the store it is one distance check a frame.
@@ -33,9 +34,9 @@ import { clock, type Markers } from './script';
 /** The ring at the desk, Doreen behind it (to one side, or whoever stands in the ring would hide her) and the sign, store frame. */
 const MARK = { x: 3.8, z: -4.5 }, CLERK = { x: 5.25, z: -7.05 }, SIGN = 4.5;
 export const SIZES = [
-  { name: 'short list', n: 3, cash: 45, points: 8, look: 12 },
-  { name: 'regular list', n: 5, cash: 100, points: 16, look: 11 },
-  { name: 'long list', n: 8, cash: 190, points: 30, look: 10 },
+  { name: 'short list', n: 3, cash: 45, points: 8, look: 12, tight: 0.75 },
+  { name: 'regular list', n: 5, cash: 100, points: 16, look: 11, tight: 0.65 },
+  { name: 'long list', n: 8, cash: 190, points: 30, look: 10, tight: 0.6 },
 ] as const;
 const ASK = SIZES.map((s) => `[G] Take Doreen's ${s.name}: ${s.n} things`);
 /** The short list keeps to the departments nearer the doors and the ones with something to see. */
@@ -56,7 +57,7 @@ const LATE_KID = ['Time! That was close. Want to go again?', 'Time! Good hunting
 const EARLY = 'Changed your mind? The list has not.';
 
 interface Item { good: number; at: Place; stand: [number, number]; field: Uint16Array; got: boolean; close: boolean; walk: number; mesh: THREE.Mesh; tag: THREE.Sprite; reach: number }
-interface Run { size: number; items: Item[]; got: number; left: number; total: number; t: number; tour: number; away: number; graced: boolean; target: Item | null; since: number; heat: number }
+interface Run { size: number; items: Item[]; got: number; left: number; total: number; t: number; tour: number; away: number; graced: boolean; sure: number; target: Item | null; since: number; heat: number }
 
 export class Fetch {
   prompt: string | null = null;
@@ -170,9 +171,9 @@ export class Fetch {
       tour += bd; [x, z] = left[k].stand; left.splice(k, 1);
     }
     tour += this.floor.walk(this.home, x, z);
-    const ease = (g.input.touch ? 1.25 : 1) * (kid.on ? 1.65 : 1);
+    const ease = (g.input.touch ? 1.25 : 1) * (kid.on ? 1.65 : S.tight);
     const total = Math.ceil((tour / PACE + items.length * S.look + 12) * ease / 5) * 5;
-    this.run = { size, items, got: 0, left: total, total, t: 0, tour, away: 0, graced: false, target: null, since: 0, heat: -1 };
+    this.run = { size, items, got: 0, left: total, total, t: 0, tour, away: 0, graced: false, sure: 0, target: null, since: 0, heat: -1 };
     this.setBusy('fetch');
     this.scanT = 0; this.side = this.sideTo = 0; this.strip = this.slip = '';
     this.rig.visible = true;
@@ -324,8 +325,13 @@ export class Fetch {
       this.markers.put(this.mark.x, this.mark.z, 'goal', 1.05, 2.2, 0);
       if (home < 1.9) { this.win(); return; }
     } else if (home < 1.9 && r.t > 5) {
-      this.prompt = '[G] Give the list back';
-      if (g.input.eat('interact')) { this.prompt = null; this.stop(EARLY); return; }
+      // Asked twice: it is the same button that took the list.
+      const sure = r.sure > r.t;
+      this.prompt = sure ? '[G] Yes, give it back' : '[G] Give the list back';
+      if (g.input.eat('interact')) {
+        if (sure) { this.prompt = null; this.stop(EARLY); return; }
+        r.sure = r.t + 4;
+      }
     }
     if ((this.scanT -= dt) <= 0) { this.scanT = 0.2; this.scan(r, x, z, all); }
     hud.objective(this.strip);

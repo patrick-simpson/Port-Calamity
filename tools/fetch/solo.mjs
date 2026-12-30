@@ -85,6 +85,7 @@ async function fill(t, take, label) {
   check(done.last?.won && !done.busy && !done.run, `${label}: handed in`, done.last ? `${done.last.secs} s of ${s.run.total}, $${done.last.cash}` : '');
   check(done.money - before.money === done.last?.cash && done.last.cash > 0, `${label}: paid`, `$${done.money - before.money}`);
   check(done.best === done.last?.secs && done.n === before.pts + 1, `${label}: the time is on file`, done.best);
+  if (done.last) check(done.last.secs < s.run.total * 0.75, `${label}: going straight there leaves time to look`, `${Math.round(100 * done.last.secs / s.run.total)}% of the clock used`);
   return done;
 }
 
@@ -137,6 +138,9 @@ if (want('desk') || want('lists') || want('off') || want('finds')) {
     check(!d.run && !d.busy && d.money === m0 && d.size === 0, 'off: stayed out, called off, no charge, short list next');
     await desk(t); await key(t, 'KeyG'); await t.step(320);
     check(/Give the list back/.test((await t.f((f) => f.state())).prompt ?? ''), 'off: G at the desk gives it back');
+    await key(t, 'KeyG'); await t.step(3);
+    const q = await t.f((f) => f.state());
+    check(q.busy === 'fetch' && /Yes, give it back/.test(q.prompt ?? ''), 'off: she asks first', q.prompt);
     await key(t, 'KeyG');
     check(!(await t.f((f) => f.state())).busy, 'off: given back');
     await key(t, 'KeyG');
