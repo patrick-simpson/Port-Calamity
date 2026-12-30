@@ -6,17 +6,17 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FINDS, FIND_COUNT, RARITY_LABEL, RARITY_ORDER, findsCatalogued, hasFound, type Rarity } from './pardonsCatalogue';
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 /** shape, colour, dims, position, rotation (radians), scale (applied before the rotation). */
-type Part = ['b' | 'c' | 's' | 't' | 'k' | 'i', number, number[], V3, V3?, V3?];
+export type Part = ['b' | 'c' | 's' | 't' | 'k' | 'i', number, number[], V3, V3?, V3?];
 
 const P = Math.PI;
 const WOOD = 0x9b6a3c, DK = 0x5a3a22, STEEL = 0x9aa0a6, BLACK = 0x1e1e20, WHITE = 0xeeeeea, BRASS = 0xc9a13a, GOLD = 0xe0b020, RED = 0xb3202a, GREEN = 0x2f7a4a, ORANGE = 0xf29c1f;
-const bx = (c: number, w: number, h: number, d: number, p: V3, r?: V3): Part => ['b', c, [w, h, d], p, r];
-const cy = (c: number, rt: number, rb: number, h: number, p: V3, r?: V3, seg = 12): Part => ['c', c, [rt, rb, h, seg], p, r];
-const sp = (c: number, r: number, p: V3, s?: V3): Part => ['s', c, [r], p, undefined, s];
-const to = (c: number, R: number, r: number, p: V3, rot?: V3, s?: V3): Part => ['t', c, [R, r, 6, 16], p, rot, s];
-const co = (c: number, r: number, h: number, p: V3, rot?: V3): Part => ['k', c, [r, h], p, rot];
+export const bx = (c: number, w: number, h: number, d: number, p: V3, r?: V3): Part => ['b', c, [w, h, d], p, r];
+export const cy = (c: number, rt: number, rb: number, h: number, p: V3, r?: V3, seg = 12): Part => ['c', c, [rt, rb, h, seg], p, r];
+export const sp = (c: number, r: number, p: V3, s?: V3): Part => ['s', c, [r], p, undefined, s];
+export const to = (c: number, R: number, r: number, p: V3, rot?: V3, s?: V3): Part => ['t', c, [R, r, 6, 16], p, rot, s];
+export const co = (c: number, r: number, h: number, p: V3, rot?: V3): Part => ['k', c, [r, h], p, rot];
 
 function antler(side: number, y: number, c = 0xd9cdb0): Part[] {
   return [bx(c, 0.014, 0.22, 0.014, [side * 0.07, y + 0.1, 0], [0, 0, -side * 0.6]), bx(c, 0.012, 0.11, 0.012, [side * 0.15, y + 0.2, 0], [0, 0, side * 0.1]), bx(c, 0.012, 0.09, 0.012, [side * 0.1, y + 0.17, 0], [0, 0, -side * 0.9])];
@@ -93,6 +93,9 @@ const RECIPES: Part[][] = [
 ];
 if (RECIPES.length !== FIND_COUNT) throw new Error('pardonsItems: one recipe per find');
 
+/** One mesh's worth of parts (the finds here, the things on the list in pardonsFetch.ts). */
+export function buildParts(parts: Part[]): THREE.BufferGeometry { const g = mergeGeometries(parts.map(partGeo))!; g.computeBoundingSphere(); return g; }
+
 function partGeo(p: Part): THREE.BufferGeometry {
   const [k, color, d, pos, rot, sc] = p;
   let g: THREE.BufferGeometry;
@@ -119,7 +122,7 @@ const cache = new Map<number, THREE.BufferGeometry>();
 /** The merged, vertex-coloured geometry of find `i` (built once). */
 export function findGeometry(i: number): THREE.BufferGeometry {
   let g = cache.get(i);
-  if (!g) { g = mergeGeometries(RECIPES[i].map(partGeo))!; g.computeBoundingSphere(); cache.set(i, g); }
+  if (!g) { g = buildParts(RECIPES[i]); cache.set(i, g); }
   return g;
 }
 

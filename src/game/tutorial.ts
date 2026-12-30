@@ -211,9 +211,9 @@ export class Tutorial {
   update(dt: number): void {
     const g = this.game, p = g.player;
     if (this.wait > 0 && this.phase === 'idle') { this.wait -= dt; if (this.wait <= 0 && this.offerable()) { this.phase = 'offer'; this.t = 0; this.openT = 0; this.stats.offered++; this.show(); } }
-    // A race or a derby wants the screen to itself (audit H item 11): Lou's offer folds and the keys card goes.
+    // A race, a derby or Doreen's list (its clock is where the offer hangs) wants the screen to itself (audit H item 11): Lou's offer folds and the keys card goes.
     const rd = g.todo as unknown as { racing: { phase: string }; derby: { phase: string } };
-    if (rd.racing.phase !== 'idle' || rd.derby.phase === 'count' || rd.derby.phase === 'fight' || rd.derby.phase === 'done') {
+    if (rd.racing.phase !== 'idle' || rd.derby.phase === 'count' || rd.derby.phase === 'fight' || rd.derby.phase === 'done' || this.busy() === 'fetch') {
       g.hud.hideKeys();
       if (this.phase === 'offer') this.card.fold(true);
     }

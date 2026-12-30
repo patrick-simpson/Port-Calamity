@@ -17,6 +17,7 @@ import { Racing } from './race';
 import { RaceBuilder } from './raceBuilder';
 import { Delivery } from './delivery';
 import { Gigs } from './gigs';
+import { Fetch } from './fetch';
 import { Plow } from './plow';
 import { SnowFight } from './snowfight';
 import { SnowTag } from '../ui/snowTag';
@@ -75,6 +76,8 @@ export class ThingsToDo {
   readonly delivery: Delivery;
   /** Gigs: delivery orders between the directory's businesses (fun queue 2, item 14). */
   readonly gigs: Gigs;
+  /** Doreen's list: a timed fetch job on the sales floor of Pardon's. */
+  readonly fetch: Fetch;
   /** Snowplow and salt-truck routes from the yards when snow is lying (fun queue 2, item 20). */
   readonly plow: Plow;
   /** Team snowball fights with a score billboard when snow is lying (fun queue 2, item 27). */
@@ -188,6 +191,7 @@ export class ThingsToDo {
     this.casino = new CasinoFloor(game, () => this.busy === null);
     this.delivery = new Delivery(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
     this.gigs = new Gigs(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
+    this.fetch = new Fetch(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
     this.plow = new Plow(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
     this.snow = new SnowFight(game, this.markers, () => this.busy === null, (id) => this.setBusy(id));
     this.snowTag = new SnowTag(game, this.snow);
@@ -258,6 +262,7 @@ export class ThingsToDo {
     this.jobs.stop();
     this.delivery.stop();
     this.gigs.stop(undefined, false);
+    this.fetch.stop();
     this.plow.stop();
     this.snow.offline();
     this.semester.drop('New game.');
@@ -355,14 +360,15 @@ export class ThingsToDo {
     this.snowTag.update();
     this.jobs.update(dt);
     this.gigs.update(dt, !!(this.delivery.prompt || this.jobs.prompt || this.plow.prompt));
+    this.fetch.update(dt);
     this.shops.update(dt);
     this.fuel.update(dt);
-    this.fishing.update(dt, !!(this.missions.prompt || this.semester.prompt || this.heist.prompt || this.racing.prompt || this.pursuit.prompt || this.coop.prompt || this.delivery.prompt || this.jobs.prompt || this.plow.prompt || this.gigs.prompt || this.shops.prompt || this.fuel.prompt || this.stores.prompt || this.townsfolk.prompt || this.nightlife.prompt || this.civic.prompt || this.casino.prompt));
+    this.fishing.update(dt, !!(this.missions.prompt || this.semester.prompt || this.heist.prompt || this.racing.prompt || this.pursuit.prompt || this.coop.prompt || this.delivery.prompt || this.jobs.prompt || this.plow.prompt || this.gigs.prompt || this.fetch.prompt || this.shops.prompt || this.fuel.prompt || this.stores.prompt || this.townsfolk.prompt || this.nightlife.prompt || this.civic.prompt || this.casino.prompt));
     this.tutorial.update(dt);
     const w = this.waypoint;
     if (w) this.markers.put(w.x, w.z, 'goal', 5, 30);
     this.markers.end();
-    this.say(this.missions.prompt ?? this.semester.prompt ?? this.heist.prompt ?? this.racing.prompt ?? this.pursuit.prompt ?? this.coop.prompt ?? this.delivery.prompt ?? this.plow.prompt ?? this.snow.prompt ?? this.jobs.prompt ?? this.gigs.prompt ?? this.shops.prompt ?? this.fuel.prompt ?? this.stores.prompt ?? this.events.prompt ?? this.project.prompt ?? this.nightlife.prompt ?? this.civic.prompt ?? this.casino.prompt ?? this.townsfolk.prompt ?? this.fishing.prompt);
+    this.say(this.missions.prompt ?? this.semester.prompt ?? this.heist.prompt ?? this.racing.prompt ?? this.pursuit.prompt ?? this.coop.prompt ?? this.delivery.prompt ?? this.plow.prompt ?? this.snow.prompt ?? this.jobs.prompt ?? this.gigs.prompt ?? this.fetch.prompt ?? this.shops.prompt ?? this.fuel.prompt ?? this.stores.prompt ?? this.events.prompt ?? this.project.prompt ?? this.nightlife.prompt ?? this.civic.prompt ?? this.casino.prompt ?? this.townsfolk.prompt ?? this.fishing.prompt);
     // M or Tab (Back on a pad): straight to the map.
     if (g.input.eat('map')) { this.menu.tab = 0; g.setPaused(true); }
     const down = !(g.player.health > 0);
@@ -397,6 +403,7 @@ export class ThingsToDo {
       this.jobs.blips(out);
       this.delivery.blips(out);
       this.gigs.blips(out);
+      this.fetch.blips(out);
       this.plow.blips(out);
       this.snow.blips(out);
       this.racing.blips(out);
