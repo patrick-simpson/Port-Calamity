@@ -34,15 +34,17 @@ const SETUP = async (g) => {
       return list[0] ? { name: list[0].name, x: list[0].x, z: list[0].z, n: list.length } : null;
     },
     // Somewhere to set off from: on a street, at least 45 m from the counter. (It was 60 m east of it, whatever was there: at
-    // Loose Screws Supply that is the far bank of the river, and follow() drove in and lost the car.)
+    // Loose Screws Supply that is the far bank of the river, and follow() drove in and lost the car.) And as far from where a
+    // car stops for it, which can be another place than the door: within 45 m the game draws no line, only the name and the feet.
     street(x, z) {
       const plan = G.plan.streets ?? G.plan;
+      const c = this.gigs().stopFor({ x, z });
       let best = null, bd = 1e9;
       for (const e of plan.edges) {
         if (e.deck || e.closed) continue;
         for (let s = 10; s < e.len - 10; s += 10) {
           const q = plan.pointAt(e, s), d = Math.hypot(q.x - x, q.z - z);
-          if (d >= 45 && d < bd) { bd = d; best = { x: q.x, z: q.z }; }
+          if (d >= 45 && d < bd && Math.hypot(q.x - c.x, q.z - c.z) >= 47) { bd = d; best = { x: q.x, z: q.z }; }
         }
       }
       return best;
