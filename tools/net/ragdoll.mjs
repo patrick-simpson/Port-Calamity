@@ -59,29 +59,47 @@ try {
   if (!seen) throw new Error('no town');
 
   // ── 1. A thrown by a car; B shows the same flight ──
+  // The flight itself is written down in the pages, every frame: asked for from here it was seen three to eleven times, a car's
+  // length apart, and a B that followed A to the inch was measured 3 m from the nearest of them.
+  const record = (t, own) => t.ev((own) => {
+    const G = window.__game.game, path = window.__flight = [], end = performance.now() + 20000;
+    const look = () => {
+      const p = own ? G.player.person : [...G.net.remotes.values()][0]?.person;
+      if (p && G.people.rag.flying(p)) path.push({ x: p.x, y: p.y, z: p.z });
+      if (performance.now() < end) requestAnimationFrame(look);
+    };
+    look();
+  }, own);
+  await record(A, true); await record(B, false);
   await A.ev(() => { const G = window.__game.game, P = G.player; P.knockDown(0, 0, 0, { vx: 4, vz: 19 }); });
-  const pa = [], pb = [];
+  let aFlew = 0;
   let bFlew = 0, aLanded = -1, bLet = -1, shot = false;
   for (let i = 0; i < 60; i++) {
     const [a, b] = await Promise.all([
       A.ev(() => { const G = window.__game.game, p = G.player.person; return { f: G.people.rag.flying(p), x: p.x, y: p.y, z: p.z }; }),
       B.ev(() => { const G = window.__game.game, r = [...G.net.remotes.values()][0], p = r && r.person; return p ? { f: G.people.rag.flying(p), x: p.x, y: p.y, z: p.z } : null; }),
     ]);
-    if (a.f) pa.push(a);
-    if (b && b.f) { bFlew++; pb.push(b); }
-    if (!a.f && pa.length && aLanded < 0) aLanded = i;
+    if (a.f) aFlew++;
+    if (b && b.f) bFlew++;
+    if (!a.f && aFlew && aLanded < 0) aLanded = i;
     if (b && !b.f && bFlew && bLet < 0) bLet = i;
     if (SHOTS && !shot && b && b.f && b.y > 1.2) { shot = true; await B.ev(([x, y, z]) => window.__game.view(x - 6, y + 2, z - 7, x, y, z), [b.x, b.y, b.z]); await sleep(120); await B.shot('shots/net/ragdoll-flight.png'); await B.ev(() => window.__game.view()); }
     if (aLanded >= 0 && bLet >= 0) break;
     await sleep(150);
   }
-  const peakA = Math.max(...pa.map((p) => p.y)), peakB = pb.length ? Math.max(...pb.map((p) => p.y)) : -1;
-  // Each of B's samples against the nearest of A's (B is a few frames behind, so not index by index).
+  const pa = await A.ev(() => window.__flight), pb = await B.ev(() => window.__flight);
+  const peakA = pa.length ? Math.max(...pa.map((p) => p.y)) : -1, peakB = pb.length ? Math.max(...pb.map((p) => p.y)) : -1;
+  // Every place B showed against the line A flew (B is a few frames behind, so not index by index).
+  const off = (q, a, b) => {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = dx * dx + dy * dy + dz * dz;
+    const t = l ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy + (q.z - a.z) * dz) / l)) : 0;
+    return Math.hypot(q.x - a.x - dx * t, q.y - a.y - dy * t, q.z - a.z - dz * t);
+  };
   let worst = 0;
-  for (const q of pb) { let d = 1e9; for (const p of pa) d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z)); worst = Math.max(worst, d); }
-  check(pa.length > 3, 'A flies as a ragdoll', `${pa.length} samples, peak y ${peakA.toFixed(2)}`);
-  check(bFlew > 2, 'B shows A as a ragdoll (state frame tail)', `${bFlew} samples, peak y ${peakB.toFixed(2)}`);
-  check(pb.length > 0 && worst < 2.5, 'B\'s flight follows A\'s path', `worst ${worst.toFixed(2)} m`);
+  for (const q of pb) { let d = 1e9; for (let i = 1; i < pa.length; i++) d = Math.min(d, off(q, pa[i - 1], pa[i])); worst = Math.max(worst, d); }
+  check(pa.length > 3, 'A flies as a ragdoll', `${pa.length} frames, peak y ${peakA.toFixed(2)}`);
+  check(pb.length > 2, 'B shows A as a ragdoll (state frame tail)', `${pb.length} frames, peak y ${peakB.toFixed(2)}`);
+  check(pb.length > 0 && worst < 1, 'B\'s flight follows A\'s path', `worst ${worst.toFixed(2)} m`);
   check(bLet >= 0, 'B lets go once A has landed', `A landed at sample ${aLanded}, B at ${bLet}`);
 
   // ── 2. The host runs down a shared pedestrian; the guest flies them too ──
