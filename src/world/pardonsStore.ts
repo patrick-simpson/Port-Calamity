@@ -5,7 +5,9 @@
 // carts, shoppers and cashiers; the stock is drawn only from inside or right at the glass.
 //
 // Loaded through the download queue only once the mainland is wanted, like Main St's models:
-//   high / medium: models/pardons.glb (exterior, interior, props); low (phones): models/pardons_far.glb alone.
+//   high / medium: models/pardons.glb (exterior, interior, props); low (phones): models/pardons_far.glb alone, a closed
+//   box, until somebody comes up to the doors (OPEN_AT): then the same files as the others, with every shelf drawn as its
+//   far cards, fewer shoppers and a smaller packaging picture. From the lot's far side the plain box is drawn again.
 // Collision, the lot's paint and the shadow box exist from the start, so the store is solid before it is drawn.
 // The interior is drawn only with the camera inside or close in front of the glass; its light is in its vertex
 // colours (unlit materials), so it costs no lights. The roof is a collision box from the ceiling up, which keeps the
@@ -22,10 +24,16 @@ import { BRIDGE_SPANS, groundAt } from './plan';
 import { CORRALS, DRIVES_N, LOT_COLS, LOT_LAMPS, PD, ROAD_SIGN, STALL, pdRect } from './pardonsSite';
 import { PardonsStock, bakedLight } from './pardonsStock';
 import { PardonsFinds } from './pardonsFinds';
+import type { Box } from './collide';
 import { nightBloom } from '../core/post';
 import { plantExtra } from './floraAssets';
 
 const NIGHT = { value: 0 };
+/** Low: the store is fetched and opened this near the doors, and drawn as the plain box again past the second (metres). */
+const OPEN_AT = 90, PLAIN_AT = 130;
+
+/** The store, for what is played in it (game/fetch.ts). Null before the mainland's buildings are made. */
+export let pardonsStore: PardonsStore | null = null;
 
 function canvasTex(n: number, draw: (c: CanvasRenderingContext2D, n: number) => void, srgb = true): THREE.CanvasTexture {
   const cv = document.createElement('canvas'); cv.width = cv.height = n;
@@ -150,6 +158,11 @@ export class PardonsStore {
   private interior = new THREE.Group();
   private state: 'idle' | 'loading' | 'done' = 'idle';
   private low: boolean;
+  /** Low: what is seen from afar and what is built at the doors; on the other presets `root` is the group itself and `plain` stays empty. */
+  private root: THREE.Object3D = this.group;
+  private plain = new THREE.Group();
+  private opening = false;
+  private shutBoxes: Box[] = [];
   private Y: number;
   private M: THREE.Matrix4;
   private inv: THREE.Matrix4;
@@ -168,13 +181,15 @@ export class PardonsStore {
   inside = false;
 
   constructor(private game: Game, parent: THREE.Object3D, private env: () => THREE.Texture | null) {
+    pardonsStore = this;
     this.low = game.quality.name === 'low';
     this.group.name = 'pardons'; this.interior.name = 'pardons-interior';
     this.Y = groundAt(PD.XE - PD.SW / 2, PD.ZF + PD.SD / 2);
     this.M = new THREE.Matrix4().makeRotationY(Math.PI).setPosition(PD.XE, this.Y, PD.ZF);
     this.inv = this.M.clone().invert();
     parent.add(this.group);
-    this.solid();
+    if (this.low) { const full = new THREE.Group(); full.visible = false; this.root = full; this.group.add(full, this.plain); }
+    this.solid(this.low);
     this.lot();
     this.shadowBox();
     for (const [d0, d1] of PD.DOORS) this.doorAt.push({ x: (d0 + d1) / 2, z: PD.SBZ });
@@ -185,9 +200,9 @@ export class PardonsStore {
   }
 
   /** Walls, the storefront with its door gaps, the roof from the ceiling up, the soffit, columns, counters, bollards, lot furniture. */
-  private solid(): void {
+  private solid(shut: boolean): void {
     const col = this.game.col, Y = this.Y;
-    const box = (x0: number, z0: number, x1: number, z1: number, y1: number, y0 = -1) => { const r = pdRect(x0, z0, x1, z1); col.addBox(r.x0, r.z0, r.x1, r.z1, Y + y1, Y + y0); };
+    const box = (x0: number, z0: number, x1: number, z1: number, y1: number, y0 = -1) => { const r = pdRect(x0, z0, x1, z1); return col.addBox(r.x0, r.z0, r.x1, r.z1, Y + y1, Y + y0); };
     const { SW, SD, SH, SEW, SBZ, SEH, SCH } = PD;
     const lot = (): void => {
       // The lot: lamp bases, corrals, the road sign's posts.
@@ -196,11 +211,10 @@ export class PardonsStore {
       for (const s of [-1.7, 1.7]) col.addBoxC(ROAD_SIGN.x, ROAD_SIGN.z + s, 0.6, 0.6, Y + 9.4, Y - 1);
       col.addBoxC(ROAD_SIGN.x, ROAD_SIGN.z, 1.2, 5.8, Y + 0.6, Y - 1);
     };
-    if (this.low) {
+    if (shut) {
       // Phones draw pd_far alone (a closed box, the storefront a dark panel) and lowLot()'s stand-ins: solid as drawn,
-      // no walk-in shell with nothing inside it.
-      box(0, -SD - 0.1, SW, 0.1, SH);
-      box(0, -2, SEW, SBZ + 0.05, SEH);
+      // no walk-in shell with nothing inside it, until open() has something to put there.
+      this.shutBoxes.push(box(0, -SD - 0.1, SW, 0.1, SH), box(0, -2, SEW, SBZ + 0.05, SEH));
       box(ANNEX.x0, -SD - ANNEX.d, ANNEX.x1, -SD + 0.1, ANNEX.h);
       lot();
       return;
@@ -219,11 +233,12 @@ export class PardonsStore {
     for (const cx of PD.COLS_X) for (const cz of PD.COLS_Z) box(cx - 0.17, cz - 0.17, cx + 0.17, cz + 0.17, SCH);
     for (const lx of PD.LANES) { box(lx, -7.22, lx + 0.82, -2.3, 1.12); box(lx + 0.8, -3.6, lx + 1.5, -2.3, 0.82); }
     // Outside: the loading annex on the back wall and its dumpster, the flag pole on the east walk.
-    box(ANNEX.x0, -SD - ANNEX.d, ANNEX.x1, -SD + 0.1, ANNEX.h); box(50.5, -SD - 1.6, 52.5, -SD - 0.25, 1.3);
+    if (!this.low) box(ANNEX.x0, -SD - ANNEX.d, ANNEX.x1, -SD + 0.1, ANNEX.h);
+    box(50.5, -SD - 1.6, 52.5, -SD - 0.25, 1.3);
     box(FLAG.x - 0.12, FLAG.z - 0.12, FLAG.x + 0.12, FLAG.z + 0.12, FLAG.h);
     box(1.0, -6.45, 7.05, -5.55, 1.1); box(6.2, -9.0, 7.0, -6.4, 1.05);
     for (let k = 0; k < 11; k++) { const bx = 1.1 + k * 2.08; box(bx - 0.16, SBZ + 3.54, bx + 0.16, SBZ + 3.86, 1.16); }
-    lot();
+    if (!this.low) lot();
   }
 
   /** Phones: plain stand-ins for what pardons.glb would bring and the lot's solids stand for (lamps, corrals, the road sign, the annex). */
@@ -245,7 +260,7 @@ export class PardonsStore {
     if (!geo) return;
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x8d8f8c, roughness: 0.7, metalness: 0.2 }));
     mesh.name = 'pd_lowlot'; mesh.matrixAutoUpdate = false; mesh.updateMatrix();
-    this.group.add(mesh);
+    this.plain.add(mesh);
   }
 
   /** Asphalt over the block, yellow stall lines, curbed islands at the row ends, aprons over the walks at the driveways. */
@@ -311,7 +326,13 @@ export class PardonsStore {
     const clx = l.x, clz = l.z;
     this.inside = l.x > -0.5 && l.x < PD.SW + 0.5 && l.z > -PD.SD - 0.5 && l.z < PD.SBZ && l.y < PD.SEH;
     const front = l.z >= PD.SBZ && l.z < PD.SBZ + 45 && l.x > -20 && l.x < PD.SEW + 20;
-    this.interior.visible = !this.low && (this.inside || front);
+    if (this.low) {
+      const dd = Math.hypot(cam.x - (PD.XE - 11), cam.z - PD.ZF);
+      if (!this.opening && this.state === 'done' && dd < OPEN_AT) { this.opening = true; void this.open(); }
+      const full = !this.shutBoxes.length && dd < PLAIN_AT;
+      this.root.visible = full; this.plain.visible = !full;
+    }
+    this.interior.visible = (!this.low || !this.shutBoxes.length) && (this.inside || front);
     nightBloom.scale = this.inside ? 0 : 1;
     this.cullOutside(this.inside && l.z < -1.5);
     // The doors open for whoever is near: the player (or the camera) within 4 m of the opening.
@@ -363,8 +384,26 @@ export class PardonsStore {
     if (this.wallPack) this.wallPack.color.setScalar(0.3 + 1.7 * n);
   }
 
-  private async load(): Promise<void> {
-    const buf = await assets.bytes(this.low ? 'models/pardons_far.glb' : 'models/pardons.glb');
+  /** The sales floor when it is stocked and drawn now: the stock's group, in the store frame. Null otherwise. */
+  get floor(): THREE.Object3D | null { return this.stock?.layout && this.finds && this.interior.visible && this.stock.group.visible ? this.stock.group : null; }
+  /** The stock, once its layout is in (the fixtures, the cart). */
+  get goods(): PardonsStock | null { return this.stock?.layout ? this.stock : null; }
+  get floorY(): number { return this.Y; }
+
+  /** Low, somebody at the doors: the real store is fetched and built, and only then does the closed box come away. */
+  private async open(): Promise<void> {
+    this.state = 'loading';
+    await this.load(true);
+    // It did not come: the box stays shut, and coming back later asks again (unless half of it is already standing).
+    if (!this.stock?.layout) { if (!this.stock) setTimeout(() => { this.opening = false; }, 20000); return; }
+    this.solid(false);
+    for (const b of this.shutBoxes) b.y0 = b.y1 = -1e4;
+    this.shutBoxes.length = 0;
+    if (this.finds) this.finds.setLayout(this.stock.layout);
+  }
+
+  private async load(full = !this.low): Promise<void> {
+    const buf = await assets.bytes(full ? 'models/pardons.glb' : 'models/pardons_far.glb');
     if (!buf || buf.byteLength < 20 || new DataView(buf).getUint32(0, true) !== 0x46546c67) { this.state = 'done'; return; }
     const gltf = await new GLTFLoader().parseAsync(buf, '');
     const geo = new Map<string, THREE.BufferGeometry>();
@@ -379,15 +418,15 @@ export class PardonsStore {
       into.add(mesh);
       return mesh;
     };
-    if (this.low) { put('pd_far', std(), this.group, this.M, true); this.lowLot(); this.state = 'done'; return; }
+    if (!full) { put('pd_far', std(), this.plain, this.M, true); this.lowLot(); this.state = 'done'; return; }
     const ext = std();
-    put('pd_ext', ext, this.group, this.M, true);
+    put('pd_ext', ext, this.root, this.M, true);
     const cg = geo.get('pd_cmu');
     if (cg) planarUV(cg, CMU_M, this.M);
     const cmuMat = weathered(std({ map: cmuTex(), roughness: 0.92, color: new THREE.Color(1.22, 1.22, 1.22) }), this.Y);
-    put('pd_cmu', cmuMat, this.group, this.M, true);
+    put('pd_cmu', cmuMat, this.root, this.M, true);
     this.glass = new THREE.MeshStandardMaterial({ color: 0x6f8189, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.32, depthWrite: false });
-    const gm = put('pd_glass', this.glass, this.group);
+    const gm = put('pd_glass', this.glass, this.root);
     if (gm) gm.renderOrder = 2;
     // Interior: unlit, its light in the vertex colours.
     put('pd_int', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj'), this.interior);
@@ -397,25 +436,26 @@ export class PardonsStore {
     put('pd_floor', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, map: vctTex(), color: 0xeeeeee, fog: false }), 'floor'), this.interior, new THREE.Matrix4().makeTranslation(0, 0.04, 0).multiply(this.M));
     put('pd_ceil', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, map: ceilTex(), color: 0xc2c4c6, fog: false }), 'ceil'), this.interior);
     put('pd_lights', new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.88, 1.8), fog: false }), this.interior);
-    this.group.add(this.interior);
-    this.stock = new PardonsStock(this.game, this.M, this.Y, this.group);
+    this.root.add(this.interior);
+    this.stock = new PardonsStock(this.game, this.M, this.Y, this.root, this.low);
     this.stock.group.matrixWorldNeedsUpdate = true;
     this.interior.add(this.stock.group);
     this.finds = new PardonsFinds(this.game);
     this.stock.group.add(this.finds.group);
     prime(this.interior);
-    void this.stock.load().then(() => { if (this.stock?.layout) this.finds?.setLayout(this.stock.layout); if (this.interior) prime(this.interior); });
+    const stocked = this.stock.load().then(() => { if (this.stock?.layout && !this.low) this.finds?.setLayout(this.stock.layout); if (this.interior) prime(this.interior); });
     this.doors();
     // Props: the road sign, corrals, lamp standards (one geometry each, placed by matrix).
     const at = (x: number, z: number, rot: number) => new THREE.Matrix4().makeRotationY(rot).setPosition(x, this.Y, z);
     const pm = std();
-    put('pd_sign', pm, this.group, at(ROAD_SIGN.x, ROAD_SIGN.z, Math.PI / 2), true);
-    for (const q of CORRALS) put('pd_corral', pm, this.group, at(q.x, q.z, q.open > 0 ? Math.PI / 2 : -Math.PI / 2), true);
+    put('pd_sign', pm, this.root, at(ROAD_SIGN.x, ROAD_SIGN.z, Math.PI / 2), true);
+    for (const q of CORRALS) put('pd_corral', pm, this.root, at(q.x, q.z, q.open > 0 ? Math.PI / 2 : -Math.PI / 2), true);
     this.lens = new THREE.MeshBasicMaterial({ color: 0x404040 });
     this.setNight(NIGHT.value);
-    for (const [lx, lz] of LOT_LAMPS) { put('pd_lamp', pm, this.group, at(lx, lz, 0), true); put('pd_lens', this.lens, this.group, at(lx, lz, 0)); }
+    for (const [lx, lz] of LOT_LAMPS) { put('pd_lamp', pm, this.root, at(lx, lz, 0), true); put('pd_lens', this.lens, this.root, at(lx, lz, 0)); }
     this.outside(cmuMat);
     this.state = 'done';
+    if (this.low) await stocked;
   }
 
   private nightMats: THREE.MeshBasicMaterial[] = [];
@@ -435,7 +475,7 @@ export class PardonsStore {
       const g = mergeGeometries(gs.map((q) => q.index ? q.toNonIndexed() : q));
       if (uvM) planarUV(g, uvM, this.M);
       const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.matrix.copy(this.M); m.castShadow = true; m.receiveShadow = true;
-      this.group.add(m); return m;
+      this.root.add(m); return m;
     };
     // The annex: block walls like the store's, a metal coping, the doors.
     mesh([bx(A.x0, A.x1, 0, A.h, zb, -SD + 0.05)], cmu, CMU_M);
@@ -467,7 +507,7 @@ export class PardonsStore {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, FLAG.h, 10).translate(FLAG.x, FLAG.h / 2, FLAG.z), new THREE.MeshStandardMaterial({ color: 0xc9cccf, roughness: 0.3, metalness: 0.8 }));
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8).translate(FLAG.x, FLAG.h + 0.08, FLAG.z), new THREE.MeshStandardMaterial({ color: 0xc9a13a, roughness: 0.3, metalness: 0.9 }));
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.0, 16, 4).translate(0.95 + 0.06, 0, 0).translate(FLAG.x, FLAG.h - 0.62, FLAG.z), flagMaterial());
-    for (const m of [pole, ball, flag]) { m.matrixAutoUpdate = false; m.matrix.copy(this.M); m.castShadow = true; m.frustumCulled = m !== flag; this.group.add(m); }
+    for (const m of [pole, ball, flag]) { m.matrixAutoUpdate = false; m.matrix.copy(this.M); m.castShadow = true; m.frustumCulled = m !== flag; this.root.add(m); }
     // Night: pools of light under the lot lamps and outside the doors, and the storefront's glow.
     const pool = canvasTex(128, (c, n) => {
       const g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
@@ -479,18 +519,18 @@ export class PardonsStore {
     const pg: THREE.BufferGeometry[] = [];
     for (const [lx, lz] of LOT_LAMPS) for (const s of [-1, 1]) pg.push(new THREE.PlaneGeometry(22, 22).rotateX(-Math.PI / 2).translate(lx + s * 1.6, this.Y + 0.06, lz));
     const pools = new THREE.Mesh(mergeGeometries(pg), nightMat(0x6c695d)); pools.renderOrder = 1; pools.name = 'pardons-lamp-pools';
-    this.group.add(pools);
+    this.root.add(pools);
     const dg: THREE.BufferGeometry[] = [];
     for (const [d0, d1] of PD.DOORS) { const [wx, wz] = [PD.XE - (d0 + d1) / 2, PD.ZF - PD.SBZ - 3.2]; dg.push(new THREE.PlaneGeometry(9, 7).rotateX(-Math.PI / 2).translate(wx, this.Y + 0.07, wz)); }
     for (const dx of A.doors) { const [wx, wz] = [PD.XE - dx, PD.ZF + SD + A.d + 2.4]; dg.push(new THREE.PlaneGeometry(7, 6).rotateX(-Math.PI / 2).translate(wx, this.Y + 0.07, wz)); }
     const spill = new THREE.Mesh(mergeGeometries(dg), nightMat(0x8a8272)); spill.renderOrder = 1;
-    this.group.add(spill);
+    this.root.add(spill);
     const gtex = canvasTex(64, (c, n) => { const g = c.createLinearGradient(0, 0, 0, n); g.addColorStop(0, '#fffdf4'); g.addColorStop(0.35, '#e9e6dc'); g.addColorStop(1, '#8f8a7e'); c.fillStyle = g; c.fillRect(0, 0, n, n); });
     gtex.wrapS = gtex.wrapT = THREE.ClampToEdgeWrapping;
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(PD.SEW - 0.8, 3.0).translate(PD.SEW / 2, 1.6, PD.SBZ - 0.9).rotateY(0), new THREE.MeshBasicMaterial({ map: gtex, color: 0xd8d4c8, fog: false }));
     // The plane faces +z in the store frame, out of the glass toward the lot.
     glow.matrixAutoUpdate = false; glow.matrix.copy(this.M); glow.visible = false; glow.name = 'pardons-glow';
-    this.glow = glow; this.group.add(glow);
+    this.glow = glow; this.root.add(glow);
   }
 
   /** Four sliding glass leaves in bronze frames, sliding sideways behind the fixed glass. */
@@ -515,6 +555,6 @@ export class PardonsStore {
         this.leaves.push({ mesh: leaf, x0, dir, open: 0 });
       }
     }
-    this.group.add(holder);
+    this.root.add(holder);
   }
 }

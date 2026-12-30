@@ -178,9 +178,10 @@ const HAND = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
 const HEAD = '"Arial Black", "Arial", sans-serif';
 
 /** One yield a cell or so (core/slices.ts). */
-function* drawAtlas(): Slices<HTMLCanvasElement> {
-  const cv = document.createElement('canvas'); cv.width = cv.height = N * C;
+function* drawAtlas(k = 1): Slices<HTMLCanvasElement> {
+  const cv = document.createElement('canvas'); cv.width = cv.height = N * C * k;
   const c = cv.getContext('2d')!;
+  if (k !== 1) c.scale(k, k);
   const r = rnd(4071);
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(r() * a.length)];
   const hsl = (h: number, s: number, l: number) => `hsl(${Math.round(h)},${Math.round(s)}%,${Math.round(l)}%)`;
@@ -529,7 +530,7 @@ export class PardonsStock {
   /** The fixture layout once loaded (pardonsFinds.ts hides its finds against it). */
   layout: StockFile | null = null;
 
-  constructor(private game: Game, private M: THREE.Matrix4, private Y: number, private exterior: THREE.Object3D) {
+  constructor(private game: Game, private M: THREE.Matrix4, private Y: number, private exterior: THREE.Object3D, private low = false) {
     this.group.name = 'pardons-stock';
     this.group.matrixAutoUpdate = false; this.group.matrix.copy(M);
     LM.uLmY.value = Y;
@@ -614,7 +615,7 @@ export class PardonsStock {
   /** Stock every shelf, rack, table and bay, by department, and hang the signs. */
   private *goods(s: StockFile): Slices<void> {
     const geos = GEOS();
-    const atlasTex = new THREE.CanvasTexture(yield* drawAtlas());
+    const atlasTex = new THREE.CanvasTexture(yield* drawAtlas(this.low ? 0.5 : 1));
     atlasTex.colorSpace = THREE.SRGBColorSpace; atlasTex.anisotropy = 8;
     const mat = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false }), 'obj', true);
     const matDS = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false, side: THREE.DoubleSide }), 'obj', true);
@@ -777,12 +778,13 @@ export class PardonsStock {
     for (let i = 0; i < 6; i++) put('sign', 4, 51.3 + (i % 2) * 3.3, 0, -14 - i * 7, 0, 0.5, 1.5, 1, ROW.sign, [4, 11, 14, 5, 9, 1][i]);
     put('sign', 7, 64.5, 0, -50.3, 0, 0.6, 1.4, 1, ROW.sign, 3); put('sign', 7, 75.5, 0, -50.3, 0, 0.6, 1.4, 1, ROW.sign, 3);
     for (const [key, b] of batches) {
-      yield;
       const [g, ck, n] = key.split(':');
+      if (this.low && n === 'n') continue;             // phones: the shelves stay their far cards, however near
+      yield;
       const im = this.inst(geos[g], geos[g].getAttribute('color') ? matCloth : g === 'card' ? matDS : mat, b, 'pk-' + key, true);
       this.group.add(im);
       if (n === 'n') this.chunk(ck).near.push(im);
-      else if (n === 'f') { im.visible = false; this.chunk(ck).far.push(im); }
+      else if (n === 'f') { im.visible = this.low; this.chunk(ck).far.push(im); }
     }
     const trayMat = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false }), 'obj', 'tray');
     const trayGeo = quads([{ p: [[-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, 0], [-0.5, 1, 0]], t: FULL }]);
@@ -791,7 +793,7 @@ export class PardonsStock {
       const g = trayGeo.clone();
       g.setAttribute('aRep', new THREE.InstancedBufferAttribute(new Float32Array(b.rep), 4));
       const im = this.inst(g, trayMat, b, 'pk-' + key, true);
-      im.visible = false;
+      im.visible = this.low;
       this.group.add(im);
       this.chunk(key.split(':')[1]).far.push(im);
     }
@@ -810,6 +812,7 @@ export class PardonsStock {
   /** Near goods within this many meters of the camera (to the nearest edge of their square). */
   nearD = 9;
   private lod(cx: number, cz: number): void {
+    if (this.low) return;
     const H = PardonsStock.CH / 2;
     for (const c of this.chunks.values()) {
       const dx = Math.max(0, Math.abs(cx - c.x) - H), dz = Math.max(0, Math.abs(cz - c.z) - H);
@@ -853,7 +856,7 @@ export class PardonsStock {
       const p = ppl.spawn(wx, wz, h + Math.PI, ppl.randomLook(this.lookRng));
       p.y = this.Y; p.visible = false; return p;
     };
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < (this.low ? 5 : 11); i++) {
       const a = this.aisles[Math.floor(r() * this.aisles.length)];
       const z = a.z0 + r() * (a.z1 - a.z0);
       this.shoppers.push({ p: spawn(a.x, z, 0), path: [[a.x, z, 0]], i: 0, wait: r() * 3, kind: 'aisle', ax: [], cart: i % 2 === 0 ? 0 : -1 });
@@ -861,7 +864,7 @@ export class PardonsStock {
     const doorPaths: [number, number, number][][] = [[[8, -10, 3], [8, -2, 0], [5, -0.8, 0], [5, 6.5, 5], [5, -0.8, 0], [8, -2, 0]], [[18, -10, 3], [18, -0.8, 0], [18, 6.5, 7], [18, -0.8, 0]]];
     doorPaths.forEach((path, i) => this.shoppers.push({ p: spawn(path[0][0], path[0][1], 0), path, i: 0, wait: i * 6, kind: 'door', ax: [], cart: i === 0 ? 0 : -1 }));
     // Cashiers at lanes 1, 3, 4 and 6, and a line at each that moves up as each customer pays and goes out.
-    for (const li of [0, 2, 3, 5]) {
+    for (const li of this.low ? [0, 3] : [0, 2, 3, 5]) {
       const lx = PD.LANES[li];
       const c = spawn(lx + 1.2, -4.1, 0); this.face(c, -1, 0); c.pose = 'stand';
       this.shoppers.push({ p: c, path: [], i: 0, wait: 0, kind: 'still', ax: [], cart: -1 });
@@ -978,6 +981,14 @@ export class PardonsStock {
     s.st = 'leave'; s.i = 0; s.slot = -1;
     s.path = [[tx, -1.6, 0], [door + (r() - 0.5), -1.0, 0], [door, 3.2, 0]];
     for (const o of this.shoppers) if (o.kind === 'queue' && o.lane === li && o.st === 'line' && o.slot! > 0) o.slot!--;
+  }
+
+  /** A cart of the player's own (game/fetch.ts), lit like the others; its long side runs along x, the handle at the -x end. Not in the scene yet. */
+  cart(): THREE.Mesh | null {
+    if (!this.cartKit) return null;
+    const m = new THREE.Mesh(this.cartKit.clone(), bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj'));
+    m.matrixAutoUpdate = false; m.name = 'pk-fetch-cart';
+    return m;
   }
 
   /** Put this shopper's cart in front of them, handle at their hands (hidden with them). */
