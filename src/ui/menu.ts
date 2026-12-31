@@ -161,7 +161,7 @@ export class Menu {
   <div class="mn-slip">
     <div class="mn-lbl">Form X-0 · Request to shred</div>
     <div class="mn-confirm-t">NEW GAME?</div>
-    <p>This shreds the whole file: money, weapons, missions, ducks, jumps, statistics, and <b>every span of the bridge</b>. Tepid Falls closes again. Settings are kept. It cannot be undone.</p>
+    <p>This shreds the whole file: money, weapons, missions, ducks, jumps, statistics, and <b>your part of the Millpond Promenade</b>. The bridge and Tepid Falls stay open: nobody is building those twice. Settings are kept. It cannot be undone.</p>
     <div class="mn-confirm-ft"><button type="button" class="mn-btn mn-keep">Keep my file</button><button type="button" class="mn-btn mn-shred">Shred it all</button></div>
   </div>
 </div>`;
@@ -845,7 +845,8 @@ export class Menu {
       const giver = todo.missions.givers[m.giver];
       return `<div class="mn-check ${done ? 'done' : open ? 'open' : ''}"><i>${done ? '✕' : ''}</i><span>${String(i + 1).padStart(2, '0')}</span><b>${done || open ? esc(m.title) : 'Not yet on file'}</b><em>${done ? `${money(m.reward)} · ${m.points} pts` : open ? `See ${esc(giver.name)} (${giver.letter})` : m.stage ? `Tepid Falls, stage ${m.stage}` : ''}</em></div>`;
     }).join('');
-    const jumps = RAMP_NAMES.map((n, i) => `<div class="mn-check ${d.jumps.includes(i) ? 'done' : 'open'}"><i>${d.jumps.includes(i) ? '✕' : ''}</i><b>${n}</b><em>${d.best['jump:' + i] !== undefined ? `best ${d.best['jump:' + i]} pts` : ''}</em></div>`).join('');
+    // (The ramp at the end of the bridge went with the end of the bridge: listed only for somebody who landed it.)
+    const jumps = RAMP_NAMES.map((n, i) => progress.complete && i === RAMPS.length - 1 && !d.jumps.includes(i) ? '' : `<div class="mn-check ${d.jumps.includes(i) ? 'done' : 'open'}"><i>${d.jumps.includes(i) ? '✕' : ''}</i><b>${n}</b><em>${d.best['jump:' + i] !== undefined ? `best ${d.best['jump:' + i]} pts` : ''}</em></div>`).join('');
     const races = todo.jobs.races.map((r) => { const b = d.best['race:' + r.name]; return `<div class="mn-check ${b !== undefined && b <= r.par ? 'done' : 'open'}"><i>${b !== undefined && b <= r.par ? '✕' : ''}</i><b>${esc(r.name)}</b><em>par ${clock(r.par)}${b !== undefined ? ` · best ${clock(b)}` : ''}</em></div>`; }).join('');
     const stages = Array.from({ length: STAGES }, (_, i) => `<div class="mn-check ${progress.stage > i ? 'done' : ''}"><i>${progress.stage > i ? '✕' : ''}</i><b>${esc(STAGE_NAMES[i + 1] ?? `Stage ${i + 1}`)}</b></div>`).join('');
     const projectRows = PROJECT_STAGES > 0 ? Array.from({ length: PROJECT_STAGES }, (_, i) => `<div class="mn-check ${progress.stage > STAGES + i ? 'done' : ''}"><i>${progress.stage > STAGES + i ? '✕' : ''}</i><b>${esc(stageName(STAGES + i + 1))}</b></div>`).join('') : '';
@@ -869,7 +870,7 @@ export class Menu {
   <div class="mn-sec">
     <h3>Section D · Golden ducks</h3>
     ${row('Recovered', `${boxes(d.ducks.length, DUCKS)} ${d.ducks.length} of ${DUCKS}`)}
-    <h3>Section E · Stunt jumps (${d.jumps.length} of ${RAMPS.length})</h3>
+    <h3>Section E · Stunt jumps (${d.jumps.length} of ${todo.jobs.ramps})</h3>
     ${jumps}
     <h3>Section F · Races under par</h3>
     ${races}

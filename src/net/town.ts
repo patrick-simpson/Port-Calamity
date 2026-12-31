@@ -14,6 +14,9 @@
 // keyboard (Sky.ask: the cheats and the test hooks) becomes the town's; asked for at a guest's it is put straight back.
 //
 // THE BRIDGE (and the stages of the far town) is the town's on the MAIN service: FACT_BRIDGE = [spans, stage, bank].
+//  - The whole bridge and all of Tepid Falls are everybody's (world/progress.ts FLOOR), so a fact that says less, written
+//    by an older page, is read as that much. What the town works on together is the project after them, stages 5 to 7.
+//    A host writes such a fact again as it should be; a guest ahead of it tells the host (Mine). Neither is news.
 //  - What everybody sees is the town's. It never goes backward.
 //  - Each player's own progress is kept apart (world/progress.ts `mine`), still earns every point that player earns,
 //    is the only thing saved in their browser, and is what they see again on a visit without the town.
@@ -214,6 +217,8 @@ export class Town {
 
   /** The town's bridge moved from `was` to `to` on somebody's points: say whose, if a span or a stage was finished. */
   private finished(was: Stand, to: Stand, by: number): void {
+    // (An older page's town catching up with what everybody has is not news.)
+    was = progress.raise(was); to = progress.raise(to);
     const span = to.spans > was.spans, stage = to.stage > was.stage;
     if (!span && !stage) return;
     const what = stage ? stageName(to.stage) : `span ${to.spans} of ${BRIDGE_SPANS}`;
@@ -391,7 +396,7 @@ export class Town {
       this.owed = 0;
       if (!this.hostReady) {
         // The town's is the furthest of what the service remembers and what is on this screen (and this player's own).
-        let best = this.further(shown, this.bridge);
+        let best = this.further(shown, this.bridge && progress.raise(this.bridge));
         if (TOWN_TAKES_FURTHEST) best = this.further(best, progress.own());
         progress.showTown({ spans: best.spans, stage: best.stage, bank: best.bank }, this.live);
         this.hostReady = this.live = true;
@@ -403,7 +408,9 @@ export class Town {
       const goal = !b || b.spans !== shown.spans || b.stage !== shown.stage;
       if (goal || (b && b.bank !== bank && now - this.bankAt >= BANK_MS)) {
         // (Whose points: the guest's whose Give or Mine finished it, else this player's own.)
-        const by = goal ? this.finisher || this.conn.id : 0;
+        // (Nobody's, when the fact was only behind what everybody has.)
+        const seen = b && progress.raise(b), news = goal && (!seen || seen.spans !== shown.spans || seen.stage !== shown.stage);
+        const by = news ? this.finisher || this.conn.id : 0;
         const fact = by ? [shown.spans, shown.stage, bank, by] : [shown.spans, shown.stage, bank];
         if (this.put(FACT_BRIDGE, fact)) {
           const to = { spans: shown.spans, stage: shown.stage, bank };
@@ -415,8 +422,8 @@ export class Town {
     }
     // A guest.
     this.hostReady = false;
-    const b = this.bridge;
-    if (b && cmpStand(b, shown) > 0) progress.showTown({ spans: b.spans, stage: b.stage, bank: b.bank }, this.live);
+    const b = this.bridge, seen = b && progress.raise(b);
+    if (seen && cmpStand(seen, shown) > 0) progress.showTown(seen, this.live);
     if (b) this.live = true;
     if (this.owed >= 0.01 && (this.owed >= GIVE_NOW || now - this.giveAt >= GIVE_MS)) {
       if (c.send(encodeGive(this.owed))) { this.owed = 0; this.giveAt = now; this.stats.gives++; this.stats.giveBytes += GIVE_BYTES; }

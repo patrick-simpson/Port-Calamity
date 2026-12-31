@@ -27,6 +27,7 @@ import { seatSpot } from '../ent/occupants';
 import { PASSENGER_SEATS } from '../ent/vehicleSpecs';
 import { kid } from '../core/kid';
 import { money } from '../core/util';
+import { progress } from '../world/progress';
 import { save } from './save';
 import { distText } from './nav';
 import { clock, type Pt } from './script';
@@ -232,7 +233,7 @@ export class Taxi {
     const bits = [`fare ${money(Math.round(r.fare * k))}`];
     if (r.bonus >= 1) bits.push(`speed +${money(Math.round(r.bonus * k))}`);
     bits.push(r.tip >= 1 ? `tip +${money(Math.round(r.tip * k))}` : 'no tip');
-    hud.toast(`${this.destName}: ${money(paid.cash)} (${bits.join(' · ')}). ${paid.points} toward the bridge.`, 6);
+    hud.toast(`${this.destName}: ${money(paid.cash)} (${bits.join(' · ')}). ${paid.points} ${progress.toward}.`, 6);
     g.emit('moment', { kind: 'taxi' });
     const odd = this.riderSeed & 1;
     if (rough) this.say(ROUGH, 4.5);

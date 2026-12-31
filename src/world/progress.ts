@@ -1,11 +1,13 @@
-// Slow, continual progress: the Perpetual Bridge is finished one span at a time,
-// and then Tepid Falls opens one district at a time.
+// Slow, continual progress. The Perpetual Bridge was finished one span at a time and
+// Tepid Falls opened one district at a time; since Dec 31 (the owner's word) everybody
+// has the whole bridge and the whole town, always: see FLOOR and raise(), the one place
+// that says so. What is left to work toward is the town project (stages 5 to 7).
 //
-// One pool of points feeds a fixed list of goals, in order: the eight spans, then
-// the four stages of the town. Points come from three places:
+// One pool of points feeds a fixed list of goals, in order: the eight spans, the
+// four stages of the town, the project's three. Points come from three places:
 //   - money paid at a collection box (one dollar is one point): the Bridge
-//     Completion Fund at the island foot of the bridge, and once the bridge is
-//     done, the Tepid Falls Improvement Fund at the landing;
+//     Completion Fund at the island foot of the bridge, the Tepid Falls
+//     Improvement Fund at the landing, and the project's own board;
 //   - a trickle from play itself (distance driven);
 //   - anything else that calls progress.add(points): missions, jobs, collectibles.
 //
@@ -20,7 +22,8 @@
 // they earn, and is the only thing ever saved here: see showTown() and add().
 //
 // State is kept in localStorage. `?bridge=N` and `?stage=N` in the address
-// override it for one visit without saving (the test harness uses them).
+// override it for one visit without saving (the test harness uses them), and are the
+// only way left to see an unfinished bridge or a closed street.
 
 import * as THREE from 'three';
 import type { Game } from '../core/game';
@@ -64,6 +67,9 @@ export interface TownSink {
   /** Points earned at this keyboard, for the town's host to count as well. */
   give(points: number): void;
 }
+
+/** What every player has from the first minute and never loses: the whole bridge, and all of Tepid Falls open. */
+export const FLOOR = { spans: BRIDGE_SPANS, stage: STAGES } as const;
 
 /** Which of two is further along? Negative, zero or positive, as a sort would have it. */
 export function cmpStand(a: Stand, b: Stand): number { return a.spans - b.spans || a.stage - b.stage || Math.floor(a.bank) - Math.floor(b.bank); }
@@ -113,6 +119,8 @@ class Progress {
   private game: Game | null = null;
   private listeners: ((what: ProgressChange) => void)[] = [];
   private saving = true;
+  /** False only on a visit whose address asks for a bridge or a stage of its own (?bridge, ?stage, ?project). */
+  private floored = true;
 
   /** Called once by Game before the world is built. */
   init(plan: CityPlan): void {
@@ -120,16 +128,16 @@ class Progress {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
-        const s = JSON.parse(raw) as Partial<Progress>;
-        this.spans = clampInt(s.spans, 0, BRIDGE_SPANS);
-        this.stage = this.spans < BRIDGE_SPANS ? 0 : clampInt(s.stage, 0, ALL_STAGES);
-        this.bank = Math.max(0, Number(s.bank) || 0);
-        this.total = Math.max(0, Number(s.total) || 0);
+        const s = JSON.parse(raw) as Partial<Progress> | null;
+        this.take({ spans: Number(s?.spans), stage: Number(s?.stage), bank: Number(s?.bank) });
+        this.total = Math.max(0, Number(s?.total) || 0);
       }
     } catch { /* private browsing, or a save from some other shape: start from nothing */ }
+    this.take(this);
     const q = new URLSearchParams(location.search), qb = q.get('bridge'), qs = q.get('stage'), qp = q.get('project');
     if (qb !== null || qs !== null || qp !== null) {
       this.saving = false;
+      this.floored = false;
       // ?project=done (the whole promenade) or ?project=1..3 (that many of its stages): the bridge and Tepid Falls finished.
       this.stage = qp !== null ? (qp === 'done' ? ALL_STAGES : STAGES + clampInt(qp, 0, PROJECT_STAGES)) : clampInt(qs ?? 0, 0, ALL_STAGES);
       this.spans = this.stage > 0 ? BRIDGE_SPANS : clampInt(qb ?? 0, 0, BRIDGE_SPANS);
@@ -137,6 +145,24 @@ class Progress {
     }
     this.apply();
   }
+
+  /**
+   * A stand from anywhere (a save, the cloud, the town, a test) as it counts here: tidied, and never below FLOOR. Points
+   * held toward a span or a stage that is simply there now stay in hand for the goal after it, and finish it, without a
+   * word, if they were enough. Everything that sets how far along anybody is goes through here.
+   */
+  raise(s: Stand): Stand {
+    const spans = clampInt(s.spans, 0, BRIDGE_SPANS), stage = spans < BRIDGE_SPANS ? 0 : clampInt(s.stage, 0, ALL_STAGES);
+    const bank = Number(s.bank), to: Stand = { spans, stage, bank: bank > 0 && Number.isFinite(bank) ? bank : 0 };
+    if (this.floored) {
+      to.spans = Math.max(to.spans, FLOOR.spans); to.stage = Math.max(to.stage, FLOOR.stage);
+      advance(to, 0);
+    }
+    if (!goalOf(to)) to.bank = 0;
+    return to;
+  }
+
+  private take(s: Stand): void { const t = this.raise(s); this.spans = t.spans; this.stage = t.stage; this.bank = t.bank; }
 
   /** The HUD and the world arrive later than the plan. */
   attach(game: Game): void { this.game = game; }
@@ -163,6 +189,12 @@ class Progress {
     return null;
   }
 
+  /** Where points are going, for the slip a job leaves behind: "12 toward the Promenade". */
+  get toward(): string {
+    const g = this.goal();
+    return !g ? 'for the file' : g.kind === 'bridge' ? 'toward the bridge' : g.kind === 'stage' ? `toward ${TOWN_NAME}` : 'toward the Promenade';
+  }
+
   /** This player's own progress, whatever is on the screen. */
   own(): Stand { return this.mine ?? this; }
 
@@ -171,9 +203,7 @@ class Progress {
    * on the screen is refused (false). `announce`: somebody in town has just earned it, so say so as if it were earned here.
    */
   showTown(t: Stand, announce: boolean): boolean {
-    const spans = clampInt(t.spans, 0, BRIDGE_SPANS), stage = spans < BRIDGE_SPANS ? 0 : clampInt(t.stage, 0, ALL_STAGES);
-    const to: Stand = { spans, stage, bank: Math.max(0, Number(t.bank) || 0) };
-    if (!goalOf(to)) to.bank = 0;
+    const to = this.raise(t), { spans, stage } = to;
     if (this.mine && cmpStand(to, this) < 0) return false;
     if (!this.mine) {
       this.mine = { spans: this.spans, stage: this.stage, bank: this.bank };
@@ -245,9 +275,9 @@ class Progress {
     try { localStorage.setItem(KEY, JSON.stringify({ spans: o.spans, stage: o.stage, bank: Math.floor(o.bank), total: Math.floor(this.total) })); } catch { /* no storage */ }
   }
 
-  /** Tests and cheats: put the bridge at n spans. Going below the full bridge closes the town again. */
+  /** Tests: put the bridge at n spans. Going below the full bridge closes the town again (only on a visit with ?bridge or ?stage). */
   setSpans(n: number): void {
-    const v = clampInt(n, 0, BRIDGE_SPANS);
+    const v = this.raise({ spans: n, stage: 0, bank: 0 }).spans;
     // With the town's on the screen this changes the player's own; the town takes it up if it is further (net/town.ts).
     const m = this.mine;
     if (m) {
@@ -264,9 +294,9 @@ class Progress {
     if (staged) this.emit('stage');
   }
 
-  /** Tests and cheats: open the mainland up to stage n. Any stage at all needs the whole bridge. */
+  /** Tests: open the mainland up to stage n. Any stage at all needs the whole bridge. */
   setStage(n: number): void {
-    const v = clampInt(n, 0, ALL_STAGES);
+    const v = this.raise({ spans: BRIDGE_SPANS, stage: n, bank: 0 }).stage;
     const m = this.mine;
     if (m) {
       if (v !== m.stage || (v > 0 && m.spans < BRIDGE_SPANS)) { m.stage = v; m.bank = 0; if (v > 0) m.spans = BRIDGE_SPANS; this.save(); }
@@ -281,11 +311,12 @@ class Progress {
     this.emit('stage');
   }
 
-  /** "Start over": the stub in mid-air and a closed town. (In a town: for this player's own progress; the town's stays.) */
+  /** "Start over": back to what everybody has, the project untouched. (In a town: for this player's own progress; the town's stays.) */
   reset(): void {
     this.total = 0;
-    if (this.mine) { this.mine.spans = 0; this.mine.stage = 0; this.mine.bank = 0; this.save(); return; }
-    this.setStage(0); this.setSpans(0);
+    if (this.mine) { this.mine = this.raise({ spans: 0, stage: 0, bank: 0 }); this.save(); return; }
+    this.quiet = true;
+    try { this.setStage(0); this.setSpans(0); } finally { this.quiet = false; }
     this.bank = 0; this.save();
   }
 
@@ -409,7 +440,7 @@ export function sawhorses(b: Batch, x: number, y: number, z: number, h: number, 
 
 // ── What the player sees of it ───────────────────────────────────────────────
 
-interface FundBox { x: number; z: number; group: THREE.Group; head: string; post: Prop }
+interface FundBox { x: number; z: number; group: THREE.Group; head: string; post: Prop; paper: THREE.MeshStandardMaterial }
 /** A curb-side spot on the mainland and the car that belongs in it: the same car every time the player comes back. */
 interface Parked { x: number; z: number; h: number; kind: VehicleKind; tint: number; edge: number; v: Vehicle | null; roll: number }
 /**
@@ -450,12 +481,13 @@ export class ProgressWorks {
     this.root.name = 'progress';
     game.world.group.add(this.root);
     progress.attach(game);
-    this.boxes.push(this.fundBox(SITES.fundBox.x, SITES.fundBox.z, 0, 'BRIDGE COMPLETION FUND',
-      ['Est. 1987. Still collecting.', 'Give generously. Or at all.', 'Walk up and press G']));
-    this.boxes.push(this.fundBox(SITES.townBox.x, SITES.townBox.z, 0, `${TOWN_NAME.toUpperCase()} IMPROVEMENT FUND`,
-      ['Opening the town, a street at a time.', 'Barriers moved while you wait.', 'Walk up and press G']));
+    this.boxes.push(this.fundBox(SITES.fundBox.x, SITES.fundBox.z, 0, 'BRIDGE COMPLETION FUND', this.fundLines(0)));
+    this.boxes.push(this.fundBox(SITES.townBox.x, SITES.townBox.z, 0, `${TOWN_NAME.toUpperCase()} IMPROVEMENT FUND`, this.fundLines(1)));
     this.rebuildBarriers();
-    progress.onChange((what) => { if (what === 'stage') this.rebuildBarriers(); });
+    progress.onChange((what) => {
+      if (what === 'stage') this.rebuildBarriers();
+      this.boxes.forEach((b, i) => { b.paper.map?.dispose(); b.paper.map = noticeTexture(b.head, this.fundLines(i)); });
+    });
 
     // The island parks all its cars at the start. The mainland's are kept as a list and put out only around the player.
     // (The same dice as before, in the same order: alone, the same cars at the same kerbs. Every place is kept with its
@@ -499,6 +531,15 @@ export class ProgressWorks {
     }
   }
 
+  /** What the notice over box i (0 the bridge's, 1 the town's) says, by what it is collecting for now. */
+  private fundLines(i: number): string[] {
+    const k = progress.goal()?.kind;
+    if (k === 'bridge') return i ? ['Opens with the bridge.'] : ['Est. 1987. Still collecting.', 'Give generously. Or at all.', 'Walk up and press G'];
+    if (k === 'stage') return i ? ['Opening the town, a street at a time.', 'Barriers moved while you wait.', 'Walk up and press G'] : ['Est. 1987. Completed.', 'Nobody has told the box.'];
+    if (k === 'project') return [i ? 'The town is open. All of it.' : 'Est. 1987. Completed anyway.', 'Now collecting for the Promenade.', 'Walk up and press G'];
+    return [i ? 'The town is open. All of it.' : 'Est. 1987. Completed anyway.', 'Fully funded. Please keep your money.'];
+  }
+
   /** A steel post with a slotted box and a notice over it. */
   private fundBox(x: number, z: number, h: number, head: string, lines: string[]): FundBox {
     const g = new THREE.Group(), b = new Batch(), y = groundAt(x, z);
@@ -520,7 +561,7 @@ export class ProgressWorks {
     this.root.add(g);
     const post = this.game.col.addProp(x, z, 0.36, y + 3, 'post', false);
     post.hard = true;
-    return { x, z, group: g, head, post };
+    return { x, z, group: g, head, post, paper: mat };
   }
 
   /** Barriers across the mouth of every closed street, at each crossing that also has an open one. */
@@ -633,16 +674,16 @@ export class ProgressWorks {
       if (this.saveT > 60) { this.saveT = 0; progress.save(); }
     }
 
-    // The box in use: the bridge fund until the bridge is done, then the town's.
-    const goal = progress.goal(), box = this.boxes[progress.complete ? 1 : 0];
-    // (The town project's own board takes the money for its goals: game/project.ts.)
-    const near = goal !== null && goal.kind !== 'project' && !pl.vehicle && Math.abs(pl.x - box.x) < 2.6 && Math.abs(pl.z - box.z) < 2.6;
+    // The box in use: the bridge fund's until the bridge is done, then the town's until the town is open, then either
+    // (they collect for the town project, as its own board does: game/project.ts).
+    const goal = progress.goal(), at = this.boxes.findIndex((b) => Math.abs(pl.x - b.x) < 2.6 && Math.abs(pl.z - b.z) < 2.6);
+    const near = goal !== null && !pl.vehicle && at >= 0 && (goal.kind === 'project' || at === (goal.kind === 'bridge' ? 0 : 1));
     if (near && goal) {
       const need = Math.ceil(goal.cost - goal.have);
       // (In a shared town the fund is the town's; the player's own progress is said beside it.)
       if (progress.mine) {
         const o = progress.mine, og = goalOf(o);
-        game.hud.prompt(`[G] Pay into the town's fund: ${goal.label}, ${money(need)} to go. Yours: ${o.spans} of ${BRIDGE_SPANS} spans${og ? `, ${Math.floor(o.bank)} of ${og.cost} points` : ''}`);
+        game.hud.prompt(`[G] Pay into the town's fund: ${goal.label}, ${money(need)} to go. Yours: ${o.spans < BRIDGE_SPANS ? `${o.spans} of ${BRIDGE_SPANS} spans` : og ? stageName(og.n) : 'all done'}${og ? `, ${Math.floor(o.bank)} of ${og.cost} points` : ''}`);
       } else game.hud.prompt(`[G] Pay into the fund: ${goal.label}, ${money(need)} to go`);
       this.prompting = true;
       if (game.input.eat('interact') && game.time - this.lastPay > 0.4) {

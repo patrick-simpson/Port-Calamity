@@ -439,7 +439,7 @@ export class Activities {
     if (this.drops.length) return;
     const paid = this.pay('courier', 110 + this.haul * 0.14, 36);
     save.data.stats.parcels += 4;
-    hud.stamp('DELIVERED', `${money(paid.cash)} · ${paid.points} toward the bridge · ${clock(this.clockT)} to spare`);
+    hud.stamp('DELIVERED', `${money(paid.cash)} · ${paid.points} ${progress.toward} · ${clock(this.clockT)} to spare`);
     this.game.emit('moment', { kind: 'delivery' });
     this.stop();
   }
@@ -474,7 +474,7 @@ export class Activities {
       c.vx = c.vz = 0;
       g.vehicles.remove(c);
       this.towed = null;
-      hud.stamp('IMPOUNDED', `${money(paid.cash)} · ${paid.points} toward the bridge · tow No. ${save.data.stats.tows}`);
+      hud.stamp('IMPOUNDED', `${money(paid.cash)} · ${paid.points} ${progress.toward} · tow No. ${save.data.stats.tows}`);
       this.stop();
     }
     void dt;
@@ -505,15 +505,15 @@ export class Activities {
     if (time <= r.par) {
       const paid = this.pay(key, 320, 90);
       save.data.stats.races++;
-      hud.stamp('UNDER PAR', `${r.name} · ${clock(time)} · ${money(paid.cash)} · ${paid.points} toward the bridge${record ? ' · a record' : ''}`);
+      hud.stamp('UNDER PAR', `${r.name} · ${clock(time)} · ${money(paid.cash)} · ${paid.points} ${progress.toward}${record ? ' · a record' : ''}`);
     } else hud.stamp('OVER PAR', `${r.name} · ${clock(time)} against ${clock(r.par)} · the route is unimpressed`);
     this.stop();
   }
 
   // ── Stunt jumps ────────────────────────────────────────────────────────────
 
-  /** How many ramps there are to land (the one at the end of the bridge goes when the bridge is finished). */
-  get ramps(): number { return RAMPS.length; }
+  /** How many ramps there are to land (the one at the end of the bridge went when the bridge was finished: it counts only for somebody who landed it). */
+  get ramps(): number { return RAMPS.length - (progress.complete && !save.data.jumps.includes(BRIDGE_RAMP) ? 1 : 0); }
 
   private tickJumps(v: Vehicle | null): void {
     const was = this.airV;
@@ -551,7 +551,7 @@ export class Activities {
     if (first) {
       save.data.jumps.push(i);
       const paid = this.pay('jump:' + i, 200, 60);
-      hud.toast(`Stunt jump ${save.data.jumps.length} of ${RAMPS.length}, ${RAMP_NAMES[i] ?? 'somewhere'}: ${t.toFixed(1)} s, ${Math.round(dist * FEET)} ft, ${score} points. ${money(paid.cash)}. ${line}`, 7);
+      hud.toast(`Stunt jump ${save.data.jumps.length} of ${this.ramps}, ${RAMP_NAMES[i] ?? 'somewhere'}: ${t.toFixed(1)} s, ${Math.round(dist * FEET)} ft, ${score} points. ${money(paid.cash)}. ${line}`, 7);
     } else if (record) {
       const paid = this.pay('jump:' + i, 60, 15);
       hud.toast(`${RAMP_NAMES[i]}: ${score} points, a new best. ${money(paid.cash)}. ${line}`, 6);
@@ -629,7 +629,7 @@ export class Activities {
         const cash = n === 10 ? 500 : n === 20 ? 1000 : 2500, pts = n === 10 ? 150 : n === 20 ? 300 : 600;
         p.money += cash; save.credit(cash); save.data.stats.earned += cash;
         progress.add(pts);
-        g.hud.stamp(n === DUCKS ? 'ALL THIRTY DUCKS' : `${n} DUCKS`, `${money(cash)} · ${pts} toward the bridge · ${n === DUCKS ? 'the Harbor Authority has no form for this' : 'they are watching you now'}`);
+        g.hud.stamp(n === DUCKS ? 'ALL THIRTY DUCKS' : `${n} DUCKS`, `${money(cash)} · ${pts} ${progress.toward} · ${n === DUCKS ? 'the Harbor Authority has no form for this' : 'they are watching you now'}`);
       } else g.hud.toast(`Golden duck ${n} of ${DUCKS}. $50. It squeaks with authority.`, 5);
     }
   }

@@ -576,7 +576,7 @@ export class Runner {
     progress.add(m.points);
     this.cur = null;
     this.onBusy(null);
-    g.hud.stamp('FILED', `${m.title} · ${money(m.reward)} · ${m.points} toward the bridge`);
+    g.hud.stamp('FILED', `${m.title} · ${money(m.reward)} · ${m.points} ${progress.toward}`);
     if (m.unlocks) g.hud.toast(m.unlocks, 8);
     this.crew?.ended(m, 'pass', -1);
   }

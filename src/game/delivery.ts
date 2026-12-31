@@ -497,7 +497,7 @@ export class Delivery {
     this.showCard(d, [
       ['Parcels delivered', `${done} of ${total}`], ['On time', String(onTime)], ['Best combo', combo > 1 ? `x${combo}` : '—'],
       ['Cargo condition', done ? `${cond}%` : '—'], ['Shift time', clock(time)], ...(sweep ? [['Clean sweep', `+${money(sweep)}`] as [string, string]] : []),
-      ['Paid', `${money(paid)} · ${pts} toward the bridge`], ['Best rush', `${money(save.data.best.rush ?? paid)}${record ? ' · NEW' : ''}`],
+      ['Paid', `${money(paid)} · ${pts} ${progress.toward}`], ['Best rush', `${money(save.data.best.rush ?? paid)}${record ? ' · NEW' : ''}`],
     ], done === total && onTime === total ? 'ALL ON TIME' : done === total ? 'ALL DELIVERED' : done ? 'SHIFT OVER' : 'NOTHING SIGNED FOR');
   }
 

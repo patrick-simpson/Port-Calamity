@@ -490,7 +490,7 @@ export class Gigs {
     if (pay.bonus >= 1) bits.push(`speed +${money(Math.round(pay.bonus * pay.k * tp.cash))}`);
     if (def.hot) bits.push(`${Math.round(r.heat)}% hot`);
     if (def.fragile > 0 && r.cond < 95) bits.push(`${Math.round(r.cond)}% fresh`);
-    hud.toast(`${d.to.name}: ${money(cash)} (${bits.join(' · ')}). ${pts} toward the bridge.`, 6);
+    hud.toast(`${d.to.name}: ${money(cash)} (${bits.join(' · ')}). ${pts} ${progress.toward}.`, 6);
     const pool = cold ? (kid.on ? COLD_KID : COLD) : bruised ? (kid.on ? BRUISED_KID : BRUISED) : late && !kid.on ? LATE : (kid.on ? L_KID : L)[d.cargo];
     hud.subtitle('CUSTOMER', pool[this.lines++ % pool.length], 5);
     this.customer(d.to, v);

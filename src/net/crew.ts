@@ -477,7 +477,7 @@ export class TownCrew implements CrewLink {
       this.lastEnd = 'passed';
       this.lastLine = `${m.title}: filed, on ${who}'s job.`;
       this.release('', true);
-      g.hud.stamp('FILED', `${m.title} · ${money(m.reward)} · ${m.points} toward the bridge · on ${who}'s job`);
+      g.hud.stamp('FILED', `${m.title} · ${money(m.reward)} · ${m.points} ${progress.toward} · on ${who}'s job`);
       if (m.unlocks) g.hud.toast(m.unlocks, 8);
       return;
     }
