@@ -195,6 +195,19 @@ if (vIn.z > 0.5 && abs(vIn.x) > 0.574 && vIn.y > 0.3 && vIn.y < 1.4) {
   return mat;
 }
 
+/** The black counters and tills were painted so dark that nothing of them showed: near-black, colourless paint is lifted to charcoal, the tops a little more. */
+export function liftBlack(g: THREE.BufferGeometry | undefined): void {
+  const c = g?.getAttribute('color'), n = g?.getAttribute('normal');
+  if (!g || !c || g.userData.lifted) return;
+  g.userData.lifted = true;
+  for (let i = 0; i < c.count; i++) {
+    const v = [c.getX(i), c.getY(i), c.getZ(i)], hi = Math.max(...v);
+    if (hi > 0.05 || hi - Math.min(...v) > 0.016) continue;
+    const k = n && n.getY(i) > 0.7 ? 1.7 : 1;
+    c.setXYZ(i, (0.045 + v[0] * 1.8) * k, (0.043 + v[1] * 1.8) * k, (0.041 + v[2] * 1.5) * k);
+  }
+}
+
 // ── Floor wear: traffic paths and scuffs, 5 px a meter over the store frame ─────────
 export function* drawWear(runs: Run[]): Slices<THREE.CanvasTexture> {
   const K = 5, W = Math.round(PD.SW * K), H = Math.round((PD.SD + PD.SBZ) * K);
@@ -353,6 +366,7 @@ export class PardonsStock {
     const gltf = await new GLTFLoader().parseAsync(kb, '');
     const kit = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) kit.set(o.name, m.geometry); });
+    for (const k of ['pk_reg', 'pk_candy']) liftBlack(kit.get(k));
     this.art = { ...await import('./pardonsGoods'), ...await import('./pardonsLabels') };
     LM.uWear.value = await inSlices(drawWear(stock.runs));
     await inSlices(this.stockUp(stock, kit));
