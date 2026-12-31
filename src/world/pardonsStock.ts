@@ -449,7 +449,7 @@ function garmentGeo(long: boolean, NX = 8, NY = 5, NS = 3): THREE.BufferGeometry
 }
 /** A roll of flooring or a rug: a lathe of n sides, shaded round its girth (lit from local +z, which is up once it lies
  *  down), end caps in rings round a cardboard core. Same frame as latheGeo. */
-function rollGeo(n: number): THREE.BufferGeometry {
+function rollGeo(n: number, rings = [0.5, 0.38, 0.27, 0.16, 0.1]): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], col: number[] = [];
   const P = (r: number, a: number, y: number): number[] => [r * Math.sin(a + Math.PI), y, -0.5 + r * Math.cos(a + Math.PI)];
   const sh = (a: number) => 0.62 + 0.38 * Math.max(0, -Math.cos(a + Math.PI) * 0.8 + 0.2);
@@ -458,11 +458,10 @@ function rollGeo(n: number): THREE.BufferGeometry {
     pos.push(...P(0.5, a0, 0), ...P(0.5, a1, 0), ...P(0.5, a1, 1), ...P(0.5, a0, 0), ...P(0.5, a1, 1), ...P(0.5, a0, 1));
     uv.push(i / n, 0.02, (i + 1) / n, 0.02, (i + 1) / n, 0.98, i / n, 0.02, (i + 1) / n, 0.98, i / n, 0.98);
     col.push(s0, s0, s0, s1, s1, s1, s1, s1, s1, s0, s0, s0, s1, s1, s1, s0, s0, s0);
-    const rings = [0.5, 0.38, 0.27, 0.16, 0.1];
     for (const y of [0, 1]) for (let k = 0; k < rings.length; k++) {
-      const ra = rings[k], rb = rings[k + 1] ?? 0, s = k === rings.length - 1 ? 0.18 : k === rings.length - 2 ? 0.9 : (k % 2 ? 0.72 : 0.88);
+      const ra = rings[k], rb = rings[k + 1] ?? 0, s = rings.length === 1 ? 0.72 : k === rings.length - 1 ? 0.18 : k === rings.length - 2 ? 0.9 : (k % 2 ? 0.72 : 0.88);
       const q = [P(ra, a0, y), P(ra, a1, y), P(rb, a1, y), P(rb, a0, y)];
-      for (const t of y ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(...q[t]); uv.push(0.5, k < 2 ? 0.5 : 0.95); col.push(s, s * (k === 3 ? 0.85 : 1), s * (k === 3 ? 0.7 : 1)); }
+      for (const t of rb === 0 ? (y ? [0, 1, 2] : [0, 2, 1]) : y ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(...q[t]); uv.push(0.5, k < 2 ? 0.5 : 0.95); col.push(s, s * (k === 3 ? 0.85 : 1), s * (k === 3 ? 0.7 : 1)); }
     }
   }
   const g = geo(pos, uv);
@@ -495,9 +494,59 @@ const GEOS = (): Record<string, THREE.BufferGeometry> => ({
   bottle: latheGeo([[0.5, 0], [0.5, 0.72], [0.17, 1]], 6),
   card: quads([{ p: [[-0.5, -1, 0], [0.5, -1, 0], [0.5, 0, 0], [-0.5, 0, 0]], t: FULL }]),
   garment: garmentGeo(true), garmentS: garmentGeo(false), garmentF: garmentGeo(true, 3, 2, 1), garmentSF: garmentGeo(false, 3, 2, 1),
-  roll: rollGeo(12),
+  roll: rollGeo(12), rollF: rollGeo(8, [0.5]),
   sign: signGeo(), hang: hangGeo(),
 });
+
+/**
+ * A fixture as it is drawn from across the store, for the kit's pieces that bring no far shape of their own (`<name>_f`): each of
+ * its boxes keeps only the faces big enough to see, `min` square metres and up, in the colour it has there, and rounded parts
+ * stay as they are. Small stock standing in a rack (`stock`) keeps just the face it shows the aisle (x).
+ */
+function farShape(g: THREE.BufferGeometry, min: number, stock = false): THREE.BufferGeometry {
+  const pa = g.getAttribute('position'), na = g.getAttribute('normal'), ca = g.getAttribute('color'), ix = g.index;
+  const n = ix ? ix.count : pa.count, at = (i: number) => (ix ? ix.getX(i) : i);
+  // The boxes: triangles that share a corner, by position (the kit's faces do not share corners).
+  const ids = new Map<string, number>(), up: number[] = [], id: number[] = [];
+  const top = (a: number): number => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+  for (let i = 0; i < pa.count; i++) {
+    const k = [pa.getX(i), pa.getY(i), pa.getZ(i)].map((v) => Math.round(v * 5000)).join();
+    let q = ids.get(k); if (q === undefined) { ids.set(k, q = up.length); up.push(q); }
+    id.push(q);
+  }
+  for (let i = 0; i < n; i += 3) { const a = top(id[at(i)]); up[top(id[at(i + 1)])] = a; up[top(id[at(i + 2)])] = a; }
+  const boxes = new Map<number, number[]>();
+  for (let i = 0; i < n; i += 3) { const k = top(id[at(i)]); const b = boxes.get(k); if (b) b.push(i); else boxes.set(k, [i]); }
+  const pos: number[] = [], col: number[] = [];
+  const v = new THREE.Vector3();
+  for (const tris of boxes.values()) {
+    const lo = [9, 9, 9], hi = [-9, -9, -9];
+    for (const i of tris) for (let k = 0; k < 3; k++) { v.fromBufferAttribute(pa, at(i + k)); v.toArray().forEach((q, a) => { lo[a] = Math.min(lo[a], q); hi[a] = Math.max(hi[a], q); }); }
+    const d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    if (tris.length > 14) {
+      if (Math.max(d[0] * d[1], d[1] * d[2], d[0] * d[2]) < min) continue;
+      for (const i of tris) for (let k = 0; k < 3; k++) { const q = at(i + k); pos.push(pa.getX(q), pa.getY(q), pa.getZ(q)); col.push(ca.getX(q), ca.getY(q), ca.getZ(q)); }
+      continue;
+    }
+    const small = stock && Math.max(...d) < 0.3;
+    for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
+      const b = (a + 1) % 3, c = (a + 2) % 3;
+      if (small ? a !== 0 || s !== Math.sign(lo[0] + hi[0]) || d[b] * d[c] < 0.004 : d[b] * d[c] < min || (a === 1 && s < 0 && lo[1] < 0.02)) continue;
+      const rgb = [0, 0, 0]; let m = 0;
+      for (const i of tris) for (let k = 0; k < 3; k++) { const q = at(i + k); if (na.getComponent(q, a) * s > 0.7) { rgb[0] += ca.getX(q); rgb[1] += ca.getY(q); rgb[2] += ca.getZ(q); m++; } }
+      if (!m) continue;                                 // no such face in the model either (undersides)
+      const P = (u: number, w: number): number[] => { const o = [0, 0, 0]; o[a] = s > 0 ? hi[a] : lo[a]; o[b] = u ? hi[b] : lo[b]; o[c] = w ? hi[c] : lo[c]; return o; };
+      const f = [P(0, 0), P(1, 0), P(1, 1), P(0, 1)];
+      for (const t of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(...f[t]); col.push(rgb[0] / m, rgb[1] / m, rgb[2] / m); }
+    }
+  }
+  const o = new THREE.BufferGeometry();
+  o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  o.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return o;
+}
+/** Smallest face kept from across the store, per piece (square metres); 0.04 for the rest. */
+const FAR_MIN: Record<string, number> = { pk_table: 0.012, pk_rround: 0.02, pk_rline: 0.03, pk_reg: 0.02, pk_bags: 0.02, pk_cart: 0.008, pk_rack: 0.1, pk_dress: 0.05 };
 
 type Shopper = {
   p: Person; path: [number, number, number][]; i: number; wait: number; kind: 'aisle' | 'door' | 'still' | 'queue'; ax: number[];
@@ -597,7 +646,38 @@ export class PardonsStock {
     }
     const mat = bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj');
     this.fxMat = mat; this.cartKit = kit.get('pk_cart') ?? null;
-    for (const [key, b] of by) this.group.add(this.inst(kit.get(key.split(':')[0])!, mat, b, key));
+    // Close by, one draw for each kind in a square; from further off, everything that stands in the square as one plain shape.
+    const far = new Map<string, { p: number[]; c: number[] }>(), v = new THREE.Vector3();
+    for (const [key, b] of by) {
+      const [k, ck] = key.split(':'), im = this.inst(kit.get(k)!, mat, b, key);
+      this.group.add(im); this.chunk(ck).fx.push(im);
+      const g = this.farKit(kit, k)!, gp = g.getAttribute('position'), gc = g.getAttribute('color'), gi = g.index, n = gi ? gi.count : gp.count;
+      let f = far.get(ck); if (!f) far.set(ck, f = { p: [], c: [] });
+      for (let i = 0; i < b.m.length / 16; i++) {
+        m4.fromArray(b.m, i * 16);
+        for (let j = 0; j < n; j++) {
+          const q = gi ? gi.getX(j) : j;
+          v.fromBufferAttribute(gp, q).applyMatrix4(m4); f.p.push(v.x, v.y, v.z);
+          f.c.push(gc.getX(q) * b.col[i * 3], gc.getY(q) * b.col[i * 3 + 1], gc.getZ(q) * b.col[i * 3 + 2]);
+        }
+      }
+    }
+    for (const [ck, f] of far) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(f.p, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(Uint16Array.from(f.c, (c) => Math.round(Math.min(1, c) * 65535)), 3, true));
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.name = 'pk-far:' + ck; m.visible = false;
+      this.group.add(m); this.chunk(ck).fxFar.push(m);
+    }
+  }
+
+  private farOf = new Map<string, THREE.BufferGeometry>();
+  /** The far shape of a kit piece: its own (`<name>_f`) or one made from the near one. */
+  private farKit(kit: Map<string, THREE.BufferGeometry>, k: string): THREE.BufferGeometry | null {
+    let g = kit.get(k + '_f') ?? this.farOf.get(k);
+    if (!g) { const near = kit.get(k); if (!near) return null; this.farOf.set(k, g = farShape(near, FAR_MIN[k] ?? 0.04, k === 'pk_candy')); }
+    return g;
   }
 
   private inst(g: THREE.BufferGeometry, mat: THREE.Material, b: Batch, name: string, atlas = false): THREE.InstancedMesh {
@@ -625,13 +705,20 @@ export class PardonsStock {
     const r = this.r;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
     /** Small shelf goods go in the chunk's near set (drawn only close by); everything else is drawn wherever its chunk is in view. */
-    let nearOnly: boolean | 'f' = false;
+    let nearOnly: boolean | 'f' | 'xn' | 'xf' = false;
     const put = (g: string, _dept: number, x: number, y: number, z: number, rot: number, w: number, h: number, d: number, row: number, i: number, tilt = 0, shade = 1, tx = 0) => {
-      const key = g + ':' + this.chunkOf(x, z) + (nearOnly === 'f' ? ':f' : nearOnly ? ':n' : '');
+      const key = g + ':' + this.chunkOf(x, z) + (typeof nearOnly === 'string' ? ':' + nearOnly : nearOnly ? ':n' : '');
       let b = batches.get(key); if (!b) batches.set(key, b = { m: [], cell: [], col: [] });
       m4.compose(p.set(x, y, z), q.setFromEuler(e.set(tx, rot, tilt, 'YXZ')), sc.set(w, h, d)).toArray(b.m, b.m.length);
       b.cell.push(i % N, N - 1 - row - Math.floor(i / N));
       const k = shade * (0.9 + r() * 0.12); b.col.push(k, k, k);
+    };
+    /** The same thing twice, for close by and for across the store: these change over with the fixtures, on phones too. */
+    const both = (g: string, far: string, ...a: [number, number, number, number, number, number, number, number, number, number, number?, number?, number?]) => {
+      const key = ':' + this.chunkOf(a[1], a[3]);
+      nearOnly = 'xn'; put(g, ...a); nearOnly = 'xf'; put(far, ...a); nearOnly = false;
+      const n = batches.get(g + key + ':xn')!.col, f = batches.get(far + key + ':xf')!.col;
+      f.splice(f.length - 3, 3, ...n.slice(-3));
     };
     /** The far stand-in for a group of facings: one flat card at the shelf edge, the product's cell repeated across and up. */
     const tray = (x: number, y: number, z: number, rot: number, w: number, h: number, nx: number, ny: number, row: number, i: number, u0: number, uw: number) => {
@@ -755,14 +842,14 @@ export class PardonsStock {
         for (const ly of [0.15, 0.75, 1.35, 1.95]) for (let i = 0; i < 4; i++) {
           if (ly > 1.9 && r() < 0.5) continue;
           const rad = 0.24 + r() * 0.04;
-          put('roll', dept, x - 0.9 + i * 0.6, ly + rad * 2, z + 0.02, 0, rad * 2, 3.55, rad * 2, ROW.rug, 8 + Math.floor(r() * 8), 0, 1, -Math.PI / 2);
+          both('roll', 'rollF', dept, x - 0.9 + i * 0.6, ly + rad * 2, z + 0.02, 0, rad * 2, 3.55, rad * 2, ROW.rug, 8 + Math.floor(r() * 8), 0, 1, -Math.PI / 2);
         }
       } else if (k === 'pk_rugbin') {
         for (let c = 0; c < 4; c++) for (let i = 0; i < 6; i++) {
           const rad = 0.08 + r() * 0.05, hh = 1.5 + r() * 0.9;
           const rx = x - 0.9 + c * 0.6 + (r() - 0.5) * 0.3, rz = z + (r() - 0.5) * 0.45;
           // A standing roll: the unit roll stands on its end; lean a little.
-          put('roll', dept, rx, 0.08, rz + rad, r() * 6, rad * 2, hh, rad * 2, ROW.rug, Math.floor(r() * 8), (r() - 0.5) * 0.12);
+          both('roll', 'rollF', dept, rx, 0.08, rz + rad, r() * 6, rad * 2, hh, rad * 2, ROW.rug, Math.floor(r() * 8), (r() - 0.5) * 0.12);
         }
       } else if (k === 'pk_sofa' && sec % 2 === 0) {
         put('sign', dept, x + 0.7, 0.86, z - 0.3, 0, 0.42, 0.4, 1, ROW.sign, 7);
@@ -783,8 +870,12 @@ export class PardonsStock {
       yield;
       const im = this.inst(geos[g], geos[g].getAttribute('color') ? matCloth : g === 'card' ? matDS : mat, b, 'pk-' + key, true);
       this.group.add(im);
-      if (n === 'n') this.chunk(ck).near.push(im);
-      else if (n === 'f') { im.visible = this.low; this.chunk(ck).far.push(im); }
+      // (The square may have changed over already: somebody can be on the floor while it is being stocked.)
+      const c = this.chunk(ck);
+      if (n === 'n') { im.visible = c.on; c.near.push(im); }
+      else if (n === 'f') { im.visible = this.low || !c.on; c.far.push(im); }
+      else if (n === 'xn') { im.visible = c.fxOn; c.fx.push(im); }
+      else if (n === 'xf') { im.visible = !c.fxOn; c.fxFar.push(im); }
     }
     const trayMat = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false }), 'obj', 'tray');
     const trayGeo = quads([{ p: [[-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, 0], [-0.5, 1, 0]], t: FULL }]);
@@ -793,30 +884,33 @@ export class PardonsStock {
       const g = trayGeo.clone();
       g.setAttribute('aRep', new THREE.InstancedBufferAttribute(new Float32Array(b.rep), 4));
       const im = this.inst(g, trayMat, b, 'pk-' + key, true);
-      im.visible = this.low;
+      const c = this.chunk(key.split(':')[1]);
+      im.visible = this.low || !c.on;
       this.group.add(im);
-      this.chunk(key.split(':')[1]).far.push(im);
+      c.far.push(im);
     }
   }
 
   // ── Chunks: goods and fixtures are batched per 10 m square so that whole squares out of view are skipped, and the
   // small shelf goods of a square are swapped for its trays beyond NEAR_D. ──
   private static CH = 10;
-  private chunks = new Map<string, { x: number; z: number; near: THREE.Object3D[]; far: THREE.Object3D[]; on: boolean }>();
+  private chunks = new Map<string, { x: number; z: number; near: THREE.Object3D[]; far: THREE.Object3D[]; on: boolean; fx: THREE.Object3D[]; fxFar: THREE.Object3D[]; fxOn: boolean }>();
   private chunkOf(x: number, z: number): string { return Math.floor(x / PardonsStock.CH) + ',' + Math.floor(z / PardonsStock.CH); }
   private chunk(k: string) {
     let c = this.chunks.get(k);
-    if (!c) { const [i, j] = k.split(',').map(Number); this.chunks.set(k, c = { x: (i + 0.5) * PardonsStock.CH, z: (j + 0.5) * PardonsStock.CH, near: [], far: [], on: true }); }
+    if (!c) { const [i, j] = k.split(',').map(Number); this.chunks.set(k, c = { x: (i + 0.5) * PardonsStock.CH, z: (j + 0.5) * PardonsStock.CH, near: [], far: [], on: true, fx: [], fxFar: [], fxOn: true }); }
     return c;
   }
   /** Near goods within this many meters of the camera (to the nearest edge of their square). */
   nearD = 9;
   private lod(cx: number, cz: number): void {
-    if (this.low) return;
-    const H = PardonsStock.CH / 2;
+    const H = PardonsStock.CH / 2, fx2 = (this.low ? 2.5 : this.nearD) ** 2;
     for (const c of this.chunks.values()) {
-      const dx = Math.max(0, Math.abs(cx - c.x) - H), dz = Math.max(0, Math.abs(cz - c.z) - H);
-      const on = dx * dx + dz * dz < this.nearD * this.nearD;
+      const dx = Math.max(0, Math.abs(cx - c.x) - H), dz = Math.max(0, Math.abs(cz - c.z) - H), d2 = dx * dx + dz * dz;
+      // The fixtures have their own changeover: phones, where the shelf goods are always their far cards, do it too, at arm's length.
+      if (d2 < fx2 !== c.fxOn) { c.fxOn = !c.fxOn; for (const o of c.fx) o.visible = c.fxOn; for (const o of c.fxFar) o.visible = !c.fxOn; }
+      if (this.low) continue;
+      const on = d2 < this.nearD * this.nearD;
       if (on === c.on) continue;
       c.on = on;
       for (const o of c.near) o.visible = on;
@@ -835,11 +929,19 @@ export class PardonsStock {
       for (let i = 0; i < 5; i++) ms.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, -2.3 + i * 0.32)).multiply(rot.makeRotationY(-Math.PI / 2)));
     }
     for (const [x, z, a] of [[-628.5, -1186, 0.7], [-657.2, -1242, 2.6], [-611.0, -1168.5, 1.4]]) ms.push(new THREE.Matrix4().makeRotationY(a).setPosition(x, this.Y, z));
-    const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), ms.length);
-    ms.forEach((m, i) => im.setMatrixAt(i, m));
-    im.computeBoundingSphere(); im.name = 'pardons-lot-carts';
-    this.exterior.add(im);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), far = this.farKit(kit, 'pk_cart')!;
+    if (!far.getAttribute('normal')) far.computeVertexNormals();
+    this.lotIm = [g, far].map((q, k) => {
+      const im = new THREE.InstancedMesh(q, mat, ms.length);
+      ms.forEach((m, i) => im.setMatrixAt(i, m));
+      im.computeBoundingSphere(); im.name = 'pardons-lot-carts' + (k ? '-far' : ''); im.visible = !!k;
+      this.exterior.add(im);
+      return im;
+    });
+    this.lotAt = ms.map((m) => [PD.XE - m.elements[12], PD.ZF - m.elements[14]]);
   }
+  private lotIm: THREE.InstancedMesh[] = [];
+  private lotAt: [number, number][] = [];
 
   /** Shoppers on the aisles and at the checkouts, cashiers, and one or two going in and out of the doors. */
   private people(s: StockFile): void {
@@ -896,6 +998,7 @@ export class PardonsStock {
   update(dt: number, shown: boolean, cx = 0, cz = 0, px = 1e9, pz = 1e9): void {
     this.nearDoors.length = 0;
     if (shown) this.lod(cx, cz);
+    if (this.lotIm.length) { const close = this.lotAt.some(([x, z]) => Math.hypot(x - cx, z - cz) < (this.low ? 12 : 20)); this.lotIm[0].visible = close; this.lotIm[1].visible = !close; }
     const r = this.r;
     for (const s of this.shoppers) {
       s.p.visible = (shown || s.kind === 'door') && s.st !== 'away';
