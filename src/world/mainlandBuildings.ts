@@ -24,6 +24,7 @@ import type { Game } from '../core/game';
 import type { WorldPart } from '../core/api';
 import type { CityMaterials, Surface } from './materials';
 import { Batch } from './batch';
+import type { Box } from './collide';
 import { CURB, groundAt, streetSurface, type Block, type CityPlan, type Lot, type Rect } from './plan';
 import { plantExtra } from './floraAssets';
 import { STREETS_NEW } from './streets';
@@ -519,7 +520,7 @@ export function primeBuildingMask(plan: CityPlan): void {
   MASK = new Map();
   for (const l of mainlandLots(plan)) {
     const o = l.ori;
-    if (!o || !l.osm || l.osm.t === 0) continue;
+    if (!o || !l.osm || l.osm.t === 0 || l.added) continue; // (the added ones: addedNear)
     const r = Math.hypot(o.w, o.d) / 2 + 4;
     for (let cx = Math.floor((o.cx - r) / 20); cx <= Math.floor((o.cx + r) / 20); cx++) for (let cz = Math.floor((o.cz - r) / 20); cz <= Math.floor((o.cz + r) / 20); cz++) {
       const k = cx * 4096 + cz;
@@ -535,6 +536,24 @@ export function buildingNear(x: number, z: number, m: number): boolean {
   if (!a) return false;
   for (const o of a) {
     const fx = Math.sin(o.h), fz = Math.cos(o.h), ex = x - o.cx, ez = z - o.cz;
+    if (Math.abs(ex * fz - ez * fx) < o.w / 2 + m && Math.abs(ex * fx + ez * fz) < o.d / 2 + m) return true;
+  }
+  return false;
+}
+
+/** The collision of the added buildings (OLot.added), for whoever has to tell the town as it was from what was put in since. */
+export const ADDED_WALLS = new Set<Box>();
+let ADDED: Ori[] | null = null;
+/**
+ * Whether (x, z) is on an added building's lot, or within `m` metres of its walls if it fills its lot. The woods ask this last and roll their dice all the same
+ * (ground.ts dressTown), so a new house clears its own ground and every other tree in town stays where it was.
+ */
+export function addedNear(plan: CityPlan, x: number, z: number, m: number): boolean {
+  ADDED ??= mainlandLots(plan).flatMap((l) => (l.added && l.ori ? [l.osm && l.osm.t === 0 ? { ...l.ori, w: l.ori.w - 2 * m, d: l.ori.d - 2 * m } : l.ori] : []));
+  for (const o of ADDED) {
+    const ex = x - o.cx, ez = z - o.cz;
+    if (ex * ex + ez * ez > 3600) continue;
+    const fx = Math.sin(o.h), fz = Math.cos(o.h);
     if (Math.abs(ex * fz - ez * fx) < o.w / 2 + m && Math.abs(ex * fx + ez * fz) < o.d / 2 + m) return true;
   }
   return false;
@@ -652,7 +671,8 @@ export function mainlandLots(plan: CityPlan): OLot[] {
       const b = i * FP_STRIDE, cx = src[b], cz = src[b + 1], L = src[b + 2], W = src[b + 3], ha = src[b + 4], t = src[b + 5], hm = src[b + 6] / 10;
       if (RESERVED.some((q) => cx > q.x0 && cx < q.x1 && cz > q.z0 && cz < q.z1)) return;
       if (!landOk(cx, cz)) return;
-      const ne = G.nearestEdge(cx, cz, (e) => !e.deck), pp = G.pointAt(ne.edge, ne.s);
+      // (An added one never fronts the Thruway or a ramp.)
+      const ne = G.nearestEdge(cx, cz, (e) => !e.deck && !(added && (e.kind === 'highway' || e.kind === 'ramp'))), pp = G.pointAt(ne.edge, ne.s);
       let dx = pp.x - cx, dz = pp.z - cz; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
       // The face looking most nearly at the street.
       const ax = Math.sin(ha), az = Math.cos(ha), cands: [number, number, boolean][] = [[ax, az, true], [-ax, -az, true], [az, -ax, false], [-az, ax, false]];
@@ -686,8 +706,18 @@ export function mainlandLots(plan: CityPlan): OLot[] {
         }
         return G.clearOfRoads(o.cx, o.cz, 3) ? 0 : 3;
       };
+      if (house && added) {
+        // An added house gets a lot with room for its drive where there is room: the front line stays, the lot is tried wide to narrow, and a little to
+        // either side, before it is moved back from the street.
+        const fx = Math.sin(h), fz = Math.cos(h), W0 = hm > 8.2 ? 14.4 : hm > 6.3 ? 16 : 15.6;
+        for (const bk of [0, 1.5, 3, 5, 7]) for (const lw of [W0, 13.8, 12.2, 10.8, 9.8]) for (const ld of [18.5, 17.4]) for (const sd of [0, 1, -1, 2.2, -2.2]) {
+          if (got) break;
+          const q = d / 2 + 4.2 - ld / 2, o: Ori = { cx: cx - dx * bk + fx * q + fz * sd, cz: cz - dz * bk + fz * q - fx * sd, h, w: lw, d: ld };
+          if (fits(o) === 0) got = o;
+        }
+      }
       // The game's streets are wider than the real ones, so a real frontage often lands on the sidewalk: slide the building straight back from the nearest street until it clears.
-      for (const k of house ? [1] : [1, 0.85, 0.7]) {
+      for (const k of house ? (added ? [] : [1]) : [1, 0.85, 0.7]) {
         if (got) break;
         const kw = w * k, kd = d * k;
         for (const bk of [0, 1.5, 3, 4.5, 6, 8, 10]) {
@@ -1171,7 +1201,7 @@ class Builder {
         else this.store(r, lot.face, y, rng, STORES[stores++ % STORES.length], lot.block);
         return;
       }
-      if (houses && lot.ori && lot.district === 'stacks') { this.hood(lot, rng, false); return; }
+      if (houses && lot.ori && lot.district === 'stacks') { this.walled(lot, () => this.hood(lot, rng, false)); return; }
       const n = !sister && f.len >= 23 ? 2 : 1, sw = sister ? 14 : f.len / n, off = sister ? (f.len - 14) / 2 : 0;
       for (let j = 0; j < n; j++) this.houseSlot(r, lot.face, off + j * sw, sw, y, rng, !sister);
       // A fence down one side and along the back, set just inside the line so two neighbours' fences never lie in one plane.
@@ -1181,6 +1211,15 @@ class Builder {
         if (rng.chance(0.7)) k.fenceRun(cut(r, lot.face, 0.15, f.len - 0.15, f.depth - 0.15, f.depth - 0.15), y, kind);
       }
     });
+  }
+
+  /** Every house built so far: which design, which hand, where. */
+  private stood: { n: string; m: boolean; x: number; z: number }[] = [];
+  /** Build a lot, and if it is an added one keep its walls apart (ADDED_WALLS). */
+  private walled(lot: OLot, build: () => void): void {
+    const all = this.game.col.allBoxes, n = all.length;
+    build();
+    if (lot.added) for (let i = n; i < all.length; i++) ADDED_WALLS.add(all[i]);
   }
 
   /**
@@ -1209,15 +1248,34 @@ class Builder {
     // A real footprint with a LiDAR height picks its storeys: tall is a triple-decker, middling a gable-front or Victorian, low a cape.
     if (lot.osm && lot.osm.hm > 0) first = lot.osm.hm > 8.2 ? 'td' : lot.osm.hm > 6.3 ? (rng.chance(0.7) ? 'gf' : 'vic') : 'cape';
     kinds.push(first as Kind, 'gf', 'cape', 'td');
-    let name = '';
-    for (const kd of kinds) {
+    let name = '', mir = false;
+    // An added house is not the twin of a neighbour: of the designs of its kind, the one least seen nearby, turned the other way round if need be.
+    if (lot.added) for (const kd of kinds) {
+      let least = 1e9;
+      for (const n of BY_KIND[kd]) for (const mi of [false, true]) {
+        const d = DESIGN[n];
+        if (d.w + 1.2 > o.w || d.minSet + d.D > o.d - 0.4) continue;
+        let v = rng.next() * 0.25;
+        for (const s of this.stood) { const r = Math.hypot(s.x - o.cx, s.z - o.cz); if (r < 70 && s.n === n) v += (s.m === mi ? 1 : 0.6) * (1 - r / 70); }
+        if (v < least) { least = v; name = n; mir = mi; }
+      }
+      if (name) break;
+    }
+    else for (const kd of kinds) {
       const n = rng.pick(BY_KIND[kd]), d = DESIGN[n];
       if (d.w + 1.2 <= o.w && d.minSet + d.D <= o.d - 0.4) { name = n; break; }
     }
     if (!name) return;
-    const D = DESIGN[name], W = D.w, mir = rng.chance(0.5);
-    const hasDrive = D.kind !== 'store' && o.w >= W + 4.6 && rng.chance(0.82);
-    const ds = rng.chance(0.5) ? 1 : -1;
+    const D = DESIGN[name], W = D.w;
+    if (!lot.added) mir = rng.chance(0.5);
+    this.stood.push({ n: name, m: mir, x: o.cx, z: o.cz });
+    const hasDrive = D.kind !== 'store' && o.w >= W + 4.6 && rng.chance(lot.added ? 0.92 : 0.82);
+    let ds = rng.chance(0.5) ? 1 : -1;
+    // An added house's drive keeps clear of the lamp, tree or hydrant already standing at the kerb.
+    if (lot.added && hasDrive) {
+      const crowd = (sd: number): number => { let c = 0; for (const q of [-1.2, -3.6]) { const [px, pz] = loc(sd * (o.w / 2 - 1.9), q); this.game.col.forProps(px, pz, 2.4, (p) => { if (Math.hypot(p.x - px, p.z - pz) < 2.2 + p.r) c++; }); } return c; };
+      if (crowd(ds) > crowd(-ds)) ds = -ds;
+    }
     const uc = hasDrive ? -ds * (o.w / 2 - W / 2 - 0.5) : rng.range(-0.4, 0.4) * Math.max(0, o.w - W - 1) / 2;
     const leafy = west && (D.kind === 'cape' || D.kind === 'gf' || D.kind === 'vic');
     const set = Math.min(Math.max(D.set + (leafy ? rng.range(-0.5, 1.8) : rng.range(-0.3, 0.4)), D.minSet), o.d - 0.4 - D.D);
@@ -1416,6 +1474,65 @@ class Builder {
       if (!k.lean) k.ledge(f, c - dw / 2 - 0.3, c + dw / 2 + 0.3, y - 0.3, y + 0.05, o, o + 0.9, 0xb9b6ac);
     }
     return { x: PX(f, c, o), z: PZ(f, c, o), nx: f.nx, nz: f.nz, sx: PX(f, c, o + 0.06), sy: y + signY, sz: PZ(f, c, o + 0.06), sw: signW, sh: signW / 4, opt: true, ly: y + 2.68 };
+  }
+
+  /**
+   * The front of an added block of flats: open wooden porches one above the other over the street door, a paved walk out to the sidewalk, and a hedge or shrubs along the
+   * foot of the wall. Nothing here is solid, as on the triple-deckers' own porches (houseAssets.ts).
+   */
+  private porches(f: Frame, c: number, y: number, FH: number, fl: number, trim: number, rng: RNG): void {
+    const k = this.k, lean = k.lean, w = Math.min(f.len - 1.2, Math.max(5.2, Math.min(9.6, f.len * 0.55))), a = c - w / 2, b = c + w / 2, D = 2.0, floor = rng.pick([0x8b8d8a, 0x7d6a55, 0x6f7a80]);
+    const at = (s: number, o: number): number => groundAt(PX(f, s, o), PZ(f, s, o)), g0 = Math.min(at(a, D), at(b, D), y) - 0.25;
+    for (let i = 0; i <= fl; i++) {
+      const Y = y + i * FH, roof = i === fl;
+      if (i === 0) { this.ofb(f, a, b, 0, D, g0, Y + 0.04, floor, 0.9); continue; }
+      // The deck: its edge board, its floor and the ceiling of the porch below.
+      this.ofb(f, a - (roof ? 0.25 : 0), b + (roof ? 0.25 : 0), 0, D + (roof ? 0.25 : 0), Y - 0.24, Y, trim);
+      if (!roof) k.hq(k.F, f, a + 0.06, b - 0.06, 0, D - 0.06, Y + 0.012, true, floor);
+      k.hq(k.F, f, a, b, 0, D, Y - 0.25, false, 0xd9d5c8, 0.75);
+    }
+    const n = w > 7.4 ? 3 : 2;
+    for (let i = 0; i <= n; i++) {
+      const s = a + 0.09 + (i * (w - 0.18)) / n;
+      // (No post in front of the door.)
+      if (n % 2 === 0 && i === n / 2) { for (let j = 1; j < fl; j++) this.ofb(f, s - 0.08, s + 0.08, D - 0.17, D - 0.01, y + j * FH, y + (j + 1) * FH - 0.24, trim); continue; }
+      this.ofb(f, s - 0.08, s + 0.08, D - 0.17, D - 0.01, y, y + fl * FH - 0.24, trim);
+    }
+    // Rails and balusters, upstairs all round, downstairs with a gap at the door.
+    const rail = (s0: number, s1: number, Y: number): void => {
+      k.vq(k.F, f, s0, s1, Y + 0.92, Y + 1.02, D - 0.05, trim); k.vq(k.F, f, s1, s0, Y + 0.92, Y + 1.02, D - 0.12, trim, 0, 0, 1, 1, 0.8);
+      k.hq(k.F, f, s0, s1, D - 0.12, D - 0.05, Y + 1.02, true, trim);
+      k.vq(k.F, f, s0, s1, Y + 0.1, Y + 0.18, D - 0.06, trim);
+      if (lean) return;
+      const m = Math.max(2, Math.round((s1 - s0) / 0.3));
+      for (let i = 1; i < m; i++) { const s = s0 + ((s1 - s0) * i) / m; k.vq(k.F, f, s - 0.025, s + 0.025, Y + 0.18, Y + 0.92, D - 0.08, trim); k.vq(k.F, f, s + 0.025, s - 0.025, Y + 0.18, Y + 0.92, D - 0.085, trim, 0, 0, 1, 1, 0.8); }
+    };
+    for (let i = 0; i < fl; i++) {
+      const Y = y + i * FH;
+      if (i) rail(a, b, Y); else { rail(a, c - 0.95, Y); rail(c + 0.95, b, Y); }
+      for (const [s, l] of [[a + 0.05, true], [b - 0.05, false]] as [number, boolean][]) for (const [h0, h1] of [[0.92, 1.02], [0.1, 0.18]]) { k.jq(k.F, f, s, 0, D - 0.1, Y + h0, Y + h1, l, trim, 0.9); k.jq(k.F, f, s, 0, D - 0.1, Y + h0, Y + h1, !l, trim, 0.8); }
+    }
+    // The step, and the walk out to the sidewalk.
+    const S = streetSurface();
+    let end = 0;
+    for (let o = D + 0.4; S && o <= 16 && !end; o += 0.4) if (S.probe(PX(f, c, o), PZ(f, c, o)).kind) end = o;
+    if (end > D + 0.5) {
+      const m = Math.max(1, Math.ceil((end - D) / 3));
+      for (let i = 0; i < m; i++) {
+        const o0 = D + ((end - D) * i) / m, o1 = D + ((end - D) * (i + 1)) / m, y0 = Math.max(at(c - 0.7, o0), at(c + 0.7, o0)) + 0.04, y1 = Math.max(at(c - 0.7, o1), at(c + 0.7, o1)) + 0.04;
+        k.F.quad(PX(f, c - 0.7, o1), y1, PZ(f, c - 0.7, o1), PX(f, c + 0.7, o1), y1, PZ(f, c + 0.7, o1), PX(f, c + 0.7, o0), y0, PZ(f, c + 0.7, o0), PX(f, c - 0.7, o0), y0, PZ(f, c - 0.7, o0), 0xb9b5ab, 0, 0, 1, 1, 1);
+      }
+      const gy = at(c, D + 0.4);
+      if (y - gy > 0.12) this.ofb(f, c - 0.9, c + 0.9, D, D + 0.45, gy - 0.2, (y + gy) / 2, 0xb9b6ac);
+    }
+    if (lean) return;
+    const hedge = rng.chance(0.4), GREEN = [0x5e8b4b, 0x4f7d45, 0x6a9550];
+    for (const [s0, s1] of [[0.6, a - 0.3], [b + 0.3, f.len - 0.6]]) for (let s = s0 + 0.8; s < s1; s += hedge ? 2 : 2.7) {
+      if (!hedge && rng.chance(0.3)) continue;
+      const x = PX(f, s, 0.9), z = PZ(f, s, 0.9);
+      if (hedge) plantExtra('hedge', x, groundAt(x, z) + 0.3, z, Math.atan2(-f.tz, f.tx), 1, 0x56803f);
+      else plantExtra('shrub', x, groundAt(x, z) + 0.4, z, rng.range(0, 6.28), rng.range(0.75, 1.1), rng.pick(GREEN));
+    }
   }
 
   /** What a footprint building is walled in: brick, clapboard, vinyl siding, painted render (row -1: smooth) or concrete block. */
@@ -1619,7 +1736,7 @@ class Builder {
         // one is a row of bays with their own shade and parapet; small ones take a gable or a hipped roof, the rest a flat roof behind a
         // parapet. Every side has windows on every floor, the back its service doors: no wall of it is blank.
         const shop = t !== 1, f0 = fr[0], sk = this.skin(rng, t), soft = sk.kind === 'clap' || sk.kind === 'vinyl';
-        fl = t === 1 ? floorsOf(3, 2, 4) : t === 2 ? floorsOf(w * d > 280 ? 2 : 1, 1, 3) : 1;
+        fl = t === 1 ? floorsOf(3, 2, lot.added ? 3 : 4) : t === 2 ? floorsOf(w * d > 280 ? 2 : 1, 1, 3) : 1;
         HS = shop ? (t === 3 ? 4.2 : 4.35) : FH;
         const body = y + HS + (fl - 1) * FH, area = w * d;
         const form = t === 3 || lean ? 'flat' : area < 240 && (soft || rng.chance(0.4)) ? 'gable' : area < 560 && rng.chance(soft ? 0.8 : 0.3) ? 'hip' : 'flat';
@@ -1678,6 +1795,7 @@ class Builder {
             if (dress) for (const x of [0.35, f.len - 0.35]) k.vq(k.F, f, x - 0.06, x + 0.06, y, top, 0.05, 0x4a4d50, 0, 0, 1, 1, sh);
           }
         }
+        if (lot.added && t === 1) this.porches(f0, w / 2, y, FH, fl, soft ? sk.trim : 0xe9e4d6, new RNG(170000 + q.i));
         // Corner boards on boarded walls.
         if (soft && !k.low) for (const f of fr) { k.vq(k.F, f, 0, 0.16, y, top, 0.035, WHITE); k.vq(k.F, f, f.len - 0.16, f.len, y, top, 0.035, WHITE); }
         if (form === 'gable') {
@@ -1783,7 +1901,7 @@ class Builder {
       if (!gabled) k.hq(k.F, fr[0], 0, fr[0].len, -d, 0, top, true, roofHex);
       const plan = hero ? heroSolids(hero) : null;
       if (plan) for (const cs of plan) obbSlices(cs, (x0, z0, x1, z1) => k.solid({ x0, z0, x1, z1 }, top, base - 0.6));
-      else this.osolid(solidO, top, base - 0.6);
+      else this.walled(lot, () => this.osolid(solidO, top, base - 0.6));
       // The front wall the businesses hang their signs on.
       lot.wall = { x: fr[0].ox + fr[0].tx * w / 2, z: fr[0].oz + fr[0].tz * w / 2, nx: fr[0].nx, nz: fr[0].nz };
     }

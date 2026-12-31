@@ -43,7 +43,7 @@ import { CUT_FAR, CUT_NEAR, CUT_VERTEX, PropField, loadProps } from './propAsset
 import { RIVER_ON } from './riverfrontAssets';
 import { campusFree } from './dithersPlan';
 import { PD } from './pardonsSite';
-import { NEW_SITES, RESERVED, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
+import { ADDED_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
 
 // Palette (see PLAN.md).
@@ -2433,7 +2433,7 @@ class Ground implements WorldPart {
     if (!this.plan.streets) return;
     for (const l of mainlandLots(this.plan)) {
       // (buildingNear() has the footprint buildings, by their walls.)
-      if (l.ori && l.osm && l.osm.t !== 0) continue;
+      if (l.added || (l.ori && l.osm && l.osm.t !== 0)) continue;
       const r = l.rect, o = l.ori ?? { cx: (r.x0 + r.x1) / 2, cz: (r.z0 + r.z1) / 2, h: 0, w: r.x1 - r.x0, d: r.z1 - r.z0 };
       const c = { cx: o.cx, cz: o.cz, fx: Math.sin(o.h), fz: Math.cos(o.h), hw: o.w / 2 - 2, hd: o.d / 2 - 2 };
       if (c.hw <= 0 || c.hd <= 0) continue;
@@ -2476,7 +2476,7 @@ class Ground implements WorldPart {
     const blocked = (x: number, z: number, r: number): boolean => {
       const g = groundAt(x, z);
       let hit = false;
-      col.forBoxes(x, z, r, (b: Box) => { if (b.y0 < g + 5 && b.y1 > g + 0.4 && x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) hit = true; });
+      col.forBoxes(x, z, r, (b: Box) => { if (ADDED_WALLS.has(b)) return; if (b.y0 < g + 5 && b.y1 > g + 0.4 && x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) hit = true; });
       return hit;
     };
     const site = (x: number, z: number): boolean => RESERVED.some((q) => x > q.x0 - 3 && x < q.x1 + 3 && z > q.z0 - 3 && z < q.z1 + 3);
@@ -2496,13 +2496,13 @@ class Ground implements WorldPart {
       if (!G.clearOfRoads(px, pz, 8) || keepOut(px, pz) || inExtraLot(px, pz, 4) || this.inLotCore(px, pz) || buildingNear(px, pz, 4) || site(px, pz) || blocked(px, pz, 2.6)) continue;
       this.tree(wild || cs > -125
         ? (alt < 0.3 ? 'pine' : alt < 0.5 ? 'spruce' : alt < 0.68 ? 'birch' : alt < 0.86 ? 'sugarmaple' : 'redoak')
-        : (alt < 0.42 ? 'sugarmaple' : alt < 0.62 ? 'redoak' : alt < 0.76 ? 'birch' : alt < 0.86 ? 'elm' : alt < 0.95 ? 'pine' : 'spruce'), px, pz, rng);
+        : (alt < 0.42 ? 'sugarmaple' : alt < 0.62 ? 'redoak' : alt < 0.76 ? 'birch' : alt < 0.86 ? 'elm' : alt < 0.95 ? 'pine' : 'spruce'), px, pz, rng, 1, addedNear(this.plan, px, pz, 3));
     }
 
     // The river walk: a stone-dust path along the top of the west bank from the railway down to the dam, benches facing the water.
     const path = new Batch(), benches = new Inst(benchGeo(), this.propFar, REGION);
     const wx = (z: number): number => riverX(z) - RIVER_HW - 27;
-    const open = (x: number, z: number): boolean => !railNear(x, z, 5) && streetSurface()!.probe(x, z).kind === null && !blocked(x, z, 2) && !site(x, z) && campusFree(x, z, 1);
+    const open = (x: number, z: number): boolean => !railNear(x, z, 5) && streetSurface()!.probe(x, z).kind === null && !blocked(x, z, 2) && !site(x, z) && campusFree(x, z, 1) && !addedNear(this.plan, x, z, 2);
     let run = 0;
     for (let z = -2120; z < DAM_Z - 22; z += 3) {
       const xa = wx(z), xb = wx(z + 3);
@@ -2567,11 +2567,12 @@ class Ground implements WorldPart {
     }
   }
 
-  private tree(sp: Species, x: number, z: number, rng: RNG, size = 1): void {
+  /** `dry`: roll the dice of this tree and plant nothing, so the trees after it are the same ones either way. */
+  private tree(sp: Species, x: number, z: number, rng: RNG, size = 1, dry = false): void {
     // Sunk a hand's width so no trunk hovers over the terrain's six-centimeter drop.
     const y = groundAt(x, z) - 0.1, k0 = rng.range(0.85, 1.18) * size, leaf = LEAF[sp], [shape, big] = SHAPE[sp], k = k0 * big;
     const fall = FALL[sp], turned = (): number => (fall && rng.chance(FALL_SHARE) ? rng.pick(fall) : rng.pick(leaf));
-    this.stood.push([sp, x, z]);
+    if (!dry) this.stood.push([sp, x, z]);
     let tint = -1;
     // What reaches out over the ground, and the height of its middle: the patch of shade.
     let wide = 0, mid = 0, low = 1e9;
@@ -2579,7 +2580,9 @@ class Ground implements WorldPart {
     const blob = (dx: number, dy: number, dz: number, r: number, ry: number, hex: number): void => {
       if (tint < 0) tint = hex;
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
-      this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, rng.range(0.9, 1.08), drops));
+      const lit = rng.range(0.9, 1.08);
+      if (dry) return;
+      this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, lit, drops));
       wide = Math.max(wide, Math.hypot(dx, dz) * 0.6 + r); mid = Math.max(mid, dy); low = Math.min(low, dy - 0.5 * ry);
     };
     let th = 3, tr = 0.25, bark = 0x6b4a36;
@@ -2631,6 +2634,7 @@ class Ground implements WorldPart {
       blob(ax * 2.1, th + 2.3 * k, az * 2.1, 2.4 * k, 1.9 * k, rng.pick(leaf));
       blob(-ax * 1.7, th + 3.3 * k, -az * 1.7, 2.2 * k, 1.8 * k, rng.pick(leaf));
     }
+    if (dry) return;
     if (sp !== 'palm') {
       // The trunk runs a little way into the canopy so no gap opens between them.
       // (A leafy lump is smaller at heart than the plain one, so there the trunk goes up to where the lowest is solid.)
