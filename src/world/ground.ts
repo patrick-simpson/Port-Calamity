@@ -44,7 +44,7 @@ import { RIVER_ON } from './riverfrontAssets';
 import { campusFree } from './dithersPlan';
 import { PD, ROAD_SIGN } from './pardonsSite';
 import { SQUARE_TREES } from './downtown3';
-import { ADDED_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
+import { ADDED_WALLS, LOST_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
 
 // Palette (see PLAN.md).
@@ -2514,7 +2514,9 @@ class Ground implements WorldPart {
     const blocked = (x: number, z: number, r: number): boolean => {
       const g = groundAt(x, z);
       let hit = false;
-      col.forBoxes(x, z, r, (b: Box) => { if (ADDED_WALLS.has(b)) return; if (b.y0 < g + 5 && b.y1 > g + 0.4 && x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) hit = true; });
+      const at = (b: (typeof LOST_WALLS)[number]): void => { if (b.y0 < g + 5 && b.y1 > g + 0.4 && x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) hit = true; };
+      col.forBoxes(x, z, r, (b: Box) => { if (!ADDED_WALLS.has(b)) at(b); });
+      LOST_WALLS.forEach(at);
       return hit;
     };
     const site = (x: number, z: number): boolean => RESERVED.some((q) => x > q.x0 - 3 && x < q.x1 + 3 && z > q.z0 - 3 && z < q.z1 + 3);

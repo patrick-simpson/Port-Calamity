@@ -3,9 +3,12 @@
   "gone": [{ "x": 407.5, "z": -1452.6, "why": "a block of flats that stood round the blockhouse" }],
   "moved": [{ "name": "Maybe Auto Parts", "x": 438, "z": -1407 },
     { "name": "Brewed Under Protest", "x": 58.8, "z": -2001.7 }, { "name": "Stillwood Hotel", "x": 78, "z": -1702.9 }, { "name": "Side Door Restaurant", "x": 78, "z": -1691.1 },
-    { "name": "Second Feature Picture House", "x": 78, "z": -1782.7 }, { "name": "Tepid Falls Hall of Minor Grievances", "x": 78, "z": -1812.2 }],
+    { "name": "Second Feature Picture House", "x": 78, "z": -1782.7 }, { "name": "Tepid Falls Hall of Minor Grievances", "x": 78, "z": -1812.2 },
+    { "name": "Runner-Up Baptist Church", "x": -53, "z": -1969.3 }],
   "sites": [{ "x": 407.5, "z": -1452.6, "r": 16 }, { "x": -727, "z": -1295, "r": 30, "why": "the side walls of the Thruway bridge" }, { "x": -129, "z": -2844, "r": 30, "why": "the side walls of the Thruway bridge" },
     { "x": 45, "z": -2012, "r": 46, "why": "the old post office and what is left of the brick row beside it" }, { "x": 91, "z": -1698.5, "r": 24, "why": "the hotel" },
     { "x": 91, "z": -1798.6, "r": 26, "why": "the arts center" }, { "x": 53, "z": -1910.5, "r": 32, "why": "the dorm, and the bicycle rack that stood by the bank, now round the corner from it" },
-    { "x": 131, "z": -1821, "r": 58, "why": "Postponement Hall and Quorum Square laid out again" }]
+    { "x": 131, "z": -1821, "r": 58, "why": "Postponement Hall and Quorum Square laid out again" },
+    { "x": -5, "z": -1948.3, "r": 19, "why": "the library" }, { "x": -56, "z": -1892, "r": 28, "why": "the five-storey flats" }, { "x": 112, "z": -2091, "r": 27, "why": "the fire station" },
+    { "x": -47, "z": -1963, "r": 9, "why": "the church has its own sign now" }]
 }

@@ -1,4 +1,4 @@
-// Postponement Hall and Quorum Square as Blender models (tools/blender/downtown3.py; its header is the contract).
+// Postponement Hall and Quorum Square, and the library, the flats and the fire station (elmStreet.ts), as Blender models (tools/blender/downtown3.py; its header is the contract).
 //
 //   The hall: red brick over a granite base, white columns before three tall arched windows, a carved crest with the hall's name,
 //     the opera house's lit board on the corner. The clock tower is the one that always stood there; its dials, its hands and
@@ -8,7 +8,8 @@
 //
 // As downtown2.ts: high and medium get downtown3.glb (three levels of detail), phones downtown3_far.glb (the middle and far
 // levels) with the half-size sheets. The hall wears downtown2's sheet, the square its own (downtown3_c); one atlas
-// (downtown3_o, phones _l) holds the occlusion and what the lamps throw at night. The flowers are a small mesh of their own, up
+// (downtown3_o, phones _l) holds the occlusion and what the lamps throw at night; the three brick buildings wear the hall's sheet and have an atlas
+// of their own (downtown3_p, phones _k). The flowers are a small mesh of their own, up
 // from spring to fall. Collision comes from the numbers below, so it stands before the models arrive.
 
 import * as THREE from 'three';
@@ -24,6 +25,7 @@ import { URBM_ON, glassBld, windowUV } from './urbanDetail';
 import { material, setTown2Night } from './downtown2';
 import { CIVIC_ON } from './civicAssets';
 import { STREETS_NEW } from './streets';
+import { ELM, ELM_ON, ELM_PLAIN, ELM_Y, elmSolids, type ElmName } from './elmStreet';
 import { season } from './season';
 
 /** The middle of the bandstand. */
@@ -36,19 +38,19 @@ export const SQUARE_TREES: ['sugarmaple' | 'elm' | 'redoak', number, number, num
   ['elm', -11, 26.5, 0.85], ['sugarmaple', 12.5, 27, 0.9], ['sugarmaple', 24.6, -8, 0.9], ['elm', 23.5, -23.5, 0.8], ['sugarmaple', -20, -17.5, 0.9],
 ].map(([k, x, z, s]) => [k, SQUARE.x + (x as number), SQUARE.z + (z as number), s] as ['sugarmaple' | 'elm' | 'redoak', number, number, number]) : [];
 
-const NEAR: Record<string, [number, number]> = { th: [48, 150], sq: [31, 85] }, NEAR_LOW: Record<string, number> = { th: 46, sq: 30 };
+const NEAR: Record<string, [number, number]> = { th: [48, 150], sq: [31, 85], lb: [46, 140], ap: [46, 140], fs: [50, 145] }, NEAR_LOW: Record<string, number> = { th: 46, sq: 30, lb: 46, ap: 46, fs: 50 };
 
 export class Downtown3 {
   readonly group = new THREE.Group();
   private state: 'idle' | 'loading' | 'done' = 'idle';
   private tries = 0;
   private again = 0;
-  private plain: THREE.Mesh | null = null;
+  private plain: THREE.Group | null = null;
   private low: boolean;
   private mats: THREE.MeshStandardMaterial[] = [];
   private shown = true;
   private cam = new THREE.Vector3();
-  private at = new Map<string, THREE.Vector3>();
+  private at = new Map<string, THREE.Matrix4>();
   private flowers: THREE.Object3D | null = null;
 
   constructor(private game: Game, parent: THREE.Object3D, private env: () => THREE.Texture | null) {
@@ -56,15 +58,21 @@ export class Downtown3 {
     this.low = game.quality.name === 'low';
     this.group.name = 'downtown3-models';
     parent.add(this.group);
+    if (!ELM_ON) return;
+    for (const b of ['lb', 'ap', 'fs'] as ElmName[]) {
+      const { x, z, n: [nx, nz] } = ELM[b];
+      this.at.set(b, new THREE.Matrix4().makeBasis(new THREE.Vector3(nz, 0, -nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)).setPosition(x, ELM_Y, z));
+    }
+    elmSolids(game.col);
   }
 
   /** The hall, its front left corner at (x, y, z), facing south. */
-  hall(x: number, y: number, z: number): void { this.at.set('th', new THREE.Vector3(x, y, z)); }
+  hall(x: number, y: number, z: number): void { this.at.set('th', new THREE.Matrix4().setPosition(x, y, z)); }
 
   /** The square: what stands on it, and what is solid. */
   square(y: number): void {
     const { x: cx, z: cz } = SQUARE, col = this.game.col, TAU = Math.PI * 2;
-    this.at.set('sq', new THREE.Vector3(cx, y, cz));
+    this.at.set('sq', new THREE.Matrix4().setPosition(cx, y, cz));
     /** A block w wide and d deep about (x, z), turned by a. */
     const block = (x: number, z: number, w: number, d: number, a: number, top: number): void => {
       const c = Math.cos(a), s = Math.sin(a), q: number[] = [];
@@ -119,47 +127,60 @@ export class Downtown3 {
 
   setNight(n: number): void { setTown2Night(n); }
 
-  /** The file did not come: a plain block where the hall is, and another try in a while. */
+  /** The file did not come: plain blocks where the buildings are, and another try in a while. */
   private missing(): void {
     this.state = 'idle';
     this.again = performance.now() + Math.min(60000, 5000 * 2 ** this.tries++);
-    const p = this.at.get('th');
-    if (this.plain || !p) return;
-    this.plain = new THREE.Mesh(new THREE.BoxGeometry(40, 17.9, 24).translate(20, 8.95, -12), new THREE.MeshStandardMaterial({ color: 0x8c4537, roughness: 0.95 }));
-    this.plain.position.copy(p); this.plain.castShadow = this.plain.receiveShadow = true;
+    if (this.plain) return;
+    this.plain = new THREE.Group();
+    for (const [b, x0, x1, z0, z1, h] of [['th', 0, 40, -24, 0, 17.9] as const, ...ELM_PLAIN]) {
+      const p = this.at.get(b);
+      if (!p) continue;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h + 0.3, z1 - z0).translate((x0 + x1) / 2, h / 2 - 0.15, (z0 + z1) / 2), new THREE.MeshStandardMaterial({ color: b === 'th' ? 0x8c4537 : ELM[b].hex, roughness: 0.95 }));
+      m.applyMatrix4(p); m.castShadow = m.receiveShadow = true;
+      this.plain.add(m);
+    }
     this.group.add(this.plain);
   }
 
   private async load(): Promise<void> {
     const low = this.low, half = low || this.game.quality.lean;
-    const [buf, hc, hn, sc, ao] = await Promise.all([
+    const [buf, hc, hn, sc, ao, ao2] = await Promise.all([
       // (A file that failed is remembered as failed under its name, so each new try asks under another.)
       assets.bytes((low ? 'models/downtown3_far.glb' : 'models/downtown3.glb') + (this.tries ? '?try=' + this.tries : '')),
       loadTexture(low ? 'models/downtown2_s.webp' : 'models/downtown2_c.webp', false, true),
       low ? null : loadTexture('models/downtown2_n.webp', false, false),
       loadTexture(low ? 'models/downtown3_s.webp' : 'models/downtown3_c.webp', false, true),
       loadTexture(half ? 'models/downtown3_l.webp' : 'models/downtown3_o.webp', false, false),
+      ELM_ON ? loadTexture(half ? 'models/downtown3_k.webp' : 'models/downtown3_p.webp', false, false) : null,
     ]);
     if (!buf || buf.byteLength < 20 || new DataView(buf).getUint32(0, true) !== 0x46546c67) { this.missing(); return; }
     const gltf = await new GLTFLoader().parseAsync(buf, ''), geo = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      if (URBM_ON && o.name.startsWith('th')) windowUV(mesh.geometry, glassBld);
+      if (URBM_ON && /^(th|lb|ap|fs)/.test(o.name)) windowUV(mesh.geometry, glassBld);
       mesh.geometry.computeBoundingSphere();
       geo.set(o.name, mesh.geometry);
     });
-    if (this.plain) { this.group.remove(this.plain); this.plain.geometry.dispose(); (this.plain.material as THREE.Material).dispose(); this.plain = null; }
+    if (this.plain) {
+      this.group.remove(this.plain);
+      for (const m of this.plain.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+      this.plain = null;
+    }
+    // (The three brick buildings share a material to each level.)
+    const brick = [0, 1, 2].map((l) => ELM_ON && (l > 0 || !low) ? material(l, low, hc, hn, ao2) : null);
+    for (const m of brick) if (m) this.mats.push(m);
     const cast: THREE.BufferGeometry[] = [];
     for (const [name, p] of this.at) {
-      const lod = new THREE.LOD(), wall = name === 'th';
+      const lod = new THREE.LOD(), own = name in ELM, wall = own || name === 'th';
       lod.name = 'downtown3-' + name;
-      lod.position.copy(p);
+      lod.matrixAutoUpdate = false; lod.matrix.copy(p); lod.matrixWorldNeedsUpdate = true;
       for (const l of low ? [1, 2] : [0, 1, 2]) {
         const g = geo.get(`${name}_${l}`);
         if (!g) continue;
-        const mat = material(l, low, wall ? hc : sc, wall ? hn : null, ao, wall);
-        this.mats.push(mat);
+        const mat = (own ? brick[l] : null) ?? material(l, low, wall ? hc : sc, wall ? hn : null, ao, wall);
+        if (!this.mats.includes(mat)) this.mats.push(mat);
         const mesh = new THREE.Mesh(g, mat);
         mesh.receiveShadow = true;
         lod.addLevel(mesh, l === 0 || (low && l === 1) ? 0 : low ? NEAR_LOW[name] : NEAR[name][l - 1]);
@@ -171,10 +192,10 @@ export class Downtown3 {
         }
       }
       this.group.add(lod);
-      const g = geo.get(wall ? 'th_2' : 'sh_2');
+      const g = geo.get(wall ? name + '_2' : 'sh_2');
       if (g) cast.push(bare(g, p));
     }
-    // One mesh throws the shadow of both.
+    // One mesh throws the shadow of them all.
     const caster = new THREE.Mesh(mergeGeometries(cast), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     caster.name = 'downtown3-shadow'; caster.castShadow = true;
     this.group.add(caster);
@@ -182,10 +203,10 @@ export class Downtown3 {
   }
 }
 
-/** A geometry's triangles alone, moved to p. */
-function bare(g: THREE.BufferGeometry, p: THREE.Vector3): THREE.BufferGeometry {
-  const a = g.getAttribute('position'), o = new THREE.BufferGeometry(), v = new Float32Array(a.count * 3);
-  for (let i = 0; i < a.count; i++) { v[i * 3] = a.getX(i) + p.x; v[i * 3 + 1] = a.getY(i) + p.y; v[i * 3 + 2] = a.getZ(i) + p.z; }
+/** A geometry's triangles alone, put where p has them. */
+function bare(g: THREE.BufferGeometry, p: THREE.Matrix4): THREE.BufferGeometry {
+  const a = g.getAttribute('position'), o = new THREE.BufferGeometry(), v = new Float32Array(a.count * 3), q = new THREE.Vector3();
+  for (let i = 0; i < a.count; i++) q.fromBufferAttribute(a, i).applyMatrix4(p).toArray(v, i * 3);
   o.setAttribute('position', new THREE.BufferAttribute(v, 3));
   if (g.index) o.setIndex(Array.from(g.index.array));
   return o;
