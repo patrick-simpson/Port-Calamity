@@ -1,0 +1,6 @@
+{
+  "about": "What is meant to differ from the town at b28603c (same.mjs). gone: buildings taken down. moved: businesses given another building, and where their door is now. sites: where walls, trees and doors may differ (metres round a point).",
+  "gone": [{ "x": 407.5, "z": -1452.6, "why": "a block of flats that stood round the blockhouse" }],
+  "moved": [{ "name": "Maybe Auto Parts", "x": 438, "z": -1407 }],
+  "sites": [{ "x": 407.5, "z": -1452.6, "r": 16 }]
+}
