@@ -364,6 +364,8 @@ const NIGHT = { value: 0 };
 const PHONE_I = +(QS.get('pphone') ?? 14);
 const PHONE_GLOW = +(QS.get('pglow') ?? 1.3);
 let LAMP_NIGHT = 0;
+/** The light of Pardon's ceiling on whoever is under it after dark. */
+const SHOP_I = 3.6;
 
 const PI_ = (n: (typeof PARTS)[number]): number => PARTS.indexOf(n);
 
@@ -629,6 +631,9 @@ if (vLampI > 0.001) {
   float pcLd = length(vLampV);
   float pcLn = dot(normal, vLampV / pcLd);
   reflectedLight.directDiffuse += BRDF_Lambert(diffuseColor.rgb) * vec3(1.0, 0.60, 0.27) * vLampI * clamp((pcLn + 0.4) / 1.4, 0.0, 1.0) / (1.0 + 0.09 * pcLd * pcLd);
+} else if (vLampI < -0.001) {
+  // On Pardon's floor after dark: a whole ceiling of white lamps, and the pale floor under it.
+  reflectedLight.directDiffuse -= BRDF_Lambert(diffuseColor.rgb) * vec3(1.0, 0.985, 0.94) * vLampI * (0.66 + 0.34 * dot(normal, normalize(vLampV)));
 }${V6 ? `
 // Unit V6: a phone being read glows (faintly by day, plainly at night) and lights the face bent over it, cold and from
 // below, falling off fast: at night the first thing you see of someone on their phone.
@@ -2188,8 +2193,8 @@ export class People implements PeopleApi {
     // heavy above about 1.07. Morph slot 7 was free. +4 marks the woman's body.
     D[o + MOR0 * 4 + 7] = HEFT ? clamp((W - 1.025) / 0.1, -1, 1) + (this.assets[b.kind]?.kind === 'f' ? 4 : 0) : 0;
     {
-      const q = o + LAMP0 * 4, d = LAMP_NIGHT > 0.02 ? lampHeads.nearest(b.x, b.z, LAMP_R, LAMP_OUT) : -1;
-      if (d < 0) { D[q] = b.x; D[q + 1] = b.y + 6; D[q + 2] = b.z; D[q + 3] = 0; }
+      const q = o + LAMP0 * 4, shop = LAMP_NIGHT > 0.02 && inStore(b.x, b.z), d = LAMP_NIGHT > 0.02 && !shop ? lampHeads.nearest(b.x, b.z, LAMP_R, LAMP_OUT) : -1;
+      if (d < 0) { D[q] = b.x; D[q + 1] = b.y + 6; D[q + 2] = b.z; D[q + 3] = shop ? -LAMP_NIGHT * SHOP_I : 0; }
       else { D[q] = LAMP_OUT[0]; D[q + 1] = LAMP_OUT[1]; D[q + 2] = LAMP_OUT[2]; D[q + 3] = LAMP_NIGHT * LAMP_I * (1 - smooth((d - (LAMP_R - 3)) / 3)); }
     }
     D[o + SIT0 * 4] = b.drop !== undefined && b.shown === 'sit' ? 1 : 0;

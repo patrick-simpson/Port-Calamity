@@ -50,6 +50,8 @@ export const LOT_LAMPS: [number, number][] = LOT_COLS.filter((c) => c.kind === '
 export const CORRALS: { x: number; z: number; open: 1 | -1 }[] = [
   { x: -670.6, z: -1206.4, open: -1 }, { x: -646.9, z: -1229.7, open: 1 }, { x: -615.4, z: -1192.2, open: -1 },
 ];
+/** Carts left where somebody finished with them: x, z, heading. */
+export const LOOSE: [number, number, number][] = [[-628.5, -1186, 0.7], [-657.2, -1242, 2.6], [-611, -1168.5, 1.4]];
 /** The road sign on the island by the avenue, and the two driveways onto the avenue (aisle x ranges). */
 export const ROAD_SIGN = { x: -647, z: -1277.5 };
 export const DRIVES_N: [number, number][] = [[-644, -636.5], [-607, -599.5]];
@@ -70,6 +72,24 @@ export function pardonsStalls(): { x: number; z: number; h: number }[] {
     }
   }
   return out;
+}
+
+/**
+ * The stalls people actually use, in the order they fill up: near the doors first, more or less. The same list in every browser. Clear
+ * of the corrals and the carts left loose (pardonsStock.ts), the lamps and what the plough leaves round them; the aisles, the
+ * walk and the dock round the back are never stalls.
+ */
+export function lotCars(n: number): { x: number; z: number; h: number }[] {
+  let seed = 8117; const r = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const doors = PD.DOORS.map(([a, b]) => pdWorld((a + b) / 2, PD.SBZ + 4));
+  return pardonsStalls().map((s) => ({ s, k: Math.min(...doors.map(([x, z]) => Math.hypot(s.x - x, s.z - z))) * (0.45 + 1.5 * r()) }))
+    .filter(({ s }) => !CORRALS.some((q) => Math.abs(q.x - s.x) < 7 && Math.abs(q.z - s.z) < 4) && !LOOSE.some(([x, z]) => Math.abs(x - s.x) < 4.5 && Math.abs(z - s.z) < 3)
+      && !LOT_LAMPS.some(([x, z]) => Math.abs(x - s.x) < 4 && Math.abs(z - s.z) < 2.6)
+      // Not the first stalls across from the way in: two cars right beside whoever stops there to look at the front cost 2 to 3 ms, the rest nothing.
+      && !(s.x > -612 && s.z > -1200))
+    .sort((a, b) => a.k - b.k).map(({ s }) => s)
+    // In ones and twos, not in a block: no more than one other within 9 m.
+    .reduce<{ x: number; z: number; h: number }[]>((out, s) => (out.length < n && out.filter((o) => Math.hypot(o.x - s.x, o.z - s.z) < 9).length < 2 && out.push(s), out), []);
 }
 
 /**

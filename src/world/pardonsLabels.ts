@@ -1,11 +1,12 @@
 // The printing at Pardon's: every label, carton, bag, blister card, shirt, rug, bolt of cloth and sale sign in the store, drawn on
-// two canvases when the store is stocked. Invented brands only. Nothing is downloaded for it.
+// two canvases when the store is stocked. Invented brands only. Of all of it only the pictures of the food and the tools are downloaded.
 //
 // Each sheet is 2048 square (1024 on phones): 16 x 16 units of 128 px. A cell is any rectangle of units; how each kind is laid out
 // inside its cell is in pardonsGoods.ts, with the shapes that wear them.
 //   sheet a   what is eaten or washed with (grocery, health and beauty)
 //   sheet b   the rest of the store: cartons, tools, pots, cloth, rugs, signs
 
+import { assets } from '../core/assets';
 import type { Slices } from '../core/slices';
 import { BOLT, BOX, CAN, CLOTH, ROLL, type Rect } from './pardonsGoods';
 
@@ -25,12 +26,14 @@ const SALE: [string, string, string][] = [
   ['4.99', 'TRUCKLOAD BUY', 'Compare at 12.00'], ['1.29', 'DENTED, NOT DAMAGED', 'Compare at 2.79'], ['19.99', 'ONE TRUCK ONLY', 'Compare at 49.00'], ['40% OFF', 'ALL RUGS', 'Ticketed price'],
   ['2.00 yd', 'FABRIC', 'Off the bolt'], ['7.99', 'JUST IN', 'Compare at 15.00'], ['AS IS', 'FLOOR MODEL', 'All sales final'], ['299', 'SOFA', 'You haul it'],
   ['99\u00a2', 'LIMIT 6', 'Compare at 1.89'], ['3.49', 'ODD LOT', 'Compare at 8.00'], ['5.00 ea', 'ANY SHIRT', 'Mix and match'], ['149', 'QUEEN SET', 'Still in the plastic'],
+  ['99', 'TWIN SET', 'Fits one'], ['129', 'RECLINER', 'Goes back most of the way'], ['AS IS', 'DRESSER', 'All the drawers open'], ['89', 'TABLE AND CHAIRS', 'Four chairs, one table'], ['59', 'AREA RUG', 'Area not included'], ['199', 'KING SET', 'Measure the door first'],
 ];
 /** Which of them hangs where. */
-export const SIGN = { shelf: [0, 1, 2, 5, 8, 9], rugs: 3, fabric: 4, asis: 6, sofa: 7, shirts: 10, bed: 11 };
+export const SIGN = { shelf: [0, 1, 2, 5, 8, 9], rugs: 3, fabric: 4, asis: 6, sofa: [7, 6], shirts: 10, bed: [11, 12, 17], recl: 13, dress: 14, table: 15, rug: 16 };
 
 const HEAD = '"Arial Black", "Helvetica Neue", Arial, sans-serif', SANS = 'Arial, "Helvetica Neue", sans-serif', SERIF = 'Georgia, "Times New Roman", serif';
 const HAND = '"Segoe Print", "Bradley Hand", "Marker Felt", "Comic Sans MS", cursive';
+export const FONT = { HEAD, SANS, SERIF, HAND };
 
 /** Print colours as they come off a pallet: [ground, second colour, paper, ink]. */
 const INK: [string, string, string, string][] = [
@@ -42,7 +45,7 @@ const INK: [string, string, string, string][] = [
 const PALE = new Set([0, 6, 7, 11]);
 
 // ── Drawing helpers ───────────────────────────────────────────────────────────
-class Pen {
+export class Pen {
   constructor(readonly c: C2, readonly r: () => number) {}
   pick<T>(a: readonly T[]): T { return a[Math.floor(this.r() * a.length)]; }
   rect(x: number, y: number, w: number, h: number, f: string | CanvasGradient): void { this.c.fillStyle = f; this.c.fillRect(x, y, w, h); }
@@ -59,6 +62,12 @@ class Pen {
     const w = c.measureText(s).width;
     if (w <= maxW) { c.fillText(s, x, y); return; }
     c.save(); c.translate(x, y); c.scale(maxW / w, Math.max(maxW / w, 0.82)); c.fillText(s, 0, 0); c.restore();
+  }
+  /** A name of one or two words, a line to each: what goes round a can has to be read from where you stand. */
+  stack(s: string, x: number, y: number, size: number, col: string, font: string, maxW: number, weight: number): void {
+    const k = s.indexOf(' ', Math.floor(s.length / 4));
+    if (k < 0) { this.text(s, x, y, size, col, font, maxW, weight); return; }
+    this.text(s.slice(0, k), x, y - size * 0.44, size * 0.92, col, font, maxW, weight); this.text(s.slice(k + 1), x, y + size * 0.44, size * 0.92, col, font, maxW, weight);
   }
   /** Small print: lines of words too small to read. */
   print(x: number, y: number, w: number, lines: number, lh: number, col: string, a = 0.6): void {
@@ -87,86 +96,43 @@ class Pen {
   }
 }
 
-/** What is pictured on a label, w wide, centred on (x, y). */
-type Food = 'flakes' | 'rings' | 'puffs' | 'oats' | 'elbows' | 'spaghetti' | 'cracker' | 'cookie' | 'rice' | 'pancake' | 'beans' | 'corn' | 'peas' | 'tomato' | 'peach' | 'fish' | 'soup' | 'beets' | 'greenbeans' | 'chips' | 'pretzel' | 'popcorn' | 'curls' | 'rounds' | 'pickle' | 'jam' | 'coffee' | 'apple';
-function food(p: Pen, what: Food, x: number, y: number, w: number): void {
-  const { c, r } = p, S = w / 100;
-  const bowl = (fill: string, dark: string): void => {
-    p.oval(x, y + 26 * S, 40 * S, 7 * S, 'rgba(30,20,10,0.28)');
-    c.beginPath(); c.moveTo(x - 46 * S, y - 4 * S); c.bezierCurveTo(x - 42 * S, y + 34 * S, x + 42 * S, y + 34 * S, x + 46 * S, y - 4 * S); c.closePath();
-    c.fillStyle = p.grad(x - 46 * S, 0, x + 46 * S, 0, [0, '#cfcabf'], [0.3, '#f6f3ec'], [0.7, '#e4dfd4'], [1, '#a8a296']); c.fill();
-    p.oval(x, y - 4 * S, 46 * S, 13 * S, '#efebe2'); p.oval(x, y - 3.5 * S, 42 * S, 11 * S, dark); p.oval(x, y - 3 * S, 40 * S, 10 * S, fill);
-  };
-  /** Scatter n things in a low heap w units wide. */
-  const heap = (n: number, hw: number, hh: number, one: (px: number, py: number, k: number) => void): void => {
-    for (let k = 0; k < n; k++) { const t = k / n, a = r() * 6.28, d = Math.sqrt(r()); one(x + Math.cos(a) * d * hw * S, y + (Math.sin(a) * d * hh - (1 - d) * hh * 0.5 + (t - 0.5) * 5) * S, k); }
-  };
-  switch (what) {
-    case 'flakes': bowl('#efe3c6', '#c9b48a'); heap(46, 37, 9, (a, b) => { const s = (4 + r() * 4) * S; p.ball(a, b - 4 * S, s, '#f0c476', '#cf8f3c', '#8a5420', s * 0.6, r() * 3); }); break;
-    case 'rings': bowl('#efe3c6', '#c9b48a'); heap(34, 36, 8, (a, b) => { const s = 5 * S; p.ball(a, b - 4 * S, s, '#ecc58a', '#c08a48', '#84541f', s * 0.75, r()); p.oval(a, b - 4 * S, s * 0.35, s * 0.25, '#6b4218'); }); break;
-    case 'puffs': bowl('#efe3c6', '#c9b48a'); heap(48, 37, 9, (a, b) => p.ball(a, b - 4 * S, 4.2 * S, '#f4dfae', '#d9b064', '#96702e')); break;
-    case 'oats': bowl('#d9c39a', '#a88e62'); heap(90, 37, 8, (a, b) => p.ball(a, b - 3 * S, 3.4 * S, '#f1e2c0', '#d8bf8e', '#a5875a', 2 * S, r() * 3)); for (let k = 0; k < 7; k++) p.ball(x + (r() - 0.5) * 30 * S, y - 7 * S + (r() - 0.5) * 8 * S, 3.6 * S, '#6d78a0', '#3b4470', '#1f2444'); break;
-    case 'elbows': heap(44, 44, 20, (a, b) => { c.strokeStyle = '#a87a2c'; c.lineWidth = 6.5 * S; c.lineCap = 'round'; const q = r() * 6; c.beginPath(); c.arc(a, b, 6 * S, q, q + 2.6); c.stroke(); c.strokeStyle = '#e8c06a'; c.lineWidth = 4.5 * S; c.stroke(); c.strokeStyle = 'rgba(255,240,200,0.6)'; c.lineWidth = 1.4 * S; c.stroke(); }); break;
-    case 'spaghetti': for (let k = 0; k < 46; k++) { const a = k / 45 - 0.5; c.strokeStyle = ['#e3bb66', '#d3a64e', '#edcc80', '#b98c3a'][k % 4]; c.lineWidth = 2 * S; c.beginPath(); c.moveTo(x + a * 34 * S, y - 40 * S); c.bezierCurveTo(x + a * 10 * S, y - 5 * S, x + a * 10 * S, y + 5 * S, x + a * 60 * S, y + 38 * S); c.stroke(); } p.rect(x - 9 * S, y - 5 * S, 18 * S, 8 * S, '#9b3a2c'); break;
-    case 'cracker': for (let k = 0; k < 5; k++) { c.save(); c.translate(x + (k - 2) * 17 * S, y + (k % 2 ? 5 : -4) * S); c.rotate((r() - 0.5) * 0.7); const s = 32 * S; p.rect(-s / 2 + 2 * S, -s / 2 + 3 * S, s, s, 'rgba(40,24,8,0.3)'); p.rect(-s / 2, -s / 2, s, s, p.grad(-s / 2, -s / 2, s / 2, s / 2, [0, '#ecca86'], [1, '#c08c44'])); for (let i = 0; i < 9; i++) p.oval((i % 3 - 1) * s * 0.28, (Math.floor(i / 3) - 1) * s * 0.28, 1.4 * S, 1.4 * S, '#8a5c24'); c.restore(); } break;
-    case 'cookie': for (const [a, b, s] of [[-20, 6, 24], [22, 8, 23], [0, -8, 26]]) { p.oval(x + (a + 2) * S, y + (b + 5) * S, s * S, s * 0.8 * S, 'rgba(40,24,8,0.3)'); p.ball(x + a * S, y + b * S, s * S, '#e6bd80', '#bf8644', '#7e4f20', s * 0.82 * S); for (let k = 0; k < 8; k++) { const q = r() * 6, d = r() * s * 0.65; p.ball(x + (a + Math.cos(q) * d) * S, y + (b + Math.sin(q) * d * 0.8) * S, 3.2 * S, '#6b4326', '#452814', '#26140a'); } } break;
-    case 'rice': bowl('#ece6d6', '#bdb49e'); heap(150, 36, 9, (a, b) => p.oval(a, b - 5 * S, 3 * S, 1.2 * S, r() < 0.5 ? '#fbf8ef' : '#d6cfbd', r() * 3)); break;
-    case 'pancake': for (let k = 3; k >= 0; k--) { p.oval(x, y + (k * 8 - 4) * S, 40 * S, 13 * S, '#8f5a26'); p.oval(x, y + (k * 8 - 8) * S, 40 * S, 13 * S, p.grad(x - 40 * S, 0, x + 40 * S, 0, [0, '#c98a42'], [0.4, '#dfa75c'], [1, '#a86c2e'])); } p.rect(x - 8 * S, y - 16 * S, 15 * S, 8 * S, '#f3dc8c'); p.oval(x + 20 * S, y - 3 * S, 14 * S, 6 * S, 'rgba(100,44,10,0.55)'); break;
-    case 'beans': heap(46, 40, 17, (a, b) => p.ball(a, b, 7 * S, '#cc7c4e', '#8c4022', '#4e1e0e', 4.6 * S, r() * 3)); break;
-    case 'corn': heap(80, 40, 17, (a, b) => p.ball(a, b, 4.6 * S, '#fbe9a0', '#e3b83c', '#a4761a', 3.8 * S, r() * 3)); break;
-    case 'peas': heap(66, 40, 17, (a, b) => p.ball(a, b, 5 * S, '#b9cc84', '#7b9646', '#46602a')); break;
-    case 'greenbeans': for (let k = 0; k < 24; k++) { const a = x + (r() - 0.5) * 60 * S, b = y + (r() - 0.5) * 34 * S, q = (r() - 0.5) * 1.2; p.ball(a, b, 15 * S, '#a4ba70', '#66843c', '#3a5222', 3.4 * S, q); } break;
-    case 'tomato': for (const [a, b, s] of [[-22, 5, 20], [22, 6, 19], [0, -4, 23]]) { p.ball(x + a * S, y + b * S, s * S, '#ec8a66', '#b93a26', '#661610', s * 0.88 * S); for (let k = 0; k < 5; k++) p.oval(x + (a + Math.cos(k * 1.26) * 5) * S, y + (b - s * 0.7 + Math.sin(k * 1.26) * 2) * S, 5 * S, 1.6 * S, '#4c6a30', k * 1.26); } break;
-    case 'peach': for (const [a, b, s] of [[-20, 6, 21], [20, 6, 21], [0, -5, 22]]) { p.ball(x + a * S, y + b * S, s * S, '#f9d38c', '#e39a48', '#a4501f'); c.strokeStyle = 'rgba(140,60,20,0.5)'; c.lineWidth = 1.2 * S; c.beginPath(); c.arc(x + (a - s * 0.9) * S, y + b * S, s * S, -0.7, 0.7); c.stroke(); } break;
-    case 'apple': for (const [a, s, l, m, d] of [[-20, 21, '#e89a74', '#a83a2a', '#5a1812'], [20, 21, '#dbcf86', '#a3a045', '#5f6426']] as const) { p.ball(x + a * S, y, s * S, l, m, d, s * 0.95 * S); p.rect(x + (a - 1) * S, y - 28 * S, 2 * S, 9 * S, '#4a3018'); } break;
-    case 'fish': p.ball(x - 5 * S, y, 34 * S, '#cfd8dc', '#7e929c', '#3b4d58', 13 * S); c.fillStyle = '#5c727e'; c.beginPath(); c.moveTo(x + 24 * S, y); c.lineTo(x + 44 * S, y - 13 * S); c.lineTo(x + 38 * S, y); c.lineTo(x + 44 * S, y + 13 * S); c.closePath(); c.fill(); p.oval(x - 26 * S, y - 3 * S, 2.4 * S, 2.4 * S, '#141c20'); c.strokeStyle = 'rgba(40,60,70,0.6)'; c.lineWidth = 1.2 * S; c.beginPath(); c.arc(x - 24 * S, y, 9 * S, -1, 1); c.stroke(); break;
-    case 'soup': bowl('#b9542c', '#7a2f16'); for (let k = 0; k < 16; k++) p.ball(x + (r() - 0.5) * 66 * S, y + (-3 + (r() - 0.5) * 11) * S, (2.4 + r() * 2) * S, ['#e8b45a', '#a9b768', '#e8dcb8'][k % 3], ['#c5822e', '#6d8238', '#cdb98a'][k % 3], '#6a3a14'); break;
-    case 'beets': heap(24, 38, 15, (a, b) => p.ball(a, b, 9 * S, '#a86268', '#743038', '#40161c', 7 * S)); break;
-    case 'pickle': for (let k = 0; k < 7; k++) p.ball(x + (k - 3) * 12 * S, y + (r() - 0.5) * 8 * S, 27 * S, '#b2b86a', '#747f36', '#3e4a1c', 6.4 * S, 1.57 + (r() - 0.5) * 0.3); break;
-    case 'jam': for (let k = 0; k < 9; k++) p.ball(x + (r() - 0.5) * 60 * S, y + (r() - 0.5) * 26 * S, 9 * S, '#c8766e', '#923834', '#4e1816'); break;
-    case 'coffee': heap(44, 40, 17, (a, b) => { const q = r() * 3; p.ball(a, b, 6.4 * S, '#8a6242', '#55351f', '#2a170c', 4.4 * S, q); c.save(); c.translate(a, b); c.rotate(q); p.rect(-5 * S, -0.5 * S, 10 * S, 1 * S, '#22120a'); c.restore(); }); break;
-    case 'chips': heap(20, 40, 21, (a, b) => { const q = r() * 3, s = (12 + r() * 5) * S; p.oval(a + 1.5 * S, b + 2.5 * S, s, s * 0.62, 'rgba(60,34,8,0.35)', q); p.ball(a, b, s, '#f6dd96', '#e0b352', '#ad7a28', s * 0.62, q); }); break;
-    case 'rounds': heap(14, 38, 20, (a, b) => { const s = 15 * S; c.save(); c.translate(a, b); c.rotate(r() * 3); c.fillStyle = p.grad(-s, -s, s, s, [0, '#efcf84'], [1, '#b98a3c']); c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.95, s * 0.6); c.lineTo(-s * 0.95, s * 0.6); c.closePath(); c.fill(); for (let k = 0; k < 4; k++) p.oval((r() - 0.5) * s, (r() - 0.2) * s * 0.7, 1.2 * S, 1.2 * S, '#7c5218'); c.restore(); }); break;
-    case 'pretzel': for (const [a, b] of [[-23, 6], [23, 6], [0, -10]]) for (const [k, l] of [['#6e3c16', 9], ['#b06c2c', 6.5], ['rgba(238,190,120,0.7)', 2]] as const) { c.strokeStyle = k; c.lineWidth = l * S; c.lineCap = 'round'; c.beginPath(); c.moveTo(x + (a - 12) * S, y + (b + 12) * S); c.bezierCurveTo(x + (a + 26) * S, y + (b - 22) * S, x + (a + 2) * S, y + (b - 24) * S, x + a * S, y + (b - 6) * S); c.bezierCurveTo(x + (a - 2) * S, y + (b - 24) * S, x + (a - 26) * S, y + (b - 22) * S, x + (a + 12) * S, y + (b + 12) * S); c.stroke(); } break;
-    case 'popcorn': heap(46, 40, 20, (a, b) => { for (let k = 0; k < 3; k++) p.ball(a + (r() - 0.5) * 8 * S, b + (r() - 0.5) * 8 * S, 5.4 * S, '#fffdf2', '#f0e2b4', '#c4a662'); }); break;
-    case 'curls': heap(34, 40, 19, (a, b) => { const q = r() * 6; c.lineCap = 'round'; for (const [k, l] of [['#9a5414', 9], ['#d98a2c', 7], ['rgba(250,208,130,0.8)', 2.4]] as const) { c.strokeStyle = k; c.lineWidth = l * S; c.beginPath(); c.arc(a, b, 8 * S, q, q + 2); c.stroke(); } }); break;
-  }
-}
+// ── The pictures ──────────────────────────────────────────────────────────────
+// Every food and tool on a label was modelled and photographed for it (tools/blender/pardons_pics.py): one small sheet, foods 160 x 112,
+// six to a row, and under them tools 120 square, eight to a row, in this order.
+const FOODS = [
+  'flakes', 'rings', 'puffs', 'oats', 'elbows', 'spaghetti', 'cracker', 'cookie', 'rice', 'pancake', 'beans', 'corn', 'peas', 'tomato', 'peach', 'fish',
+  'soup', 'beets', 'greenbeans', 'chips', 'pretzel', 'popcorn', 'curls', 'rounds', 'pickle', 'jam', 'coffee', 'apple', 'peanut', 'bread', 'muffin',
+] as const;
+const THINGS = [
+  'pan', 'lamp', 'mugs', 'bins', 'plates', 'toaster', 'kettle', 'clock', 'screwdriver', 'tape', 'hooks', 'bits', 'padlock', 'pliers', 'hinge', 'brush',
+  'bulb', 'wrench', 'drill', 'saw', 'plug', 'keys',
+] as const;
+type Food = typeof FOODS[number];
+type Thing = typeof THINGS[number];
+let pics: ImageBitmap | null = null;
 
-/** What is pictured on a carton or a hardware card, about w wide, centred on (x, y). */
-type Thing = 'pan' | 'lamp' | 'mugs' | 'bins' | 'plates' | 'toaster' | 'kettle' | 'clock' | 'screwdriver' | 'tape' | 'hooks' | 'bits' | 'padlock' | 'pliers' | 'hinge' | 'brush' | 'bulb' | 'wrench' | 'drill' | 'saw' | 'plug' | 'keys';
-function thing(p: Pen, what: Thing, x: number, y: number, w: number): void {
-  const { c } = p, S = w / 100;
-  const steel = (x0: number, x1: number): CanvasGradient => p.grad(x + x0 * S, 0, x + x1 * S, 0, [0, '#5e6469'], [0.25, '#d9dde0'], [0.5, '#9aa1a6'], [0.8, '#c9ced2'], [1, '#4b5054']);
-  const tint = (a: string, b: string, d: string, x0: number, x1: number): CanvasGradient => p.grad(x + x0 * S, 0, x + x1 * S, 0, [0, d], [0.3, a], [0.6, b], [1, d]);
-  const R = (a: number, b: number, l: number, h: number, f: string | CanvasGradient, q = 3): void => { c.fillStyle = f; c.beginPath(); c.roundRect(x + a * S, y + b * S, l * S, h * S, q * S); c.fill(); };
-  const O = (a: number, b: number, rx: number, ry: number, f: string | CanvasGradient): void => p.oval(x + a * S, y + b * S, rx * S, ry * S, f);
-  const L = (pts: number[], lw: number, k: string | CanvasGradient): void => { c.strokeStyle = k; c.lineWidth = lw * S; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); for (let i = 0; i < pts.length; i += 2) c.lineTo(x + pts[i] * S, y + pts[i + 1] * S); c.stroke(); };
-  const tilt = (a: number, fn: () => void): void => { c.save(); c.translate(x, y); c.rotate(a); c.translate(-x, -y); fn(); c.restore(); };
-  switch (what) {
-    case 'pan': O(-10, 22, 36, 6, 'rgba(20,16,12,0.3)'); L([22, 4, 48, -4], 7, '#26262a'); R(-46, 0, 70, 20, tint('#6a6d72', '#3b3d42', '#1f2024', -46, 24), 8); O(-11, 1, 35, 9, '#8d9196'); O(-11, 2, 32, 7.5, '#2c2d31'); O(-16, 0, 14, 3, 'rgba(255,255,255,0.14)'); break;
-    case 'lamp': c.fillStyle = tint('#f8edd0', '#e2cc9a', '#ab915e', -30, 30); c.beginPath(); c.moveTo(x - 17 * S, y - 42 * S); c.lineTo(x + 17 * S, y - 42 * S); c.lineTo(x + 30 * S, y - 4 * S); c.lineTo(x - 30 * S, y - 4 * S); c.closePath(); c.fill(); R(-2, -4, 4, 10, '#8d7440'); p.ball(x, y + 22 * S, 17 * S, '#a9c0c6', '#4e737e', '#223d46', 18 * S); R(-13, 38, 26, 5, '#7d6636'); break;
-    case 'mugs': for (const [a, k, d] of [[-24, '#dcd7ca', '#918b7c'], [18, '#7b93a0', '#3b505c']] as const) { c.strokeStyle = d; c.lineWidth = 5 * S; c.beginPath(); c.arc(x + (a + 17) * S, y + 3 * S, 10 * S, -1.5, 1.5); c.stroke(); R(a - 17, -18, 33, 42, tint(k, k, d, a - 17, a + 16), 6); O(a - 0.5, -18, 16.5, 5, d); } break;
-    case 'bins': for (const k of [2, 1, 0]) { const b = 22 - k * 22; R(-34, b - 14, 68, 19, p.grad(0, y + (b - 14) * S, 0, y + (b + 5) * S, [0, 'rgba(214,226,230,0.95)'], [1, 'rgba(150,172,180,0.95)']), 4); R(-37, b - 18, 74, 6, '#5a7f92', 2); R(-28, b - 9, 20, 8, 'rgba(255,255,255,0.35)', 2); } break;
-    case 'plates': O(0, 20, 44, 9, 'rgba(20,16,12,0.25)'); for (let k = 5; k >= 0; k--) { O(0, k * 4 - 3, 42, 14, '#9f998b'); O(0, k * 4 - 4.5, 42, 14, k ? '#d8d2c4' : '#f0ece2'); } O(0, -4.5, 29, 9.5, '#dcd6c8'); O(0, -4, 27, 8.6, '#f3efe6'); c.strokeStyle = '#48657a'; c.lineWidth = 1.6 * S; c.beginPath(); c.ellipse(x, y - 4.5 * S, 37 * S, 12 * S, 0, 0, 7); c.stroke(); break;
-    case 'toaster': O(0, 28, 42, 5, 'rgba(20,16,12,0.3)'); R(-22, -34, 40, 20, '#c08a4a', 5); R(-40, -18, 80, 44, steel(-40, 40), 12); R(-30, -20, 60, 5, '#26262a', 2); R(36, -6, 7, 9, '#26262a', 2); break;
-    case 'kettle': O(0, 32, 34, 5, 'rgba(20,16,12,0.3)'); L([24, 6, 42, -14], 8, '#7c3228'); p.ball(x, y + 10 * S, 31 * S, '#cf7f6c', '#93392c', '#4b150e', 22 * S); O(0, -10, 14, 4, '#5c1f16'); O(0, -14, 4, 4, '#1f1d1c'); c.strokeStyle = '#26262a'; c.lineWidth = 5 * S; c.beginPath(); c.arc(x, y - 4 * S, 25 * S, -2.7, -0.44); c.stroke(); break;
-    case 'clock': p.ball(x, y, 36 * S, '#b98c58', '#7c5228', '#432a12'); O(0, 0, 29, 29, '#f3eee0'); for (let k = 0; k < 12; k++) O(Math.sin(k * 0.5236) * 24, Math.cos(k * 0.5236) * 24, 1.6, 1.6, '#2a2622'); L([0, 0, 0, -17], 2.6, '#2a2622'); L([0, 0, 13, 6], 3, '#2a2622'); break;
-    case 'screwdriver': tilt(0.35, () => { R(-3, -8, 6, 44, steel(-3, 3), 1); R(-9, -44, 18, 38, tint('#cf6a52', '#a03222', '#561209', -9, 9), 7); R(-9, -30, 18, 3, 'rgba(0,0,0,0.35)', 0); R(-9, -20, 18, 3, 'rgba(0,0,0,0.35)', 0); }); break;
-    case 'tape': R(-30, -26, 56, 52, tint('#e8c867', '#c69a2e', '#7c5c12', -30, 26), 14); O(-4, 0, 17, 17, '#2b2b2d'); O(-4, 0, 13, 13, '#c9a03a'); R(24, 16, 22, 8, '#efe6b8', 1); for (let k = 0; k < 6; k++) R(26 + k * 3.2, 16, 1, 4, '#222', 0); break;
-    case 'hooks': for (let k = 0; k < 6; k++) { const a = (k % 3 - 1) * 28, b = k < 3 ? -20 : 20; c.strokeStyle = steel(a - 10, a + 10); c.lineWidth = 5 * S; c.lineCap = 'round'; c.beginPath(); c.moveTo(x + a * S, y + (b - 15) * S); c.lineTo(x + a * S, y + b * S); c.arc(x + (a - 6) * S, y + b * S, 6 * S, 0, 3.4); c.stroke(); } break;
-    case 'bits': for (let k = 0; k < 7; k++) { const h = 62 - k * 6, a = -42 + k * 13, l = 3 + (7 - k) * 0.9; R(a, 34 - h, l, h, steel(a, a + 6), 1); for (let q = 0; q < h / 8; q++) L([a, 32 - q * 7, a + l, 28 - q * 7], 1.4, 'rgba(30,32,34,0.7)'); } break;
-    case 'padlock': c.strokeStyle = steel(-22, 22); c.lineWidth = 9 * S; c.beginPath(); c.moveTo(x - 17 * S, y); c.lineTo(x - 17 * S, y - 12 * S); c.arc(x, y - 12 * S, 17 * S, Math.PI, 0); c.lineTo(x + 17 * S, y); c.stroke(); R(-29, -4, 58, 42, tint('#e6cd86', '#bf9a46', '#735717', -29, 29), 6); O(0, 14, 5, 5, '#2a2216'); R(-2, 14, 4, 13, '#2a2216', 0); break;
-    case 'pliers': L([-16, 40, -8, 4, 6, -12], 10, '#8e2e22'); L([16, 40, 8, 4, -6, -12], 10, '#a63a2b'); L([-6, -10, -9, -34], 9, '#8d9398'); L([6, -10, 9, -34], 9, '#6d7378'); O(0, -6, 8, 8, '#5b6065'); break;
-    case 'hinge': R(-36, -30, 34, 60, steel(-36, -2)); R(2, -30, 34, 60, steel(2, 36)); R(-5, -33, 10, 66, steel(-5, 5), 4); for (const a of [-24, 24]) for (const b of [-18, 0, 18]) O(a, b, 4, 4, '#2c2e30'); break;
-    case 'brush': R(-7, -44, 14, 40, tint('#cf9f63', '#a8763c', '#6d4720', -8, 8), 6); R(-24, -8, 48, 13, steel(-24, 24), 1); R(-22, 4, 44, 32, p.grad(0, y, 0, y + 36 * S, [0, '#3a2c1e'], [1, '#c4a676']), 2); for (let k = 0; k < 12; k++) L([-20 + k * 3.6, 6, -20 + k * 3.6, 35], 0.8, 'rgba(0,0,0,0.3)'); break;
-    case 'bulb': p.ball(x, y - 10 * S, 25 * S, '#fffdf4', '#f0e8cc', '#b9ab82'); R(-11, 12, 22, 8, '#e6dfca', 2); R(-9, 19, 18, 16, steel(-9, 9), 3); break;
-    case 'wrench': tilt(0.7, () => { R(-5.5, -26, 11, 56, steel(-6, 6), 3); O(0, -34, 14, 13, '#a4abb0'); R(-5, -50, 10, 17, '#efece4', 1); O(0, 34, 12, 12, '#989fa4'); O(0, 34, 6, 6, '#efece4'); }); break;
-    case 'drill': R(-6, 0, 18, 36, '#2e2f33', 5); R(-12, 30, 32, 13, '#25262a', 3); R(-26, -24, 48, 26, tint('#b8c0a0', '#5f6f42', '#2f3a20', -26, 22), 8); R(-40, -18, 15, 14, '#36373b', 2); R(-50, -13, 12, 4, '#b9bec2', 1); R(-12, 1, 6, 9, '#b8432c', 2); break;
-    case 'saw': c.fillStyle = p.grad(0, y - 16 * S, 0, y + 14 * S, [0, '#8b9196'], [0.5, '#d5d9dc'], [1, '#9aa1a6']); c.beginPath(); c.moveTo(x - 46 * S, y + 8 * S); c.lineTo(x + 18 * S, y - 16 * S); c.lineTo(x + 24 * S, y + 14 * S); c.lineTo(x - 44 * S, y + 14 * S); c.fill(); for (let k = 0; k < 16; k++) R(-44 + k * 4.2, 13, 2, 3, '#7a8085', 0); R(16, -20, 28, 38, tint('#cf9f63', '#a8763c', '#6d4720', 16, 44), 8); R(24, -8, 12, 15, '#efece4', 5); break;
-    case 'plug': R(-30, -38, 60, 76, '#efeadd', 6); for (const b of [-18, 18]) { O(0, b, 19, 15, '#dcd6c6'); R(-8, b - 7, 3, 9, '#2a2826', 0); R(5, b - 7, 3, 9, '#2a2826', 0); O(0, b + 7, 2.6, 2.6, '#2a2826'); } break;
-    case 'keys': for (const a of [-22, 0, 22]) { O(a, -22, 10, 10, '#c2a552'); O(a, -26, 3, 3, '#efece4'); R(a - 3, -14, 6, 46, '#b89a44', 1); for (let k = 0; k < 4; k++) R(a + 3, 4 + k * 7, 3, 4, '#a2863a', 0); } break;
-  }
+/** Fetch them, before the sheets are drawn. Without them a label has a plain brown lump on it, like some in life. */
+export async function pictures(): Promise<void> {
+  const b = await assets.blob('models/pardons_pics.webp');
+  if (b && b.size > 100 && b.type.startsWith('image')) try { pics = await createImageBitmap(b); } catch { /* the lump */ }
+}
+/** What it stands in: dark right under it, soft further out. */
+function under(p: Pen, x: number, y: number, rx: number, a: number): void {
+  const { c } = p, g = c.createRadialGradient(0, 0, rx * 0.3, 0, 0, rx); g.addColorStop(0, `rgba(30,20,10,${a})`); g.addColorStop(1, 'rgba(30,20,10,0)');
+  c.save(); c.translate(x, y); c.scale(1, 0.32); c.fillStyle = g; c.beginPath(); c.arc(0, 0, rx, 0, 7); c.fill(); c.restore();
+}
+/** A food, about w wide, centred on (x, y). `loose`: seen through glass, not standing on anything. */
+function food(p: Pen, what: Food, x: number, y: number, w: number, loose = false): void {
+  const i = FOODS.indexOf(what), W = w * 1.1, H = W * 0.7;
+  if (!loose) under(p, x + W * 0.02, y + H * 0.24, W * 0.56, 0.5);
+  if (pics) p.c.drawImage(pics, i % 6 * 160, Math.floor(i / 6) * 112, 160, 112, x - W / 2, y - H / 2, W, H); else p.oval(x, y, W * 0.36, H * 0.3, '#a9804e');
+}
+/** Something on a carton or a hardware card, about w wide, centred on (x, y). `flat`: lying on its card. */
+function thing(p: Pen, what: Thing, x: number, y: number, w: number, flat = false): void {
+  const i = THINGS.indexOf(what), W = w * 1.12;
+  if (flat) { p.c.save(); p.c.shadowColor = 'rgba(30,20,10,0.45)'; p.c.shadowBlur = 5; p.c.shadowOffsetX = 2; p.c.shadowOffsetY = 3; } else under(p, x, y + W * (i < 8 ? 0.36 : 0.3), W * 0.52, 0.45);
+  if (pics) p.c.drawImage(pics, i % 8 * 120, 672 + Math.floor(i / 8) * 120, 120, 120, x - W / 2, y - W / 2, W, W); else p.oval(x, y, W * 0.3, W * 0.3, '#7f8386');
+  if (flat) p.c.restore();
 }
 
 export interface Sheets { a: HTMLCanvasElement; b: HTMLCanvasElement; cells: Record<string, Rect[]> }
@@ -214,7 +180,7 @@ export function* drawSheets(k = 1): Slices<Sheets> {
     // Boxes of food. Tall ones, then wide ones: [name, picture, colours, layout].
     const TALL: [string, Food, number, number][] = [['Honey Oat Flakes', 'flakes', 0, 0], ['Oat Rings', 'rings', 1, 1], ['Bran & Little Else', 'flakes', 6, 2], ['Rice Puffs', 'puffs', 7, 0], ['Rolled Oats', 'oats', 11, 2], ['Spaghetti', 'spaghetti', 1, 2],
       ['Toasted Corn', 'flakes', 4, 1], ['Pancake Mix', 'pancake', 3, 0], ['Long Grain Rice', 'rice', 2, 2], ['Ginger Snaps', 'cookie', 10, 1]];
-    const WIDE: [string, Food, number, number][] = [['Saltines', 'cracker', 7, 2], ['Elbows', 'elbows', 5, 0], ['Oat Cookies', 'cookie', 0, 1], ['Water Crackers', 'cracker', 11, 0], ['Rye Crisps', 'cracker', 2, 1], ['Muffin Mix', 'cookie', 8, 0], ['Shell Pasta', 'elbows', 9, 2], ['Instant Oatmeal', 'oats', 3, 2]];
+    const WIDE: [string, Food, number, number][] = [['Saltines', 'cracker', 7, 2], ['Elbows', 'elbows', 5, 0], ['Oat Cookies', 'cookie', 0, 1], ['Water Crackers', 'cracker', 11, 0], ['Rye Crisps', 'cracker', 2, 1], ['Muffin Mix', 'muffin', 8, 0], ['Shell Pasta', 'elbows', 9, 2], ['Instant Oatmeal', 'oats', 3, 2]];
     const front = (w: number, h: number, name: string, f: Food, ink: number, t: number, brand: string, wide: boolean): void => {
       const [g, a, paper, dk] = INK[ink], light = PALE.has(ink), s = Math.min(w, h * (wide ? 1.35 : 0.72)), on = light ? dk : paper;
       p.rect(0, 0, w, h, g);
@@ -263,7 +229,7 @@ export function* drawSheets(k = 1): Slices<Sheets> {
       }
     });
     const CANS: [string, Food, number][] = [['Cut Green Beans', 'greenbeans', 2], ['Sweet Corn', 'corn', 4], ['Whole Tomatoes', 'tomato', 3], ['Chick Peas', 'puffs', 0], ['Vegetable Soup', 'soup', 7], ['Sliced Peaches', 'peach', 10], ['Baked Beans', 'beans', 1], ['Chunk Tuna', 'fish', 5], ['Garden Peas', 'peas', 6], ['Sliced Beets', 'beets', 8],
-      ['Kidney Beans', 'beans', 3], ['Crushed Tomatoes', 'tomato', 6], ['Creamed Corn', 'corn', 11], ['Mackerel', 'fish', 9], ['Tomato Soup', 'soup', 3], ['Yellow Corn', 'corn', 9], ['Pie Apples', 'apple', 2], ['Pork & Beans', 'beans', 4], ['Brown Bread', 'cookie', 1], ['Bean Soup', 'soup', 0], ['Early Peas', 'peas', 7], ['Diced Tomatoes', 'tomato', 1], ['Peach Halves', 'peach', 5], ['Shell Beans', 'beans', 9]];
+      ['Kidney Beans', 'beans', 3], ['Crushed Tomatoes', 'tomato', 6], ['Creamed Corn', 'corn', 11], ['Mackerel', 'fish', 9], ['Tomato Soup', 'soup', 3], ['Yellow Corn', 'corn', 9], ['Pie Apples', 'apple', 2], ['Pork & Beans', 'beans', 4], ['Brown Bread', 'bread', 1], ['Bean Soup', 'soup', 0], ['Early Peas', 'peas', 7], ['Diced Tomatoes', 'tomato', 1], ['Peach Halves', 'peach', 5], ['Shell Beans', 'beans', 9]];
     for (let i = 0; i < CANS.length; i++) { yield; const [name, f, ink] = CANS[i]; cell('can', 1.32, 1.2, (W, H) => {
       const [g, a, paper, dk] = INK[ink], light = PALE.has(ink), brand = FOOD[(i * 5 + 1) % FOOD.length], t = i % 3;
       at(CAN.label, W, H, (w, h) => {
@@ -272,8 +238,8 @@ export function* drawSheets(k = 1): Slices<Sheets> {
         if (t === 0) { p.rect(0, h * 0.5, w, h * 0.5, paper); p.rect(0, h * 0.49, w, 2.5, a); food(p, f, w / 2, h * 0.7, w * 0.46); }
         else if (t === 1) { p.oval(w / 2, h * 0.68, w * 0.27, h * 0.23, a); c.save(); c.beginPath(); c.ellipse(w / 2, h * 0.68, w * 0.255, h * 0.21, 0, 0, 7); c.fillStyle = paper; c.fill(); c.clip(); food(p, f, w / 2, h * 0.68, w * 0.46); c.restore(); }
         else { p.rect(0, h * 0.1, w, h * 0.36, light ? a : paper); food(p, f, w / 2, h * 0.7, w * 0.5); }
-        p.text(brand, w / 2, h * 0.18, h * 0.115, t !== 2 && light ? a : top, SERIF, w * 0.56, 700);
-        p.text(name.toUpperCase(), w / 2, h * 0.35, h * 0.15, top, HEAD, w * 0.6, 900);
+        p.text(brand, w / 2, h * 0.14, h * 0.105, t !== 2 && light ? a : top, SERIF, w * 0.38, 700);
+        p.stack(name.toUpperCase(), w / 2, h * 0.335, h * 0.15, top, HEAD, w * 0.4, 900);
         // Round the sides: what is in it, and the bars.
         p.rect(w * 0.015, h * 0.14, w * 0.16, h * 0.7, 'rgba(244,240,230,0.9)'); p.print(w * 0.03, h * 0.18, w * 0.13, 11, h * 0.055, '#2a2722');
         p.barcode(w * 0.83, h * 0.3, w * 0.15, h * 0.5);
@@ -287,18 +253,18 @@ export function* drawSheets(k = 1): Slices<Sheets> {
     const lathe = (name: string, i: number, w: number, h: number, o: Turned): void => cell(name, w, h, (W, H) => {
       const [g, a, paper, dk] = INK[o.ink], top = H * o.capAt;
       p.rect(0, 0, W, H, p.grad(0, top, 0, H, [0, o.body[0]], [1, o.body[1]]));
-      if (o.f && o.glass) for (let q = 0; q < 6; q++) food(p, o.f, W * (0.1 + 0.16 * q), H * (o.capAt + 0.12 + (q % 2) * 0.62), W * 0.5);
+      if (o.f && o.glass) for (let q = 0; q < 6; q++) food(p, o.f, W * (0.1 + 0.16 * q), H * (o.capAt + 0.12 + (q % 2) * 0.62), W * 0.5, true);
       if (o.glass) p.rect(0, top, W, H, p.grad(0, 0, W, 0, [0, 'rgba(255,255,255,0.06)'], [0.26, 'rgba(255,255,255,0)'], [0.3, 'rgba(255,255,255,0.5)'], [0.36, 'rgba(255,255,255,0.05)'], [1, 'rgba(0,0,0,0.1)']));
       p.rect(0, 0, W, top, o.cap); for (let x = 0; x < W; x += 3) p.rect(x, H * 0.03, 1, top * 0.7, 'rgba(0,0,0,0.16)'); p.rect(0, top - 2, W, 2, 'rgba(0,0,0,0.4)');
       const y = H * o.label[0], h2 = H * (o.label[1] - o.label[0]), pale = i % 2 === 0, x0 = o.glass ? 0.12 : 0.08, on = pale || PALE.has(o.ink) ? dk : paper;
       c.save(); c.beginPath(); c.rect(W * x0, y, W * (1 - 2 * x0), h2); c.clip();
       p.rect(0, y, W, h2, pale ? paper : g); p.rect(0, y, W, h2 * 0.06, a); p.rect(0, y + h2 * 0.94, W, h2 * 0.06, a);
-      p.text(o.brand, W / 2, y + h2 * 0.2, W * 0.1, pale ? (PALE.has(o.ink) ? a : g) : on, SERIF, W * 0.52, 700); p.text(o.title.toUpperCase(), W / 2, y + h2 * 0.42, W * 0.12, on, HEAD, W * 0.56, 900);
-      if (o.f) food(p, o.f, W / 2, y + h2 * 0.7, W * 0.36); else { p.rect(W * 0.42, y + h2 * 0.55, W * 0.16, 1.5, on); p.print(W * 0.3, y + h2 * 0.63, W * 0.4, 3, h2 * 0.08, on, 0.6); }
+      p.text(o.brand, W / 2, y + h2 * 0.15, W * 0.085, pale ? (PALE.has(o.ink) ? a : g) : on, SERIF, W * 0.36, 700); p.stack(o.title.toUpperCase(), W / 2, y + h2 * 0.375, W * 0.105, on, HEAD, W * 0.37, 900);
+      if (o.f) food(p, o.f, W / 2, y + h2 * 0.74, W * 0.32); else { p.rect(W * 0.42, y + h2 * 0.6, W * 0.16, 1.5, on); p.print(W * 0.34, y + h2 * 0.67, W * 0.32, 3, h2 * 0.08, on, 0.6); }
       p.print(W * 0.13, y + h2 * 0.2, W * 0.1, 8, h2 * 0.08, on, 0.5); p.barcode(W * 0.78, y + h2 * 0.34, W * 0.1, h2 * 0.4);
       c.restore();
     });
-    const JARS: [string, Food, [string, string], string, number][] = [['Dill Pickles', 'pickle', ['#99a35c', '#5d6a30'], '#cfcabb', 6], ['Strawberry Jam', 'jam', ['#8e3c3e', '#5a2224'], '#e3ddcc', 7], ['Marinara', 'tomato', ['#b14a2c', '#6e2412'], '#33402e', 2], ['Applesauce', 'apple', ['#dcc78c', '#b0964f'], '#8a3a2c', 0], ['Peanut Butter', 'beans', ['#b98650', '#86592a'], '#7a3327', 10], ['Pickled Beets', 'beets', ['#6e3038', '#42181f'], '#cfcabb', 8]];
+    const JARS: [string, Food, [string, string], string, number][] = [['Dill Pickles', 'pickle', ['#99a35c', '#5d6a30'], '#cfcabb', 6], ['Strawberry Jam', 'jam', ['#8e3c3e', '#5a2224'], '#e3ddcc', 7], ['Marinara', 'tomato', ['#b14a2c', '#6e2412'], '#33402e', 2], ['Applesauce', 'apple', ['#dcc78c', '#b0964f'], '#8a3a2c', 0], ['Peanut Butter', 'peanut', ['#b98650', '#86592a'], '#7a3327', 10], ['Pickled Beets', 'beets', ['#6e3038', '#42181f'], '#cfcabb', 8]];
     for (let i = 0; i < JARS.length; i++) { yield; const [title, f, body, cap, ink] = JARS[i]; lathe('jar', i, 1.15, 1.2, { body, cap, capAt: 0.17, label: [0.34, 0.88], ink, brand: FOOD[(i * 5 + 6) % FOOD.length], title, f, glass: true }); }
     const DRINKS: [string, Food | undefined, [string, string], string, number][] = [['Root Beer', undefined, ['#4a2a18', '#2a150a'], '#b0402c', 0], ['Ginger Ale', undefined, ['#b8a860', '#8c7a38'], '#38523f', 2], ['Apple Cider', 'apple', ['#b9803c', '#7e4e1c'], '#5a3820', 4], ['Seltzer', undefined, ['#c9d4d6', '#9fb0b4'], '#44617c', 11], ['Orange Soda', undefined, ['#cc8038', '#9a521a'], '#e6e0d0', 10], ['Birch Beer', undefined, ['#8e3a34', '#561a18'], '#d9d3c4', 7]];
     for (let i = 0; i < DRINKS.length; i++) { yield; const [title, f, body, cap, ink] = DRINKS[i]; lathe('soda', i, 1.1, 1.5, { body, cap, capAt: 0.09, label: [0.42, 0.76], ink, brand: FOOD[(i * 5 + 2) % FOOD.length], title, f, glass: true }); }
@@ -356,8 +322,8 @@ export function* drawSheets(k = 1): Slices<Sheets> {
       const sw = ['#a9b7a2', '#c2a98a', '#8296a3', '#ded6c2', '#9a4f3e', '#5e6b62'][i];
       at(CAN.label, W, H, (w, h) => {
         p.rect(0, 0, w, h, '#e6e2d8'); p.rect(0, h * 0.56, w, h * 0.32, sw); p.rect(0, h * 0.1, w, h * 0.17, ['#2f4560', '#7a3327', '#2f4560'][i % 3]);
-        p.text(TOOL[i % TOOL.length], w / 2, h * 0.19, h * 0.12, '#f0ece2', HEAD, w * 0.6, 900); p.text(['INTERIOR SATIN', 'EXTERIOR FLAT', 'PORCH & FLOOR'][i % 3], w / 2, h * 0.36, h * 0.1, '#2a2f36', HEAD, w * 0.6, 900);
-        p.text('ONE GALLON', w / 2, h * 0.48, h * 0.07, '#2a2f36', SANS, w * 0.5, 700); p.rect(w * 0.34, h * 0.63, w * 0.32, h * 0.18, '#efece2'); p.text(['Sage', 'Oat', 'Harbor', 'Linen', 'Barn', 'Spruce'][i], w / 2, h * 0.72, h * 0.1, '#2a2f36', SERIF, w * 0.3, 700);
+        p.text(TOOL[i % TOOL.length], w / 2, h * 0.19, h * 0.12, '#f0ece2', HEAD, w * 0.42, 900); p.text(['INTERIOR SATIN', 'EXTERIOR FLAT', 'PORCH & FLOOR'][i % 3], w / 2, h * 0.36, h * 0.1, '#2a2f36', HEAD, w * 0.42, 900);
+        p.text('ONE GALLON', w / 2, h * 0.48, h * 0.07, '#2a2f36', SANS, w * 0.4, 700); p.rect(w * 0.34, h * 0.63, w * 0.32, h * 0.18, '#efece2'); p.text(['Sage', 'Oat', 'Harbor', 'Linen', 'Barn', 'Spruce'][i], w / 2, h * 0.72, h * 0.1, '#2a2f36', SERIF, w * 0.3, 700);
         p.print(w * 0.04, h * 0.32, w * 0.14, 5, h * 0.045, '#2a2f36'); p.barcode(w * 0.82, h * 0.32, w * 0.15, h * 0.2);
         for (const y of [0, h * 0.93]) p.rect(0, y, w, h * 0.07, p.grad(0, y, 0, y + h * 0.07, [0, '#8a8f93'], [0.4, '#dfe1e2'], [1, '#6a6f73']));
       });
@@ -390,7 +356,7 @@ export function* drawSheets(k = 1): Slices<Sheets> {
       const [g, a, paper, dk] = INK[ink];
       p.rect(0, 0, W, H, g); p.rect(0, H * 0.27, W, H * 0.73, '#e9e5da'); p.rect(0, H * 0.27, W, 3, a);
       p.oval(W / 2, H * 0.045, W * 0.09, H * 0.02, '#1c1b19'); p.text(TOOL[i % TOOL.length], W / 2, H * 0.125, H * 0.07, paper, HEAD, W * 0.86, 900); p.text(t, W / 2, H * 0.21, H * 0.06, a, SANS, W * 0.86, 700);
-      thing(p, th, W / 2, H * 0.6, W * 0.76);
+      thing(p, th, W / 2, H * 0.6, W * 0.76, true);
       c.fillStyle = p.grad(W * 0.1, H * 0.34, W * 0.9, H * 0.88, [0, 'rgba(255,255,255,0.4)'], [0.22, 'rgba(255,255,255,0.05)'], [0.45, 'rgba(255,255,255,0.18)'], [0.55, 'rgba(255,255,255,0)'], [1, 'rgba(60,60,60,0.12)']); c.beginPath(); c.roundRect(W * 0.07, H * 0.33, W * 0.86, H * 0.54, 8); c.fill(); c.strokeStyle = 'rgba(80,80,76,0.55)'; c.lineWidth = 1.4; c.stroke();
       p.print(W * 0.08, H * 0.91, W * 0.45, 2, H * 0.03, dk); p.barcode(W * 0.62, H * 0.895, W * 0.3, H * 0.085); p.worn(W, H, 0.7);
     }); }
@@ -399,8 +365,15 @@ export function* drawSheets(k = 1): Slices<Sheets> {
     const jersey = (col: string, heather = 0.05): Draw => (w, h) => { p.rect(0, 0, w, h, col); p.grain(w, h, w * h * 0.03, heather, 1.5); for (let x = 0; x < w; x += 2) p.rect(x, 0, 0.7, h, 'rgba(0,0,0,0.05)'); };
     const plaid = (bg: string, bands: [number, number, string][], n: number): Draw => (w, h) => { p.rect(0, 0, w, h, bg); for (const [x, d, col] of bands) for (let q = -n; q < Math.max(w, h) + n; q += n) { p.rect(q + x * n, 0, d * n, h, col); p.rect(0, q + x * n, w, d * n, col); } twill(w, h, 0.1); p.grain(w, h, w * h * 0.012, 0.05); };
     const denim = (col: string): Draw => (w, h) => { p.rect(0, 0, w, h, col); twill(w, h, 0.16); p.grain(w, h, w * h * 0.03, 0.07, 1.4); };
-    const quilt = (col: string): Draw => (w, h) => { p.rect(0, 0, w, h, col); for (let y = 0; y < h; y += 26) p.rect(0, y, w, 26, p.grad(0, y, 0, y + 26, [0, 'rgba(0,0,0,0.2)'], [0.14, 'rgba(255,255,255,0.03)'], [0.38, 'rgba(255,255,255,0.1)'], [0.8, 'rgba(0,0,0,0.03)'], [1, 'rgba(0,0,0,0.2)'])); };
+    const quilt = (col: string): Draw => (w, h) => { p.rect(0, 0, w, h, col); for (let y = 0; y < h; y += 26) p.rect(0, y, w, 26, p.grad(0, y, 0, y + 26, [0, 'rgba(0,0,0,0.12)'], [0.1, 'rgba(255,255,255,0.02)'], [0.4, 'rgba(255,255,255,0.05)'], [0.85, 'rgba(0,0,0,0.02)'], [1, 'rgba(0,0,0,0.1)'])); };
     const word = (s: string, t: string, col: string): Draw => (w, h) => { p.text(s, w / 2, h * 0.3, w * 0.13, col, SERIF, w * 0.56, 700); p.rect(w * 0.28, h * 0.355, w * 0.44, 1.6, col); p.text(t, w / 2, h * 0.395, w * 0.06, col, SANS, w * 0.5, 700); };
+    /** How cloth hangs: long soft folds that open toward the hem; `arm`, the creases a sleeve has inside the elbow. Each is a dark side and a light one, laid on in passes from wide to narrow. */
+    const folds = (w: number, h: number, n: number, arm: boolean): void => {
+      c.lineCap = 'round';
+      const line = (pts: number[], wide: number, a: number): void => { for (const [o, col] of [[-0.32, '0,0,0'], [0.32, '255,250,240']] as const) for (const k of [1, 0.6, 0.28]) { c.strokeStyle = `rgba(${col},${a * (o < 0 ? 0.5 : 0.22)})`; c.lineWidth = wide * k; c.beginPath(); c.moveTo(pts[0] + o * wide, pts[1]); c.quadraticCurveTo(pts[2] + o * wide, pts[3], pts[4] + o * wide, pts[5]); c.stroke(); } };
+      for (let i = 0; i < n; i++) { const x = w * (i + 0.3 + r() * 0.4) / n, y = h * (0.1 + r() * 0.35), d = (r() - 0.5) * w * 0.12; line([x, y, x + d, h * 0.6, x + d * 0.4, h * 1.02], w * (0.1 + r() * 0.08), arm ? 0.07 : 0.13); }
+      if (arm) for (let i = 0; i < 5; i++) { const y = h * (0.2 + i * 0.12 + r() * 0.07), s = i % 2 ? 1 : -1; line([w * (0.5 - s * 0.5), y, w * (0.5 - s * 0.2), y + h * 0.045, w * (0.5 + s * 0.05), y + h * (0.05 + r() * 0.05)], h * 0.03, 0.09); }
+    };
     type Cut = 'tee' | 'crew' | 'shirt' | 'coat';
     // Tees 0-4, shirts and a sweatshirt 5-9, coats 10-13: a rack takes a few neighbours (pardonsStock.ts).
     const CUTS: [Cut, Draw, string, Draw?][] = [
@@ -413,14 +386,14 @@ export function* drawSheets(k = 1): Slices<Sheets> {
       at(CLOTH.body, W, H, (w, h) => {
         weave(w, h); print?.(w, h);
         p.rect(0, 0, w, h, p.grad(0, 0, w, 0, [0, 'rgba(0,0,0,0.16)'], [0.2, 'rgba(0,0,0,0)'], [0.8, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.16)']));
-        seam(0, h * 0.955, w, 1); if (cut === 'crew') { p.rect(0, h * 0.93, w, h * 0.07, trim); for (let x = 0; x < w; x += 3) p.rect(x, h * 0.93, 1, h * 0.07, 'rgba(0,0,0,0.2)'); }
+        folds(w, h, 4, false); seam(0, h * 0.955, w, 1); if (cut === 'crew') { p.rect(0, h * 0.93, w, h * 0.07, trim); for (let x = 0; x < w; x += 3) p.rect(x, h * 0.93, 1, h * 0.07, 'rgba(0,0,0,0.2)'); }
         if (cut === 'tee' || cut === 'crew') { c.lineWidth = cut === 'tee' ? 6 : 9; c.strokeStyle = trim; c.beginPath(); c.ellipse(w / 2, 0, w * 0.17, h * 0.07, 0, 0, Math.PI); c.stroke(); c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,0.35)'; c.stroke(); p.oval(w / 2, 0, w * 0.155, h * 0.058, 'rgba(20,16,12,0.72)'); p.rect(w * 0.47, 2, w * 0.06, 6, '#e6e2d6'); return; }
         const pl = w * 0.05; p.rect(w / 2 - pl, 0, pl * 2, h, 'rgba(255,255,255,0.05)'); seam(w / 2 - pl, 0, 1, h); seam(w / 2 + pl, 0, 1, h);
         for (const s of [-1, 1]) { c.fillStyle = trim; c.beginPath(); c.moveTo(w / 2, h * 0.05); c.lineTo(w / 2 + s * w * 0.2, 0); c.lineTo(w / 2 + s * w * 0.21, h * 0.085); c.lineTo(w / 2 + s * w * 0.06, h * 0.13); c.closePath(); c.fill(); c.strokeStyle = 'rgba(0,0,0,0.4)'; c.lineWidth = 1.2; c.stroke(); }
         if (cut === 'shirt') { for (let y = h * 0.16; y < h * 0.95; y += h * 0.11) { p.oval(w / 2, y + 0.8, 2.6, 2.6, 'rgba(0,0,0,0.5)'); p.oval(w / 2, y, 2.4, 2.4, '#ded6c4'); } for (const s of [0.16, 0.64]) { c.strokeStyle = 'rgba(0,0,0,0.38)'; c.strokeRect(w * s, h * 0.27, w * 0.2, h * 0.16); p.rect(w * s, h * 0.27, w * 0.2, h * 0.035, 'rgba(0,0,0,0.13)'); } }
         else { p.rect(w / 2 - 2.5, h * 0.06, 5, h, '#33322f'); for (let y = h * 0.06; y < h; y += 3) p.rect(w / 2 - 2, y, 4, 1.2, '#a59a7c'); p.rect(w / 2 - 2.5, h * 0.2, 5, 12, '#c9c2ae'); for (const s of [0.1, 0.62]) { seam(w * s, h * 0.66, w * 0.28, 1.4); p.rect(w * s, h * 0.66, w * 0.28, h * 0.06, 'rgba(0,0,0,0.12)'); } }
       });
-      at(CLOTH.sleeve, W, H, (w, h) => { weave(w, h); seam(0, h * 0.035, w, 1.4); p.rect(0, h * 0.93, w, h * 0.07, cut === 'tee' ? 'rgba(0,0,0,0.06)' : trim); seam(0, h * 0.93, w, 1.2); if (cut === 'crew' || cut === 'coat') for (let x = 0; x < w; x += 3) p.rect(x, h * 0.93, 1, h * 0.07, 'rgba(0,0,0,0.22)'); });
+      at(CLOTH.sleeve, W, H, (w, h) => { weave(w, h); folds(w, h, 2, true); seam(0, h * 0.035, w, 1.4); p.rect(0, h * 0.93, w, h * 0.07, cut === 'tee' ? 'rgba(0,0,0,0.06)' : trim); seam(0, h * 0.93, w, 1.2); if (cut === 'crew' || cut === 'coat') for (let x = 0; x < w; x += 3) p.rect(x, h * 0.93, 1, h * 0.07, 'rgba(0,0,0,0.22)'); });
     }); }
     // Bolts of cloth: the print small, as it is, and the end of the bolt with its board.
     const F: [string, string, string][] = [['#7d8b84', '#e2dccb', '#a5574a'], ['#b5a78c', '#6b4f3a', '#e8e0cc'], ['#4d5a70', '#c9c2ae', '#a98a52'], ['#8b4a44', '#dccdb0', '#4a3a34'], ['#c9bfa8', '#5f7566', '#a25c48'], ['#5f6c50', '#d8cda8', '#8a4636'], ['#a08a96', '#e6ded0', '#5a4a58'], ['#ded7c6', '#7b8fa0', '#b98a58'], ['#6a4a3a', '#cbb184', '#8a9a88'], ['#8ea0a8', '#f0eade', '#44586a'], ['#3e4440', '#a8a08c', '#8a5a44'], ['#c4a26a', '#7a4a34', '#efe6cf'], ['#70505c', '#cdb8a8', '#3e2e38'], ['#b8b4a8', '#58605e', '#93684e'], ['#55707a', '#dcd2b8', '#9c5a48'], ['#947a5a', '#ece2cc', '#4a5a4a']];
@@ -455,13 +428,13 @@ export function* drawSheets(k = 1): Slices<Sheets> {
         p.rect(0, 0, w, h, back); for (let y = 0; y < h; y += 1.5) p.rect(0, y, w, 0.6, 'rgba(60,40,20,0.13)'); for (let x = 0; x < w; x += 3) p.rect(x, 0, 1, h, `rgba(50,34,18,${0.06 + r() * 0.1})`);
         const sx = w * 0.3, sw = w * 0.3; p.rect(sx, 0, sw, h, a); p.rect(sx + sw * 0.1, 0, sw * 0.12, h, b); p.rect(sx + sw * 0.78, 0, sw * 0.12, h, b);
         for (let y = 0; y < h; y += 7) { c.fillStyle = Math.floor(y / 7) % 2 ? b : d; c.beginPath(); c.moveTo(sx + sw * 0.5, y); c.lineTo(sx + sw * 0.7, y + 3.5); c.lineTo(sx + sw * 0.5, y + 7); c.lineTo(sx + sw * 0.3, y + 3.5); c.fill(); }
-        p.rect(sx - 3, 0, 3, h, 'rgba(20,12,6,0.45)'); for (const y of [0.3, 0.68]) p.rect(0, h * y, w, 1.6, 'rgba(200,190,168,0.6)'); for (const y of [0, h * 0.982]) p.rect(0, y, w, h * 0.018, '#e0d6bf');
+        p.rect(sx - 3, 0, 3, h, 'rgba(20,12,6,0.45)'); for (const y of [0.27, 0.7]) { p.rect(0, Math.round(h * y), w, 1, '#5b4a34'); p.rect(0, Math.round(h * y) + 1, w, 1, 'rgba(30,20,10,0.4)'); } for (const y of [0, h * 0.982]) p.rect(0, y, w, h * 0.018, '#e0d6bf');
       });
       at(ROLL.end, W, H, (w, h) => end(w, h, back, back, 7));
     }); }
     const FLOORS: [string, string][] = [['#8f8674', '#a89d88'], ['#6f7780', '#8a929a'], ['#7a6a58', '#94836e'], ['#5c6656', '#768070'], ['#9c8f7a', '#b9ac94'], ['#a37c50', '#b98f60']];
     for (let i = 0; i < FLOORS.length; i++) { yield; const [a, b] = FLOORS[i]; cell('floor', 2.28, 0.9, (W, H) => {
-      at(ROLL.side, W, H, (w, h) => { p.rect(0, 0, w, h, a); p.grain(w, h, 1600, 0.1, 1.6); p.rect(w * 0.5, 0, 2, h, 'rgba(20,14,8,0.5)'); for (const y of [0.25, 0.75]) p.rect(0, h * y, w, 1.6, 'rgba(200,190,168,0.5)'); });
+      at(ROLL.side, W, H, (w, h) => { p.rect(0, 0, w, h, a); p.grain(w, h, 1600, 0.1, 1.6); p.rect(w * 0.5, 0, 2, h, 'rgba(20,14,8,0.5)'); for (const y of [0.25, 0.75]) { p.rect(0, Math.round(h * y), w, 1, '#4a4034'); p.rect(0, Math.round(h * y) + 1, w, 1, 'rgba(20,14,8,0.35)'); } });
       at(ROLL.end, W, H, (w, h) => end(w, h, b, '#a88a62', 9));
     }); }
     dull(0.34);

@@ -2,8 +2,8 @@
 //
 // The layout and the fixture kit come from tools/blender/buildings.py `-- --stock` (its header has the contract):
 //   models/pardons_stock.json  fixtures [kit, x, z, rot, dept] and gondola runs [x, z0, z1, dept, height], store frame
-//   models/pardons_kit.glb     one mesh per fixture (gondolas, endcaps, racks, furniture, roll racks, carts, registers)
-//   models/pardons_lm.webp     the floor light baked in Cycles: R the floor with its contact shadows, G the open room
+//   models/pardons_kit.glb     one mesh per fixture (gondolas, endcaps, racks, furniture, roll racks, carts, registers) and one for across the store (<name>_f)
+//   models/pardons_lm.webp     the floor light baked in Cycles: R the floor with its contact shadows, G what the goods get a metre up, B the ceiling (tools/blender/pardons_light.py)
 // The goods on the shelves are put out here: a few unit shapes (pardonsGoods.ts) instanced by department, each instance
 // wearing one cell of a sheet of labels drawn in the browser (pardonsLabels.ts, invented brands only); both files are
 // fetched when the store is stocked. Everything inside is unlit (MeshBasicMaterial) with its light read from the baked map
@@ -18,7 +18,7 @@ import { assets } from '../core/assets';
 import { loadKtx } from '../core/ktx';
 import { inSlices, type Slices } from '../core/slices';
 import { RNG } from '../core/util';
-import { CORRALS, PD, pdRect } from './pardonsSite';
+import { CORRALS, LOOSE, PD, pdRect } from './pardonsSite';
 import type { Rect } from './pardonsGoods';
 
 type Fx = [string, number, number, number, number];
@@ -47,11 +47,14 @@ LM.uWear.value = NO_WEAR;
 /**
  * Make an unlit material read the baked light: 'floor' (R, a pool under each troffer, the worn paths and scuffs, and the
  * troffers' reflection), 'obj' (G, darker low down: fixtures, goods, the walls) or 'ceil' (B, the ceiling's own light).
+ *
+ * With `fix` (pardonsFinish.ts) the pieces are drawn in what they are made of; `what`: 'cart' (its wires are cut out) or 'room' (the
+ * walls and counters: another list of finishes, and no aIn, only the colour's alpha).
  */
-export function bakedLight<T extends THREE.MeshBasicMaterial>(mat: T, kind: 'floor' | 'obj' | 'ceil', atlas: boolean | 'tray' | 'shelf' = false): T {
-  mat.defines = { ...(mat.defines ?? {}), ...(kind === 'floor' ? { LM_FLOOR: '' } : {}), ...(kind === 'ceil' ? { LM_CEIL: '' } : {}), ...(atlas === true ? { USE_ATLAS: '' } : {}), ...(atlas === 'tray' ? { USE_TRAY: '' } : {}), ...(atlas === 'shelf' ? { USE_SHELF: '' } : {}) };
+export function bakedLight<T extends THREE.MeshBasicMaterial>(mat: T, kind: 'floor' | 'obj' | 'ceil', atlas: boolean | 'tray' | 'shelf' = false, fix: typeof import('./pardonsFinish') | null = null, close = false, lite = false, what: '' | 'cart' | 'room' = ''): T {
+  mat.defines = { ...(mat.defines ?? {}), ...(kind === 'floor' ? { LM_FLOOR: '' } : {}), ...(kind === 'ceil' ? { LM_CEIL: '' } : {}), ...(atlas === true ? { USE_ATLAS: '' } : {}), ...(atlas === 'tray' ? { USE_TRAY: '' } : {}), ...(atlas === 'shelf' ? { USE_SHELF: '' } : {}), ...(close ? { FX_NEAR: '' } : {}), ...(lite ? { FX_LITE: '' } : {}), ...(what ? { ['FX_' + what.toUpperCase()]: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, LM);
+    Object.assign(sh.uniforms, LM); if (fix) { sh.uniforms.uSheet = fix.SHEET; sh.uniforms.uFix = fix.FIX; }
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 uniform vec4 uLmT; varying vec2 vLmUv; varying vec3 vLmW;
@@ -59,10 +62,26 @@ uniform vec4 uLmT; varying vec2 vLmUv; varying vec3 vLmW;
 attribute vec4 aCell;
 #endif
 #ifdef USE_TRAY
-attribute vec4 aCell; attribute vec4 aTop; attribute vec4 aRep; varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;
+attribute vec4 aCell; attribute vec4 aTop; attribute vec4 aRep; varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB; varying vec3 vTrP; varying vec3 vTrC; varying vec3 vTrN;
 #endif
 #ifdef USE_SHELF
-attribute vec4 aIn; varying vec3 vIn;
+#ifndef FX_ROOM
+attribute vec4 aIn;
+#endif
+varying vec3 vIn; varying vec2 vKd;
+#ifdef FX_NEAR
+varying vec3 vNw;
+#endif
+#endif`)
+      .replace('#include <color_vertex>', atlas !== 'shelf' ? '#include <color_vertex>' : `#include <color_vertex>
+#ifdef FX_ROOM
+vIn = position; vKd = vec2(0.0, floor(color.a * 16.0 + 0.5));
+#else
+vIn = aIn.xyz * 4.0; { float k = floor(aIn.w * 32767.0 + 0.5); vKd = vec2(floor(k / 16.0), mod(k, 16.0)); }
+#endif
+#ifdef USE_INSTANCING_COLOR
+// Only cloth, hide and oak come in the colour this one was given (TINTED in pardonsFinish.ts).
+if (vKd.y != 6.0 && (vKd.y < 8.0 || vKd.y > 10.0)) vColor.rgb = color.rgb;
 #endif`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
 #ifdef USE_ATLAS
@@ -75,25 +94,83 @@ vMapUv = (aCell.xy + uv * aCell.zw) / 16.0;
     vTrU = vec4(uv.x * deep, (uv.y - 4.0) * aRep.y, aRep.zw); vTrT = vec3(2.0, -position.z, 0.0);
     float cw = (aCell.z + 0.04) / 0.68; vTrB = aRep.z == 1.0 ? aCell : vec4(aCell.x + cw * 0.69, aCell.y, cw * 0.31 - 0.04, (aCell.w + 0.04) * 0.74 - 0.04);
   } else if (uv.y > 1.5) { vTrU = vec4(uv.x * aRep.x, (uv.y - 2.0) * deep, aRep.zw); vTrT = vec3(1.0, uv.y - 2.0, 0.0); }
-  else { vTrU = vec4(uv * aRep.xy, aRep.zw); vTrT = vec3(0.0); } }
+  else { vTrU = vec4(uv * aRep.xy, aRep.zw); vTrT = vec3(0.0); }
+  // The place and the eye in facings: x along the row, y up the stack, z out of it, a facing's width to one.
+  mat4 tm = modelMatrix * instanceMatrix; vec3 e = cameraPosition - tm[3].xyz; float cw = length(tm[0].xyz) / aRep.x; vec3 k = vec3(aRep.xy, length(tm[2].xyz) / cw);
+  vTrP = vec3(position.x + 0.5, position.yz) * k; vTrN = vec3(aRep.xy, floor(k.z + 0.5));
+  vTrC = (vec3(dot(e, tm[0].xyz) / dot(tm[0].xyz, tm[0].xyz) + 0.5, dot(e, tm[1].xyz) / dot(tm[1].xyz, tm[1].xyz), dot(e, tm[2].xyz) / dot(tm[2].xyz, tm[2].xyz))) * k; }
 #endif
-#ifdef USE_SHELF
-vIn = aIn.xyz * 4.0;
-#endif`)
+`)
       .replace('#include <project_vertex>', `#include <project_vertex>
 { vec4 lw = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 lw = instanceMatrix * lw;
 #endif
+#ifdef FX_NEAR
+vNw = normal;
+#ifdef USE_INSTANCING
+vNw = mat3(instanceMatrix) * vNw;
+#endif
+vNw = mat3(modelMatrix) * vNw;
+#endif
 lw = modelMatrix * lw; vLmW = lw.xyz; vLmUv = vec2((uLmT.x - lw.x) * uLmT.z, (uLmT.y - lw.z + 62.0) * uLmT.w); }`);
     if (atlas === 'tray') sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;`)
+varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB; varying vec3 vTrP; varying vec3 vTrC; varying vec3 vTrN;
+float tagHash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+/** How wide what stands here is at height y (0 to 1), its widest 1: a can, a jar or a bottle by its shoulder and neck, a pot, a lamp. */
+float trWide(float y) {
+  if (vTrU.z == 1.0) return 1.0;
+  if (vTrU.z > 3.5) return y < 0.09 ? mix(0.34, 0.5, y / 0.09) : y < 0.2 ? 0.52 : y < 0.37 ? mix(0.52, 0.12, (y - 0.2) / 0.17) : y < 0.44 ? 0.12 : mix(1.0, 0.64, (y - 0.44) / 0.56);
+  if (vTrU.w < 0.25) return y < 0.66 ? 0.87 : y < 0.69 ? 0.92 : y < 0.81 ? mix(0.92, 0.6, (y - 0.69) / 0.12) : y < 0.865 ? mix(0.6, 0.15, (y - 0.81) / 0.055) : 0.17;
+  return y < vTrU.z ? 1.0 : mix(1.0, vTrU.w, clamp((y - vTrU.z) / ((1.0 - vTrU.z) * (vTrU.w < 0.4 ? 0.78 : 0.4)), 0.0, 1.0));
+}`)
       // A row of facings on one flat card: the cell repeated along it and up its stack (mip level from the unbroken coordinates), with
       // the outline and the roundness of what it stands for: vTrU.z is 2 a box, 3 a bag, 4 a lamp, else how high its shoulder is; w its neck.
       .replace('#include <map_fragment>', `{
   vec2 f = fract(vTrU.xy); bool top = vTrT.x > 0.5 && vTrT.x < 1.5, side = vTrT.x > 1.5;
   vec4 rc = top || side ? vTrB : vTrA; vec2 k = rc.zw / 16.0, gx = dFdx(vTrU.xy), gy = dFdy(vTrU.xy);
+  vec3 pw = fwidth(vTrP); float px = max(pw.x, pw.z);
+  bool turned = vTrU.z < 1.5 || vTrU.z > 3.5;
+  if (turned && px < 0.2) {
+    // Near enough to count them: each stands there round, found by following the eye into the row, so that a card has the
+    // sides, shoulders and lids of what it stands for from anywhere. What the eye goes between is the shelf.
+    vec3 D = vTrP - vTrC; D /= max(length(D.xz), 1e-3) * vec3(1.0); bool can = vTrU.z == 1.0, hit = false;
+    float t = 0.0, sh = 1.0; vec2 uv = vec2(0.0); vec4 cel = vTrA; const float R = 0.487;
+    vec2 dx = abs(D.xz) + 1e-5, st = vec2(D.x < 0.0 ? 0.0 : 1.0, D.z < 0.0 ? 0.0 : 1.0);
+    for (int i = 0; i < 5; i++) {
+      vec3 p = vTrP + D * (t + 0.002); float col = floor(p.x), row = floor(p.z);        // row -1 is the front one
+      if (col < 0.0 || col >= vTrN.x || row >= 0.0 || row < - vTrN.z || p.y < 0.0) break;
+      vec2 o = vTrP.xz - vec2(col + 0.5, row + 0.5); float b = dot(o, D.xz), c = dot(o, o) - b * b, lay = can ? floor(vTrP.y) : 0.0, r = R, y = 0.0, at = 0.0; bool on = c < R * R;
+      float own = tagHash2(vec2(col, row) + vTrA.xy * 7.0);
+      if (i == 0 && top && dot(o, o) < pow(R * trWide(1.0), 2.0)) {
+        hit = true; cel = vTrB; uv = 0.5 + vec2(o.x, o.y) * 0.97; sh = 1.06 * pow(0.62, - row - 1.0);
+        if (!can) { cel = vTrA; uv = vec2(0.5, 0.985); sh = 1.08; }
+        break;
+      }
+      for (int j = 0; j < 5 && on; j++) {
+        at = - b - sqrt(max(0.0, r * r - c)); y = vTrP.y + D.y * at;
+        if (can) break;
+        r = R * trWide(clamp(y, 0.0, 1.0)); on = j < 3 || c < r * r;
+      }
+      bool far = false;
+      if (!on && c < R * R && D.y < 0.0 && vTrU.z < 1.0) {        // past the neck and down on the shoulder behind it
+        at = - b + sqrt(R * R - c); y = vTrP.y + D.y * at; far = on = y < vTrU.z; r = R; if (far) y = vTrU.z + 0.03;
+      }
+      if (on && y >= 0.0 && y <= vTrN.y + 0.01 && at > - 0.02) {
+        vec2 n = (o + D.xz * at) / r; float a = atan(n.x, n.y) + (own - 0.5) * 0.3, f1 = can ? fract(min(y, vTrN.y - 0.001)) : clamp(y, 0.0, 1.0), g = (atan(n.x, n.y) + 0.62) / 0.3;
+        hit = true; uv = vec2(0.5 + clamp(a / 3.76, - 0.488, 0.488), 0.012 + 0.976 * f1);
+        sh = (0.36 + 0.64 * pow(max(0.0, cos(atan(n.x, n.y) * 0.86)), 0.75) + 0.2 * exp(- g * g)) * (0.84 + 0.18 * f1) * (0.95 + 0.1 * own) * pow(0.6, - row - 1.0);
+        if (far) sh = 0.72 * pow(0.6, - row - 1.0);
+        break;
+      }
+      vec2 w = (vec2(col, row) + st - vTrP.xz) * sign(D.xz + 1e-6) / dx; t = min(w.x, w.y);
+    }
+    if (!hit) discard;
+    vec2 q = cel.zw / 16.0; float ey = max(pw.y, 0.3 * px);
+    diffuseColor.rgb *= textureGrad(map, (cel.xy + uv * cel.zw) / 16.0, vec2(px * 0.55 * q.x, 0.0), vec2(0.0, ey * q.y)).rgb * sh;
+  } else {
+  if (turned && vTrU.z != 1.0 && (top || side)) discard;       // (from far off a row of jars is its front alone)
   float wide = smoothstep(0.1, 0.45, abs(gx.x) + abs(gy.x)), u = f.x * 2.0 - 1.0, s, out1 = 0.0;
   if (top) s = mix(1.06, 0.36, vTrT.y);
   else if (side && vTrU.z > 1.5) s = mix(0.72, 0.3, vTrT.y);
@@ -111,6 +188,7 @@ varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;`)
   else s = mix(0.5 + 0.5 * pow(1.0 - 0.92 * u * u, 0.5), 0.84, wide) * (0.8 + 0.22 * f.y);
   vec3 tc = textureGrad(map, (rc.xy + f * rc.zw) / 16.0, gx * k, gy * k).rgb * s;
   diffuseColor.rgb *= mix(tc, vec3(0.2, 0.195, 0.185), out1);
+  }
 }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -121,14 +199,18 @@ varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;`)
 #define LM_IN vec2(0.6 * uLmT.z, 0.6 * uLmT.w)
 #endif
 uniform sampler2D uLm; uniform sampler2D uWear; uniform vec4 uLmT; uniform float uLmY; uniform float uLmK; uniform float uGloss; varying vec2 vLmUv; varying vec3 vLmW;
+#ifdef LM_FLOOR
+float tagHash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+#endif
 #ifdef USE_SHELF
-varying vec3 vIn;
-float tagHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+varying vec3 vIn; varying vec2 vKd;${fix ? fix.HEAD : ''}
+float tagHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }${what === 'cart' && fix ? fix.WIRE : ''}
 #endif`)
-      // The price tags along the edges of the shelves (vIn: how far out from the back, the height, the kind).
+      // What each piece is made of (pardonsFinish.ts), then the price tags along the edges of the shelves (vIn: how far out from the back,
+      // the height, how far along; vKd: 1 shelves, 2 shelves under pegboard, 3 the end of a run).
       .replace('#include <color_fragment>', `#include <color_fragment>
-#ifdef USE_SHELF
-if (vIn.z > 0.5 && abs(vIn.x) > 0.574 && vIn.y > 0.3 && vIn.y < 1.4) {
+#ifdef USE_SHELF${fix ? (what === 'room' ? fix.ROOM : fix.BODY) : ''}
+if (vKd.x > 0.5 && vKd.y == 1.0 && abs(vIn.x) > 0.6 && vIn.y > 0.08 && vIn.y < 1.4) {
   float v = mod(vIn.y - 0.0905, 0.4) / 0.071, along = vLmW.x + vLmW.z, px = fwidth(along), far = smoothstep(0.004, 0.012, px);
   along *= dFdx(along) < 0.0 ? -1.0 : 1.0;                       // it reads from left to right on either side
   if (v < 0.985) {
@@ -154,58 +236,76 @@ if (vIn.z > 0.5 && abs(vIn.x) > 0.574 && vIn.y > 0.3 && vIn.y < 1.4) {
   }
 }
 #endif`)
-      .replace('#include <opaque_fragment>', `{ vec3 lm = texture2D(uLm, clamp(vLmUv, LM_IN, 1.0 - LM_IN)).rgb;
+      .replace('#include <opaque_fragment>', `{ vec3 lm = min(texture2D(uLm, clamp(vLmUv, LM_IN, 1.0 - LM_IN)).rgb, vec3(0.6, 0.62, 0.57));   // (right at the storefront the day comes in too: no brighter than white paint)
 #ifdef LM_FLOOR
   vec2 sp = vec2(uLmT.x - vLmW.x, uLmT.y - vLmW.z);
   vec2 gp = vec2(mod(sp.x - 0.6, 3.6) - 1.8, mod(sp.y + 12.0, 2.4) - 1.2);
-  float pool = exp(-dot(gp, gp) / 2.2) * step(sp.y, -9.6);
+  float pool = exp(-dot(gp, gp) / 2.2) * step(sp.y, -0.3);
   vec3 wear = texture2D(uWear, vLmUv).rgb;
+  // The mats inside the doors: ribbed, dark, and nothing shines on them.
+  float mt = step(vColor.r, 0.3), rib = 0.5 + 0.5 * sin(sp.y * 420.0) * smoothstep(0.008, 0.003, fwidth(sp.y));
+  if (mt > 0.5) { outgoingLight = vec3(0.12, 0.117, 0.112) * (0.6 + 0.8 * rib); wear = vec3(0.3 * wear.r, 0.0, 0.0); }
   float lit = pow(lm.r * 2.0, 1.45) * (0.8 + 0.38 * pool);
   outgoingLight *= lit * uLmK * (1.0 - 0.16 * wear.r) * (1.0 - 0.5 * wear.g);
   outgoingLight *= mix(vec3(1.0), vec3(0.97, 0.95, 0.9), wear.r);
   vec3 V = normalize(vLmW - cameraPosition);
-  float t = (uLmY + 4.29 - vLmW.y) / max(-V.y, 0.04);
-  vec2 hit = vLmW.xz + V.xz * t;
-  vec2 s = vec2(uLmT.x - hit.x, uLmT.y - hit.y);
+  // (The lamps over the front hang a metre lower, as far back as z -9; the grid is the same one.)
+  float t = (uLmY + 3.29 - vLmW.y) / max(-V.y, 0.04);
+  vec2 s = vec2(uLmT.x - vLmW.x - V.x * t, uLmT.y - vLmW.z - V.z * t);
+  bool low = s.y > -9.0 && s.x < 60.0; float tro0;
+  // (No two tiles lie quite level, so a lamp comes back in pieces, and not every lamp alike.)
+  vec2 tid = floor(vLmW.xz / 0.305), off = vec2(tagHash2(tid), tagHash2(tid + 17.0)) - 0.5; s += off * 0.075 * t * smoothstep(0.12, 0.04, max(fwidth(vLmW.x), fwidth(vLmW.z)));
+  if (!low) { t = (uLmY + 4.29 - vLmW.y) / max(-V.y, 0.04); s = vec2(uLmT.x - vLmW.x - V.x * t, uLmT.y - vLmW.z - V.z * t) + off * 0.075 * t * smoothstep(0.12, 0.04, max(fwidth(vLmW.x), fwidth(vLmW.z))); }
+  tro0 = 0.62 + 0.62 * tagHash2(floor((s + vec2(-0.6, 12.0)) / vec2(3.6, 2.4)) + 5.0);
   vec2 g = vec2(mod(s.x - 0.6, 3.6) - 1.8, mod(s.y + 12.0, 2.4) - 1.2);
   float b = 0.05 + 0.025 * t;
   float tro = (1.0 - smoothstep(0.3 - b, 0.3 + b, abs(g.x))) * (1.0 - smoothstep(0.6 - b, 0.6 + b, abs(g.y)));
-  tro *= step(s.y, -10.0) * step(-61.0, s.y) * step(1.8, s.x) * step(s.x, 80.6);
+  tro *= step(s.y, low ? -0.3 : s.x < 60.4 ? -10.0 : -0.3) * step(low ? -7.2 : -61.0, s.y) * step(1.8, s.x) * step(s.x, 79.0);
+  tro *= tro0;
   float fr = 0.025 + 0.5 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 5.0);
-  outgoingLight += (vec3(0.92, 0.94, 0.97) * tro * 1.5 + 0.08) * fr * uGloss * smoothstep(0.12, 0.42, lm.r) * (1.0 + 0.6 * wear.r);
+  outgoingLight += (vec3(0.92, 0.94, 0.97) * tro * 1.5 + 0.08) * fr * uGloss * smoothstep(0.12, 0.42, lm.r) * (1.0 + 0.6 * wear.r) * (1.0 - 0.85 * mt);
 #elif defined(LM_CEIL)
-  float cb = (lm.b < 0.04 || vLmW.y - uLmY < 4.0) ? 0.5 : max(lm.b, 0.34);
+  // The tiles, 0.6 x 1.2 (the lamps take the place of some): no two quite the same white, a leak here and there, vents and sprinklers.
+  {
+    vec2 sp = (vec2(uLmT.x - vLmW.x, uLmT.y - vLmW.z) - vec2(0.3, -10.2)) / vec2(0.6, 1.2), id = floor(sp), f = (fract(sp) - 0.5) * vec2(0.6, 1.2);
+    vec3 h3 = fract(vec3(id.xyx) * 0.1031 + 0.37); h3 += dot(h3, h3.yzx + 33.33); float h = fract((h3.x + h3.y) * h3.z), pw = fwidth(f.x) + fwidth(f.y);
+    outgoingLight *= 0.955 + 0.06 * h;
+    if (h < 0.014) {
+      vec2 o = f - vec2(0.08, 0.2) * (h * 140.0 - 1.0); float a = atan(o.y, o.x), r = length(o * vec2(1.0, 0.7)) / (0.13 + 0.03 * sin(a * 3.0 + h * 900.0) + 0.014 * sin(a * 7.0));
+      outgoingLight *= mix(vec3(1.0), vec3(0.86, 0.74, 0.56), 0.55 * smoothstep(1.05, 0.8, r) + 0.6 * smoothstep(0.12, 0.0, abs(r - 0.96)));
+    }
+    if (mod(id.x, 12.0) == 0.0 && mod(id.y, 8.0) == 2.0) {
+      float e = max(abs(f.x) - 0.27, abs(f.y) - 0.27), s = 0.5 + 0.5 * sin(max(abs(f.x), abs(f.y)) * 170.0) * smoothstep(0.03, 0.01, pw);
+      outgoingLight = mix(outgoingLight, outgoingLight * (0.35 + 0.75 * s), 1.0 - smoothstep(-pw, pw, e));
+    } else if (mod(id.x, 6.0) == 0.0 && mod(id.y, 3.0) == 0.0) {
+      float r = length(f); outgoingLight *= 1.0 - 0.3 * smoothstep(0.075, 0.03, r) - 0.45 * (1.0 - smoothstep(0.012 - pw, 0.012 + pw, r)) - 0.3 * (1.0 - smoothstep(0.0, 0.004 + pw, abs(r - 0.034)));
+    }
+  }
+  float cb = max(lm.b, 0.3);
   outgoingLight *= pow(cb * 2.0, 1.6) * uLmK * 0.97;
 #else
   outgoingLight *= pow(lm.g * 2.0, 1.3) * uLmK * mix(0.7, 1.0, smoothstep(0.0, 1.9, vLmW.y - uLmY)) * mix(1.0, 0.86, smoothstep(2.6, 4.3, vLmW.y - uLmY));
 #ifdef USE_SHELF
-  // Shelving is darker toward its back, most of all close under the shelf above (vIn: how far out from the back, the height, the kind).
-  if (vIn.z > 0.5) {
+  // Shelving is darker toward its back, most of all close under the shelf above (and the last one has the top shelf over it, only half as deep).
+  if (vKd.x > 0.5 && vIn.y < 2.12) {
     float y = vIn.y - 0.146, back = 1.0 - smoothstep(0.1, 0.6, abs(vIn.x)), lid = 0.4;
     float t = fract(max(y, 0.0) / lid);
-    if (y > (vIn.z > 1.5 ? 0.8 : 1.2)) { t = 0.0; back *= vIn.z > 1.5 ? 0.45 : 0.85; }
-    outgoingLight *= 1.0 - back * (0.45 + 0.35 * smoothstep(0.2, 1.0, t));
+    bool pegs = abs(vKd.x - 2.0) < 0.5;
+    if (y > (pegs ? 0.4 : 1.2)) { t = pegs ? smoothstep(1.4, 1.95, y) : (y - 1.2) / 0.47; back *= pegs ? 0.4 : 0.8; }
+    if (!pegs && vIn.y > 1.822) back = 0.0;
+    outgoingLight *= 1.0 - back * (0.3 + 0.4 * smoothstep(0.2, 1.0, t));
   }
+  outgoingLight += fxS * pow(lm.g * 2.0, 1.3) * uLmK;
+#ifdef FX_CART
+  diffuseColor.a = fxA;
+#endif
 #endif
 #endif
 }
 #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'pdlm-' + kind + (atlas ? '-' + atlas : '');
+  mat.customProgramCacheKey = () => 'pdlm-' + kind + (atlas ? '-' + atlas : '') + (fix ? '-fx' : '') + what;
   return mat;
-}
-
-/** The black counters and tills were painted so dark that nothing of them showed: near-black, colourless paint is lifted to charcoal, the tops a little more. */
-export function liftBlack(g: THREE.BufferGeometry | undefined): void {
-  const c = g?.getAttribute('color'), n = g?.getAttribute('normal');
-  if (!g || !c || g.userData.lifted) return;
-  g.userData.lifted = true;
-  for (let i = 0; i < c.count; i++) {
-    const v = [c.getX(i), c.getY(i), c.getZ(i)], hi = Math.max(...v);
-    if (hi > 0.05 || hi - Math.min(...v) > 0.016) continue;
-    const k = n && n.getY(i) > 0.7 ? 1.7 : 1;
-    c.setXYZ(i, (0.045 + v[0] * 1.8) * k, (0.043 + v[1] * 1.8) * k, (0.041 + v[2] * 1.5) * k);
-  }
 }
 
 // ── Floor wear: traffic paths and scuffs, 5 px a meter over the store frame ─────────
@@ -251,64 +351,15 @@ export function* drawWear(runs: Run[]): Slices<THREE.CanvasTexture> {
   return t;
 }
 
-/**
- * A fixture as it is drawn from across the store, for the kit's pieces that bring no far shape of their own (`<name>_f`): each of
- * its boxes keeps only the faces big enough to see, `min` square metres and up, in the colour it has there, and rounded parts
- * stay as they are. Small stock standing in a rack (`stock`) keeps just the face it shows the aisle (x).
- */
-function farShape(g: THREE.BufferGeometry, min: number, stock = false): THREE.BufferGeometry {
-  const pa = g.getAttribute('position'), na = g.getAttribute('normal'), ca = g.getAttribute('color'), ix = g.index;
-  const n = ix ? ix.count : pa.count, at = (i: number) => (ix ? ix.getX(i) : i);
-  // The boxes: triangles that share a corner, by position (the kit's faces do not share corners).
-  const ids = new Map<string, number>(), up: number[] = [], id: number[] = [];
-  const top = (a: number): number => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
-  for (let i = 0; i < pa.count; i++) {
-    const k = [pa.getX(i), pa.getY(i), pa.getZ(i)].map((v) => Math.round(v * 5000)).join();
-    let q = ids.get(k); if (q === undefined) { ids.set(k, q = up.length); up.push(q); }
-    id.push(q);
-  }
-  for (let i = 0; i < n; i += 3) { const a = top(id[at(i)]); up[top(id[at(i + 1)])] = a; up[top(id[at(i + 2)])] = a; }
-  const boxes = new Map<number, number[]>();
-  for (let i = 0; i < n; i += 3) { const k = top(id[at(i)]); const b = boxes.get(k); if (b) b.push(i); else boxes.set(k, [i]); }
-  const pos: number[] = [], col: number[] = [];
-  const v = new THREE.Vector3();
-  for (const tris of boxes.values()) {
-    const lo = [9, 9, 9], hi = [-9, -9, -9];
-    for (const i of tris) for (let k = 0; k < 3; k++) { v.fromBufferAttribute(pa, at(i + k)); v.toArray().forEach((q, a) => { lo[a] = Math.min(lo[a], q); hi[a] = Math.max(hi[a], q); }); }
-    const d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-    if (tris.length > 14) {
-      if (Math.max(d[0] * d[1], d[1] * d[2], d[0] * d[2]) < min) continue;
-      for (const i of tris) for (let k = 0; k < 3; k++) { const q = at(i + k); pos.push(pa.getX(q), pa.getY(q), pa.getZ(q)); col.push(ca.getX(q), ca.getY(q), ca.getZ(q)); }
-      continue;
-    }
-    const small = stock && Math.max(...d) < 0.3;
-    for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
-      const b = (a + 1) % 3, c = (a + 2) % 3;
-      if (small ? a !== 0 || s !== Math.sign(lo[0] + hi[0]) || d[b] * d[c] < 0.004 : d[b] * d[c] < min || (a === 1 && s < 0 && lo[1] < 0.02)) continue;
-      const rgb = [0, 0, 0]; let m = 0;
-      for (const i of tris) for (let k = 0; k < 3; k++) { const q = at(i + k); if (na.getComponent(q, a) * s > 0.7) { rgb[0] += ca.getX(q); rgb[1] += ca.getY(q); rgb[2] += ca.getZ(q); m++; } }
-      if (!m) continue;                                 // no such face in the model either (undersides)
-      const P = (u: number, w: number): number[] => { const o = [0, 0, 0]; o[a] = s > 0 ? hi[a] : lo[a]; o[b] = u ? hi[b] : lo[b]; o[c] = w ? hi[c] : lo[c]; return o; };
-      const f = [P(0, 0), P(1, 0), P(1, 1), P(0, 1)];
-      for (const t of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(...f[t]); col.push(rgb[0] / m, rgb[1] / m, rgb[2] / m); }
-    }
-  }
-  const o = new THREE.BufferGeometry();
-  o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  o.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return o;
-}
-/** Where on its shelving each corner is (how far out from the back, the height, 1 shelves or 2 shelves under pegboard; 0 for what is no shelf). */
+/** Where on its piece each corner is, in metres (of shelving: how far out from the back, the height, how far along), and 16 x the kind of shelving (1 shelves, 2 under pegboard, 3 the end of a run, 0 none) + its finish. */
 function shelfIn(g: THREE.BufferGeometry, k: string): THREE.BufferGeometry {
   if (g.getAttribute('aIn')) return g;
-  const p = g.getAttribute('position'), a = new Int16Array(p.count * 4), end = k === 'pk_end', kind = k === 'pk_gondp' ? 2 : k === 'pk_gond' || end ? 1 : 0;
-  if (kind) for (let i = 0; i < p.count; i++) { a[i * 4] = (end ? p.getZ(i) + 0.325 : p.getX(i)) * 8191; a[i * 4 + 1] = p.getY(i) * 8191; a[i * 4 + 2] = kind * 8191; }
+  const p = g.getAttribute('position'), c = g.getAttribute('color'), a = new Int16Array(p.count * 4), end = k === 'pk_end', kind = k === 'pk_gond' ? 1 : k === 'pk_gondp' ? 2 : end ? 3 : 0;
+  // (The rail of a run's end stands 0.255 out from its middle, a shelf's 0.605.)
+  for (let i = 0; i < p.count; i++) a.set([end ? p.getZ(i) + 0.35 : p.getX(i), p.getY(i), end ? p.getX(i) : p.getZ(i)].map((v) => Math.round(v * 8191.75)), i * 4), a[i * 4 + 3] = kind * 16 + (c.itemSize > 3 ? Math.round(c.getW(i) * 16) : 0);
   g.setAttribute('aIn', new THREE.BufferAttribute(a, 4, true));
   return g;
 }
-/** Smallest face kept from across the store, per piece (square metres); 0.04 for the rest. */
-const FAR_MIN: Record<string, number> = { pk_table: 0.012, pk_rround: 0.02, pk_rline: 0.03, pk_reg: 0.02, pk_bags: 0.02, pk_cart: 0.008, pk_rack: 0.1, pk_dress: 0.05 };
-
 type Shopper = {
   p: Person; path: [number, number, number][]; i: number; wait: number; kind: 'aisle' | 'door' | 'still' | 'queue'; ax: number[];
   /** Index of the cart this one pushes, or -1. */
@@ -321,19 +372,25 @@ type Shopper = {
 interface Batch { m: number[]; cell: number[]; col: number[] }
 type Goods = typeof import('./pardonsGoods');
 type Labels = typeof import('./pardonsLabels');
+type Finish = typeof import('./pardonsFinish');
 const KIT_TINT: Record<string, number[]> = {
-  pk_sofa: [0x8a8f96, 0x2f3e5c, 0xb59a78, 0x7d8f74, 0x6e2c33, 0x4a4a4e, 0xc9c1b2],
-  pk_recl: [0x5a3d2b, 0x3e3330, 0x7a6a5a, 0x2e2e33],
+  pk_sofa: [0xa9acb0, 0x7385a3, 0xc4ad8d, 0x97a68c, 0xa5666a, 0x828284, 0xd8d1c4],
+  pk_recl: [0x9a7355, 0x7b675d, 0xa99682, 0x6d6e73],
   pk_dress: [0xffffff, 0xc49a74, 0x8a6a50, 0xf0ece4], pk_table: [0xffffff, 0xb08460, 0x6a4a35],
 };
 
 export class PardonsStock {
   readonly group = new THREE.Group();
+  /** What stands in for all this from out in the lot (pardonsWindow.ts), in the same frame. */
+  readonly window = new THREE.Group();
   private shoppers: Shopper[] = [];
   /** Carts pushed by shoppers: one instance each, placed every frame ahead of whoever pushes it. */
   private carts: THREE.Mesh[] = [];
-  private fxMat: THREE.Material | null = null;
-  private cartKit: THREE.BufferGeometry | null = null;
+  private cartMat: THREE.Material | null = null;
+  /** The cart: whole, plainer (in a row of them, on phones, in the lot), a few cards (from across the store). */
+  private cartKit: THREE.BufferGeometry[] = [];
+  private rows: THREE.Object3D[] = [];
+  private eye = [0, 0];
   private r = rnd(458);
   private lookRng = new RNG(458);
   private aisles: { x: number; z0: number; z1: number }[] = [];
@@ -341,11 +398,12 @@ export class PardonsStock {
   readonly nearDoors: { x: number; z: number }[] = [];
   /** The fixture layout once loaded (pardonsFinds.ts hides its finds against it). */
   layout: StockFile | null = null;
-  private art!: Goods & Labels;
+  private art!: Goods & Labels & Finish & typeof import('./pardonsWindow');
 
   constructor(private game: Game, private M: THREE.Matrix4, private Y: number, private exterior: THREE.Object3D, private low = false) {
     this.group.name = 'pardons-stock';
-    this.group.matrixAutoUpdate = false; this.group.matrix.copy(M);
+    this.window.name = 'pardons-window';
+    for (const g of [this.group, this.window]) { g.matrixAutoUpdate = false; g.matrix.copy(M); }
     LM.uLmY.value = Y;
   }
 
@@ -366,20 +424,25 @@ export class PardonsStock {
     const gltf = await new GLTFLoader().parseAsync(kb, '');
     const kit = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) kit.set(o.name, m.geometry); });
-    for (const k of ['pk_reg', 'pk_candy']) liftBlack(kit.get(k));
-    this.art = { ...await import('./pardonsGoods'), ...await import('./pardonsLabels') };
+    const { front } = await import('./pardonsFront');
+    this.art = { ...await import('./pardonsGoods'), ...await import('./pardonsLabels'), ...await import('./pardonsFinish'), ...await import('./pardonsWindow') };
+    await Promise.all([this.art.fixSheet(), this.art.pictures()]);
     LM.uWear.value = await inSlices(drawWear(stock.runs));
-    await inSlices(this.stockUp(stock, kit));
+    await inSlices(this.stockUp(stock, kit, front));
   }
 
-  private *stockUp(stock: StockFile, kit: Map<string, THREE.BufferGeometry>): Slices<void> {
+  private *stockUp(stock: StockFile, kit: Map<string, THREE.BufferGeometry>, front: typeof import('./pardonsFront').front): Slices<void> {
     this.layout = stock;
     this.collide(stock);
     yield;
     this.fixtures(stock, kit);
     yield;
     yield* this.goods(stock);
-    this.lotCarts(kit);
+    const f = front(this.low); this.group.add(f);
+    // The signs over the aisles and by the doors and the carts inside them show from the lot too.
+    for (const o of [f.children.find((c) => c.name === 'pk-front:walls'), this.group.children.find((c) => c.name.startsWith('pk-hang')), this.rows[1]]) if (o) { const c = o.clone(); c.visible = true; this.window.add(c); }
+    yield;
+    this.lotCarts();
     yield;
     this.people(stock);
   }
@@ -410,21 +473,28 @@ export class PardonsStock {
       const tints = KIT_TINT[k], c = new THREE.Color(tints ? tints[Math.floor(this.r() * tints.length)] : 0xffffff);
       b.col.push(c.r, c.g, c.b);
     }
-    const mat = bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj', 'shelf');
-    this.fxMat = mat; this.cartKit = kit.get('pk_cart') ?? null;
+    // (Medium does without the shine and the bumps on the fixtures: with them a shelf close up cost it 1 to 2 ms more than before.)
+    const plain = this.low || this.game.quality.name === 'medium', make = (close: boolean) => bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj', 'shelf', this.art, close, plain || !close), mat = make(true), matFar = make(false);
+    // The carts by the doors, two rows in one draw, whole wires close by; the ones being pushed and Doreen's: people() and cart().
+    this.cartKit = ['pk_cart', 'pk_cart_m', 'pk_cart_f'].flatMap((k) => { const g = kit.get(k); return g ? [shelfIn(g, k)] : []; });
+    const cm = this.cartMat = this.cartPaint(!this.low), rows: Batch = { m: [], cell: [], col: [] };
+    for (const [key, b] of [...by]) if (key.startsWith('pk_cart:')) { rows.m.push(...b.m); by.delete(key); }
+    if (this.cartKit.length === 3 && rows.m.length) this.rows = [this.inst(this.cartKit[1], cm, rows, 'pk_cart-row'), this.inst(this.cartKit[2], this.cartPaint(false), rows, 'pk_cart-row-far')];
+    this.group.add(...this.rows);
     // Close by, one draw for each kind in a square; from further off, everything that stands in the square as one plain shape.
     const far = new Map<string, { p: number[]; c: number[]; a: number[] }>(), v = new THREE.Vector3();
     for (const [key, b] of by) {
       const [k, ck] = key.split(':'), im = this.inst(shelfIn(kit.get(k)!, k), mat, b, key);
       this.group.add(im); this.chunk(ck).fx.push(im);
-      const g = shelfIn(this.farKit(kit, k)!, k), ga = g.getAttribute('aIn').array, gp = g.getAttribute('position'), gc = g.getAttribute('color'), gi = g.index, n = gi ? gi.count : gp.count;
+      const g = shelfIn(kit.get(k + '_f') ?? kit.get(k)!, k), ga = g.getAttribute('aIn').array as Int16Array, gp = g.getAttribute('position'), gc = g.getAttribute('color'), gi = g.index, n = gi ? gi.count : gp.count;
       let f = far.get(ck); if (!f) far.set(ck, f = { p: [], c: [], a: [] });
       for (let i = 0; i < b.m.length / 16; i++) {
         m4.fromArray(b.m, i * 16);
         for (let j = 0; j < n; j++) {
           const q = gi ? gi.getX(j) : j;
-          v.fromBufferAttribute(gp, q).applyMatrix4(m4); f.p.push(v.x, v.y, v.z); f.a.push(ga[q * 4], ga[q * 4 + 1], ga[q * 4 + 2], 0);
-          f.c.push(gc.getX(q) * b.col[i * 3], gc.getY(q) * b.col[i * 3 + 1], gc.getZ(q) * b.col[i * 3 + 2]);
+          v.fromBufferAttribute(gp, q).applyMatrix4(m4); f.p.push(v.x, v.y, v.z); f.a.push(ga[q * 4], ga[q * 4 + 1], ga[q * 4 + 2], ga[q * 4 + 3]);
+          const dyed = this.art.TINTED.has(ga[q * 4 + 3] % 16), dye = (n: number): number => (dyed ? b.col[i * 3 + n] : 1);
+          f.c.push(gc.getX(q) * dye(0), gc.getY(q) * dye(1), gc.getZ(q) * dye(2));
         }
       }
     }
@@ -434,17 +504,14 @@ export class PardonsStock {
       g.setAttribute('color', new THREE.BufferAttribute(Uint16Array.from(f.c, (c) => Math.round(Math.min(1, c) * 65535)), 3, true));
       g.setAttribute('aIn', new THREE.BufferAttribute(Int16Array.from(f.a), 4, true));
       g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.name = 'pk-far:' + ck; m.visible = false;
+      const m = new THREE.Mesh(g, matFar); m.matrixAutoUpdate = false; m.name = 'pk-far:' + ck; m.visible = false;
       this.group.add(m); this.chunk(ck).fxFar.push(m);
     }
   }
 
-  private farOf = new Map<string, THREE.BufferGeometry>();
-  /** The far shape of a kit piece: its own (`<name>_f`) or one made from the near one. */
-  private farKit(kit: Map<string, THREE.BufferGeometry>, k: string): THREE.BufferGeometry | null {
-    let g = kit.get(k + '_f') ?? this.farOf.get(k);
-    if (!g) { const near = kit.get(k); if (!near) return null; this.farOf.set(k, g = farShape(near, FAR_MIN[k] ?? 0.04, k === 'pk_candy')); }
-    return g;
+  /** What a cart is drawn in, indoors: see-through between its wires. */
+  private cartPaint(close: boolean): THREE.Material {
+    return bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, transparent: true, side: THREE.DoubleSide, forceSinglePass: true }), 'obj', 'shelf', this.art, true, !close, 'cart');
   }
 
   private inst(g: THREE.BufferGeometry, mat: THREE.Material, b: Batch, name: string, atlas = false): THREE.InstancedMesh {
@@ -470,7 +537,8 @@ export class PardonsStock {
     const flat = (m: THREE.Texture, side: THREE.Side = THREE.FrontSide) => bakedLight(new THREE.MeshBasicMaterial({ map: m, fog: false, vertexColors: true, side }), 'obj', true);
     const mat = { a: flat(map.a), b: flat(map.b) }, cloth = flat(map.b, THREE.DoubleSide);
     const batches = new Map<string, Batch>();
-    const trays = new Map<string, Batch & { rep: number[]; top: number[] }>();
+    type Tray = Batch & { rep: number[]; top: number[] };
+    const trays = new Map<string, Tray>(), seen: Tray = { m: [], cell: [], col: [], rep: [], top: [] };
     const r = rnd(7753);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
     // (The signs are few and light: one draw for all of them in the store.)
@@ -504,7 +572,7 @@ export class PardonsStock {
       squat: { g: 'squat', cells: C.wash, w: [0.082, 0.1], h: [0.15, 0.185], d: 0.062, far: [0.62, 0.7], run: 6, turn: 0.1 },
       care: { g: 'box', cells: C.care, w: [0.13, 0.17], h: [0.085, 0.105], d: 0.22, stack: 3, far: [2, 0], run: 5 },
       carton: { g: 'box', cells: C.carton, w: [0.34, 0.42], h: [0.26, 0.31], d: 0.42, far: [2, 0], run: 2 },
-      kit: { g: 'box', cells: C.kit, w: [0.36, 0.42], h: [0.27, 0.31], d: 0.42, far: [2, 0], run: 2 },
+      kit: { g: 'box', cells: C.kit, w: [0.36, 0.42], h: [0.27, 0.31], d: 0.27, far: [2, 0], run: 2 },        // (clear of the cards on the hooks behind)
       towel: { g: 'box', cells: C.towel, w: [0.3, 0.33], h: [0.095, 0.108], d: 0.36, stack: 3, far: [2, 0], run: 2 },
       pot: { g: 'pot', cells: C.pot, w: [0.24, 0.29], h: [0.2, 0.235], d: 0.26, far: [0.67, 0.2], run: 2, turn: 0.2 },
       lamp: { g: 'lamp', cells: C.lamp, w: [0.24, 0.26], h: [0.325, 0.345], d: 0.25, far: [4, 0], run: 2 },
@@ -527,11 +595,13 @@ export class PardonsStock {
     const tray = (sh: 'a' | 'b', fam: Fam, cell: Rect, x: number, y: number, z: number, rot: number, w: number, h: number, nx: number, ny: number, shade: number) => {
       const key = 't:' + this.chunkOf(x, z) + '::' + sh, box = fam.g === 'box', can = fam.g === 'can';
       let b = trays.get(key); if (!b) trays.set(key, b = { m: [], cell: [], col: [], rep: [], top: [] });
-      m4.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0, 'YXZ')), sc.set(w, h, box ? fam.d : can ? fam.d * 3 : 0.0005)).toArray(b.m, b.m.length);
+      const from = b.col.length / 3;
+      m4.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0, 'YXZ')), sc.set(w, h, box ? fam.d : fam.far[0] === 3 ? 0.0005 : (w / nx) * (can ? 3 : 1))).toArray(b.m, b.m.length);
       b.cell.push(...(box ? part(cell, BOX.front) : can ? part(cell, CAN.label) : part(cell, WHOLE)));
       b.top.push(...(box ? part(cell, BOX.top) : can ? part(cell, CAN.lid, 0.004) : part(cell, [0.4, 0.96, 0.2, 0.03], 0)));
       b.rep.push(nx, ny, ...fam.far);
       b.col.push(shade, shade, shade);
+      if (sh === 'a' && this.art.seenGoods(x, z, rot)) for (const [k, n] of [['m', 16], ['cell', 4], ['top', 4], ['rep', 4], ['col', 3]] as const) seen[k].push(...b[k].slice(from * n));
     };
     /** One shelf's facings, left to right along the section, fronts near the shelf edge. `only`: one thing the whole way. */
     const facing = (dept: number, fam: Fam, cx: number, cz: number, rot: number, y: number, len: number, clear: number, edge: number, only = -1) => {
@@ -569,7 +639,7 @@ export class PardonsStock {
     };
     const sign = (i: number, x: number, y: number, z: number, rot: number, w: number, h: number) => put('sign', 'b', C.sign[i], x, y, z, rot, w, h, 1);
     const one = (a: readonly number[]): number => a[Math.floor(r() * a.length)];
-    let sec = 0;
+    let sec = 0, bill = 0;
     const LEVELS: [number, number][] = [[0.15, 0.38], [0.55, 0.38], [0.95, 0.38], [1.35, 0.45]];
     for (const [k, x, z, rot, dept] of s.fx) {
       if (sec++ % 4 === 3) yield;
@@ -613,17 +683,18 @@ export class PardonsStock {
         const g = kind === 0 ? 'garmentS' : 'garment', gh = [0.7, 0.8, 0.94][kind];
         // (Alike hang together: the design changes a few times round the rack.)
         const cellAt = (t: number): Rect => C.cloth[lo + (ci + Math.floor(t * 4 + r() * 0.25) % 3) % n0];
+        // (No two hang alike: some fuller, some a little askew on the hanger. Phones have the whole ones too, at the rack she stands at.)
         const hang = (t: number, gx: number, gy: number, gz: number, ro: number, d: number) => {
-          const h = gh * (0.97 + r() * 0.05), cc = cellAt(t), tl = (r() - 0.5) * 0.04, sh = tint * (0.96 + r() * 0.08);
-          nearOnly = true; put(g, 'b', cc, gx, gy, gz, ro, 0.52, h, d, tl, sh);
-          nearOnly = 'f'; put(g + 'F', 'b', cc, gx, gy, gz, ro, 0.52, h, d, tl, sh); nearOnly = false;
+          const h = gh * (0.96 + r() * 0.06), cc = cellAt(t), tl = (r() - 0.5) * 0.09, sh = tint * (0.93 + r() * 0.12), dd = d * (0.84 + r() * 0.32), tx = (r() - 0.5) * 0.08;
+          nearOnly = this.low ? 'xn' : true; put(g, 'b', cc, gx, gy, gz, ro, 0.52, h, dd, tl, sh, tx);
+          nearOnly = this.low ? 'xf' : 'f'; put(g + 'F', 'b', cc, gx, gy, gz, ro, 0.52, h, dd, tl, sh, tx); nearOnly = false;
         };
         if (k === 'pk_rround') {
           const n = 40;
-          for (let i = 0; i < n; i++) { if (r() < 0.06) continue; const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.04; hang(i / n, x + Math.cos(a) * 0.6, 1.33, z + Math.sin(a) * 0.6, -a, 0.105); }
+          for (let i = 0; i < n; i++) { if (r() < 0.06) continue; const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.04; hang(i / n, x + Math.cos(a) * 0.6, 1.33, z + Math.sin(a) * 0.6, -a + (r() - 0.5) * 0.12, 0.118); }
         } else {
           const along = Math.abs(Math.sin(rot)) < 0.5;
-          for (const off of [-0.27, 0.27]) for (let u = -0.7; u <= 0.7; u += 0.064) { if (r() < 0.06) continue; hang((u + 0.7) / 1.41, along ? x + u : x + off, 1.37, along ? z + off : z + u, (along ? Math.PI / 2 : 0) + (r() - 0.5) * 0.14, 0.095); }
+          for (const off of [-0.27, 0.27]) for (let u = -0.7; u <= 0.7; u += 0.064) { if (r() < 0.06) continue; hang((u + 0.7) / 1.41, along ? x + u : x + off, 1.37, along ? z + off : z + u, (along ? Math.PI / 2 : 0) + (off < 0 === along ? 0 : Math.PI) + (r() - 0.5) * 0.14, 0.1); }
         }
       } else if (k === 'pk_rack') {
         for (const ly of [0.15, 0.75, 1.35, 1.95]) for (let i = 0; i < 4; i++) {
@@ -633,21 +704,23 @@ export class PardonsStock {
         }
       } else if (k === 'pk_rugbin') {
         for (let c = 0; c < 4; c++) for (let i = 0; i < 6; i++) {
-          const rad = 0.075 + r() * 0.045, hh = 1.45 + r() * 0.8;
-          // Standing on end in the bin, inside its walls, a little out of true.
-          const rx = x - 0.9 + c * 0.6 + (r() - 0.5) * 0.28, rz = z + ((i % 3) - 1) * 0.2 + (r() - 0.5) * 0.06, ro = r() * 6.28;
-          both('roll', 'rollF', C.rug[Math.floor(r() * C.rug.length)], rx + Math.sin(ro) * rad, 0.08, rz + Math.cos(ro) * rad, ro, rad * 2, hh, rad * 2, (r() - 0.5) * 0.09);
+          const rad = 0.08 + r() * 0.035, hh = 1.45 + r() * 0.8;
+          // Standing on end in the bin, two and two between its boards, each with room of its own: none goes through another.
+          const rx = x - 0.9 + c * 0.6 + (i < 3 ? -0.13 : 0.13) + (r() - 0.5) * 0.03, rz = z + ((i % 3) - 1) * 0.235 + (r() - 0.5) * 0.02, ro = r() * 6.28;
+          both('roll', 'rollF', C.rug[Math.floor(r() * C.rug.length)], rx + Math.sin(ro) * rad, 0.08, rz + Math.cos(ro) * rad, ro, rad * 2, hh, rad * 2, (r() - 0.5) * 0.018);
         }
-      } else if (k === 'pk_sofa' && sec % 2 === 0) sign(SIGN.sofa, x + 0.7, 0.86, z - 0.3, 0, 0.42, 0.4);
-      else if (k === 'pk_matt' && sec % 2 === 1) sign(SIGN.bed, x, 0.64, z + 0.6, 0, 0.42, 0.4);
+      } else if (k === 'pk_sofa' && sec % 2 === 0) sign(SIGN.sofa[bill++ % 3 ? 0 : 1], x + 0.7, 0.86, z - 0.3, 0, 0.42, 0.4);
+      else if (k === 'pk_matt' && sec % 2 === 1) sign(SIGN.bed[bill++ % 3], x, 0.64, z + 0.6, 0, 0.42, 0.4);
+      else if (k === 'pk_dress' && sec % 3 === 0) sign(SIGN.dress, x - 0.45, 0.88, z - 0.05, 0, 0.3, 0.29);
+      else if (k === 'pk_table' && sec % 2 === 0) sign(SIGN.table, x, 0.76, z, 0, 0.3, 0.29);
     }
     // The departments' signs, over an aisle and clear of the columns, with nothing before them as you come in.
     const DS = [[9.6, -13], [9.6, -41], [31.2, -13], [31.2, -35.2], [53, -13], [67.2, -12.4], [66.8, -31], [75.6, -50.4]];
     DS.forEach(([sx, sz], i) => put('hang', 'a', C.dept[i], sx, 3.3, sz, 0, 2.8, 0.7, 1));
     // Floor signs in clothing and rugs; a sign on some runs' tops, in the middle, where nothing else is put.
-    for (const [x, z0, z1, dept, h] of s.runs) if (r() < 0.3) sign(dept === 5 ? SIGN.fabric : one(SIGN.shelf), x, h + 0.03, (z0 + z1) / 2, Math.PI / 2, 0.56, 0.52);
+    for (const [x, z0, z1, dept, h] of s.runs) if (r() < 0.3) sign(dept === 5 ? SIGN.fabric : one(SIGN.shelf), x, h, (z0 + z1) / 2, Math.PI / 2, 0.56, 0.52);
     for (let i = 0; i < 6; i++) sign(i % 3 === 1 ? SIGN.shelf[3] : SIGN.shirts, 51.3 + (i % 2) * 3.3, 0, -14 - i * 7, 0, 0.5, 1.5);
-    for (const x of [64.5, 75.5]) sign(SIGN.rugs, x, 0, -50.3, 0, 0.6, 1.4);
+    for (const [x, i] of [[64.5, SIGN.rugs], [75.5, SIGN.rug]]) sign(i, x, 0, -50.3, 0, 0.6, 1.4);
     for (const [key, b] of batches) {
       const [g, ck, n, sh] = key.split(':') as [string, string, string, 'a' | 'b'];
       if (this.low && n === 'n') continue;             // phones: the shelves stay their far cards, however near
@@ -680,6 +753,12 @@ export class PardonsStock {
       this.group.add(im);
       c.far.push(im);
     }
+    // From the lot: the fronts alone.
+    const fg = trayGeo.clone(); fg.setIndex([0, 1, 2, 0, 2, 3]);
+    fg.setAttribute('aRep', new THREE.InstancedBufferAttribute(new Float32Array(seen.rep), 4)); fg.setAttribute('aTop', new THREE.InstancedBufferAttribute(new Float32Array(seen.top), 4));
+    const runs = new THREE.Mesh(this.art.shells(s.runs), bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj'));
+    runs.name = 'pk-window:runs'; runs.matrixAutoUpdate = false;
+    this.window.add(runs, this.inst(fg, trayMat.a, seen, 'pk-window:goods', true));
   }
 
   // ── Chunks: goods and fixtures are batched per 10 m square so that whole squares out of view are skipped, and the
@@ -693,7 +772,9 @@ export class PardonsStock {
     return c;
   }
   /** Near goods within this many meters of the camera (to the nearest edge of their square). */
-  nearD = 9;
+  nearD = 7;
+  /** The goods' own: their cards are round (the tray shader), so they can take over sooner. */
+  goodsD = 5;
   private lod(cx: number, cz: number): void {
     const H = PardonsStock.CH / 2, fx2 = (this.low ? 2.5 : this.nearD) ** 2;
     for (const c of this.chunks.values()) {
@@ -701,17 +782,20 @@ export class PardonsStock {
       // The fixtures have their own changeover: phones, where the shelf goods are always their far cards, do it too, at arm's length.
       if (d2 < fx2 !== c.fxOn) { c.fxOn = !c.fxOn; for (const o of c.fx) o.visible = c.fxOn; for (const o of c.fxFar) o.visible = !c.fxOn; }
       if (this.low) continue;
-      const on = d2 < this.nearD * this.nearD;
+      const on = d2 < this.goodsD * this.goodsD;
       if (on === c.on) continue;
       c.on = on;
       for (const o of c.near) o.visible = on;
       for (const o of c.far) o.visible = !on;
     }
+    this.eye = [cx, cz];
+    const by = Math.hypot(Math.max(0, Math.abs(cx - 11) - 3), cz - 0.6) < (this.low ? 5 : 10);
+    this.rows.forEach((o, k) => { o.visible = by === (k === 0); });
   }
 
   /** Carts nested in the lot corrals and a couple left loose in the stalls (lit like the lot, not the store). */
-  private lotCarts(kit: Map<string, THREE.BufferGeometry>): void {
-    const g = kit.get('pk_cart'); if (!g) return;
+  private lotCarts(): void {
+    const g = this.cartKit[1], far = this.cartKit[2], { WIRE } = this.art; if (!far) return;
     const ms: THREE.Matrix4[] = [];
     const rot = new THREE.Matrix4();
     for (const c of CORRALS) {
@@ -719,9 +803,14 @@ export class PardonsStock {
       const base = new THREE.Matrix4().makeRotationY(a).setPosition(c.x, this.Y, c.z);
       for (let i = 0; i < 5; i++) ms.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, -2.3 + i * 0.32)).multiply(rot.makeRotationY(-Math.PI / 2)));
     }
-    for (const [x, z, a] of [[-628.5, -1186, 0.7], [-657.2, -1242, 2.6], [-611.0, -1168.5, 1.4]]) ms.push(new THREE.Matrix4().makeRotationY(a).setPosition(x, this.Y, z));
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), far = this.farKit(kit, 'pk_cart')!;
-    if (!far.getAttribute('normal')) far.computeVertexNormals();
+    for (const [x, z, a] of LOOSE) ms.push(new THREE.Matrix4().makeRotationY(a).setPosition(x, this.Y, z));
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aIn; varying vec4 vWire;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWire = vec4(aIn.xyz * 4.0, mod(floor(aIn.w * 32767.0 + 0.5), 16.0));');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vWire;${WIRE}`)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n{ float k = floor(vWire.w + 0.5); diffuseColor.a = k > 10.5 && k < 13.5 ? fxMesh(k, vWire.xyz) : 1.0; if (diffuseColor.a < 0.2) discard; }');
+    };
+    mat.customProgramCacheKey = () => 'pd-lot-cart';
     this.lotIm = [g, far].map((q, k) => {
       const im = new THREE.InstancedMesh(q, mat, ms.length);
       ms.forEach((m, i) => im.setMatrixAt(i, m));
@@ -775,12 +864,10 @@ export class PardonsStock {
     // Number the carts and make their instances (the kit's cart, lit like the fixtures).
     let n = 0;
     for (const s of this.shoppers) if (s.cart >= 0) s.cart = n++;
-    if (this.cartKit && this.fxMat && n) {
+    if (this.cartMat && this.cartKit.length && n) {
       // Separate meshes, not instances: moving an instance means re-uploading its buffer every frame, which stalls the
-      // Iris Xe (about 4 ms); a mesh's matrix is a uniform. Their geometry needs a white colour per instance: none here.
-      const g = this.cartKit.clone(); const cm = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
-      bakedLight(cm, 'obj');
-      for (let i = 0; i < n; i++) { const m = new THREE.Mesh(g, cm); m.matrixAutoUpdate = false; m.name = 'pk-pushed-cart'; this.carts.push(m); this.group.add(m); }
+      // Iris Xe (about 4 ms); a mesh's matrix is a uniform.
+      for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.cartKit[1], this.cartMat); m.matrixAutoUpdate = false; m.name = 'pk-pushed-cart'; this.carts.push(m); this.group.add(m); }
     }
   }
 
@@ -892,8 +979,8 @@ export class PardonsStock {
 
   /** A cart of the player's own (game/fetch.ts), lit like the others; its long side runs along x, the handle at the -x end. Not in the scene yet. */
   cart(): THREE.Mesh | null {
-    if (!this.cartKit) return null;
-    const m = new THREE.Mesh(this.cartKit.clone(), bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj'));
+    if (!this.cartMat || !this.cartKit.length) return null;
+    const m = new THREE.Mesh(this.cartKit[0].clone(), this.cartMat);
     m.matrixAutoUpdate = false; m.name = 'pk-fetch-cart';
     return m;
   }
@@ -905,6 +992,7 @@ export class PardonsStock {
     cm.visible = s.p.visible;
     if (!s.p.visible) return;
     const lx = PD.XE - s.p.x, lz = PD.ZF - s.p.z;
+    if (!this.low) cm.geometry = this.cartKit[Math.hypot(lx - this.eye[0], lz - this.eye[1]) < 6 ? 0 : 1];
     const fx = -Math.sin(s.p.h), fz = -Math.cos(s.p.h);
     cm.matrix.makeRotationY(Math.atan2(fz, -fx)).setPosition(lx + fx * 0.8, 0, lz + fz * 0.8);
     cm.matrixWorldNeedsUpdate = true;
