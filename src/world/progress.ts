@@ -544,7 +544,7 @@ export class ProgressWorks {
   private fundBox(x: number, z: number, h: number, head: string, lines: string[]): FundBox {
     const g = new THREE.Group(), b = new Batch(), y = groundAt(x, z);
     b.box(x, y, z, 0.5, 0.08, 0.5, STEEL, h);
-    b.box(x, y, z, 0.14, 2.9, 0.14, INK, h);
+    b.box(x, y, z, 0.14, 1.96, 0.14, INK, h);
     b.box(x, y + 0.95, z, 0.62, 0.7, 0.5, VERM, h);
     b.box(x + Math.sin(h) * 0.26, y + 1.42, z + Math.cos(h) * 0.26, 0.36, 0.05, 0.03, INK, h);
     b.box(x, y + 1.65, z, 0.7, 0.07, 0.58, INK, h);
