@@ -86,12 +86,12 @@
       "maxTriangles": 34742
     },
     "downtown3.glb": {
-      "maxBytes": 11780000,
-      "maxTriangles": 141000
+      "maxBytes": 10900000,
+      "maxTriangles": 138500
     },
     "downtown3_far.glb": {
-      "maxBytes": 4840000,
-      "maxTriangles": 55100
+      "maxBytes": 4460000,
+      "maxTriangles": 54900
     },
     "engine.glb": {
       "maxBytes": 941865,
