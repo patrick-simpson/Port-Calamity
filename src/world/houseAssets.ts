@@ -48,12 +48,13 @@ export const BY_KIND: Record<Kind, string[]> = { td: ['td_a', 'td_b', 'td_c', 't
 const HANDED = new Set(Object.keys(DESIGN).filter((n) => !n.startsWith('garage') && !n.startsWith('shed')));
 const CARS = ['car0', 'car1', 'car2'];
 const TILE = 1.12;
-const NEAR0 = 55, NEAR1 = 170;
+const NEAR0 = 55, NEAR1 = 170, SHADE = 145, FEW = 3;
 
 const NIGHT = { value: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
 
-interface Group { key: string; mats: number[]; pos: number[]; col: number[]; car: boolean; meshes: (THREE.InstancedMesh | null)[] }
+/** `plain`: far off, this mirror image is drawn with its other hand (at that distance the same picture, one draw call fewer). `one`: levels 0 and 1 are one model. */
+interface Group { key: string; mats: number[]; pos: number[]; col: number[]; car: boolean; meshes: (THREE.InstancedMesh | null)[]; plain?: Group; one?: boolean; n: number[]; near: number }
 
 /** Clapboard coordinates in meters on siding faces (alpha 1); a still point everywhere else. */
 function houseUV(g: THREE.BufferGeometry): void {
@@ -167,7 +168,7 @@ export class Houses {
 
   private grp(key: string, car: boolean): Group {
     let g = this.groups.get(key);
-    if (!g) { g = { key, mats: [], pos: [], col: [], car, meshes: [null, null, null] }; this.groups.set(key, g); }
+    if (!g) { g = { key, mats: [], pos: [], col: [], car, meshes: [null, null, null], n: [0, 0, 0], near: 1e9 }; this.groups.set(key, g); }
     return g;
   }
 
@@ -227,25 +228,37 @@ export class Houses {
     const far = this.game.quality.drawDist + 20, far2 = far * far, n0 = NEAR0 * NEAR0, n1 = NEAR1 * NEAR1;
     const flat = this.low || this.lean, fx = this.fwd.x, fz = this.fwd.z, fl = Math.hypot(fx, fz) || 1;
     const tot = [0, 0, 0];
+    for (const g of this.groups.values()) { g.n[0] = g.n[1] = g.n[2] = 0; g.near = 1e9; }
     for (const g of this.groups.values()) {
-      const n = g.pos.length / 2, cnt = [0, 0, 0];
-      const meshes = g.meshes, carNear = g.car ? 90 * 90 : 1e12;
+      const n = g.pos.length / 2;
+      const carNear = g.car ? 90 * 90 : 1e12;
       for (let i = 0; i < n; i++) {
         const dx = g.pos[2 * i] - cam.x, dz = g.pos[2 * i + 1] - cam.z, d2 = dx * dx + dz * dz;
         if (d2 > far2) continue;
         if (g.car && d2 > carNear) continue;
         if (d2 > 625 && (dx * fx + dz * fz) / fl < -0.2 * Math.sqrt(d2)) continue;
-        const lv = flat || g.key === 'mailbox' ? 2 : d2 < n0 ? 0 : d2 < n1 ? 1 : 2;
-        const mesh = meshes[lv];
+        const lv = flat || g.key === 'mailbox' ? 2 : d2 < n0 || (g.one && d2 < n1) ? 0 : d2 < n1 ? 1 : 2;
+        const to = g.plain && d2 >= n1 ? g.plain : g, mesh = to.meshes[lv];
         if (!mesh) continue;
-        const k = cnt[lv]++;
+        if (lv === 1 && d2 < to.near) to.near = d2;
+        const k = to.n[lv]++;
         const arr = mesh.instanceMatrix.array as Float32Array;
         for (let e = 0; e < 16; e++) arr[k * 16 + e] = g.mats[i * 16 + e];
         if (g.car && mesh.instanceColor) { const ca = mesh.instanceColor.array as Float32Array; ca[k * 3] = g.col[i * 3]; ca[k * 3 + 1] = g.col[i * 3 + 1]; ca[k * 3 + 2] = g.col[i * 3 + 2]; }
       }
+    }
+    for (const g of this.groups.values()) {
+      const cnt = g.n, m1 = g.meshes[1], m2 = g.meshes[2];
+      // Two or three far ones of a design that is also being drawn nearer by go along with those: a few hundred triangles for a draw call.
+      if (m1 && m2 && cnt[1] && cnt[2] && cnt[2] <= FEW) {
+        (m1.instanceMatrix.array as Float32Array).set((m2.instanceMatrix.array as Float32Array).subarray(0, cnt[2] * 16), cnt[1] * 16);
+        cnt[1] += cnt[2]; cnt[2] = 0;
+      }
       for (let lv = 0; lv < 3; lv++) {
-        const mesh = meshes[lv];
+        const mesh = g.meshes[lv];
         if (!mesh) continue;
+        // The sun's shadow map is 130 m across: a design whose nearest house of this level is past its reach has no shadow to draw.
+        if (lv === 1 && !flat) mesh.castShadow = !g.car && g.near < SHADE * SHADE;
         mesh.count = cnt[lv]; mesh.visible = cnt[lv] > 0; tot[lv] += cnt[lv];
         if (cnt[lv]) { mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
       }
@@ -277,6 +290,12 @@ export class Houses {
     for (const [k, g0] of [...geo]) { const l1 = k.replace(/_0$/, '_1'); if (k.endsWith('_0') && !geo.has(l1)) geo.set(l1, g0); }
     for (const g0 of new Set(geo.values())) houseUV(g0);
     if (URBM_ON) for (const [k, g0] of geo) if (!/^(car|mailbox)/.test(k)) windowUV(g0, glassHouse);
+    for (const [k, g] of this.groups) {
+      g.one = !flat && !!geo.get(`${k}_0`) && geo.get(`${k}_0`) === geo.get(`${k}_1`);
+      // (Not the Victorians: their turret would be seen to change sides.) The other hand's meshes have to hold these houses too.
+      const o = /^(td|cape|gf)_[a-z]m$/.test(k) ? this.groups.get(k.slice(0, -1)) : undefined;
+      if (o) g.plain = o;
+    }
     this.mats = [0, 1, 2].map((l) => houseMaterial(l, bc, bn, this.game.quality.name));
     for (const g of this.groups.values()) {
       const n = g.pos.length / 2;
@@ -285,7 +304,9 @@ export class Houses {
         if (g.key === 'mailbox' && lv !== 2) continue;
         const geom = geo.get(g.key === 'mailbox' ? 'mailbox' : `${g.key}_${lv}`);
         if (!geom) continue;
-        const im = new THREE.InstancedMesh(geom, this.mats[lv], n);
+        if (g.one && lv === 1) continue;
+        const twin = lv === 2 ? this.groups.get(g.key + 'm') : undefined;
+        const im = new THREE.InstancedMesh(geom, this.mats[lv], n + (lv === 1 ? FEW : twin?.plain === g ? twin.pos.length / 2 : 0));
         if (g.car) im.setColorAt(0, new THREE.Color(1, 1, 1));
         im.count = 0; im.visible = false; im.frustumCulled = false; im.name = `${g.key}_${lv}`;
         im.castShadow = !flat && lv < 2 && !g.car && g.key !== 'mailbox'; im.receiveShadow = true;
