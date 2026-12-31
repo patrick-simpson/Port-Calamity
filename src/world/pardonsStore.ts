@@ -66,16 +66,24 @@ function cmuTex(): THREE.CanvasTexture {
     }
   });
 }
-/** Vinyl composition tile, 8 x 8 tiles of 0.305 m per repeat. */
-const VCT_M = 0.305 * 8;
-function vctTex(): THREE.CanvasTexture {
-  return canvasTex(512, (c, n) => {
-    const r = rnd(11), t = n / 8;
-    c.fillStyle = '#b9b2a4'; c.fillRect(0, 0, n, n);
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
-      const k = r() < 0.04 ? 0.95 : 1, base = [236, 231, 220].map((v) => Math.round(v * k - r() * 6));
-      c.fillStyle = `rgb(${base[0]},${base[1]},${base[2]})`; c.fillRect(i * t + 0.5, j * t + 0.5, t - 1, t - 1);
-      for (let s = 0; s < 90; s++) { const v = 150 + r() * 80; c.fillStyle = `rgba(${v},${v - 6},${v - 14},0.45)`; c.fillRect(i * t + r() * t, j * t + r() * t, 1.5, 1.5); }
+/** Vinyl composition tile, 16 x 16 tiles of 0.305 m per repeat: cream, each a shade off its neighbour and its flecks turned a quarter from it. */
+const VCT_M = 0.305 * 16;
+function vctTex(n = 1024): THREE.CanvasTexture {
+  return canvasTex(n, (c) => {
+    const r = rnd(11), t = 64;
+    c.scale(n / 1024, n / 1024);
+    c.fillStyle = '#beb8a8'; c.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) {
+      const x = i * t, y = j * t, k = r() < 0.05 ? 7 + r() * 5 : r() * 7, turn = (i + j) % 2 === 1;
+      c.save(); c.beginPath(); c.rect(x + 0.6, y + 0.6, t - 1.2, t - 1.2); c.clip();
+      c.fillStyle = `rgb(${Math.round(231 - k)},${Math.round(225 - k)},${Math.round(211 - k * 1.1)})`; c.fillRect(x, y, t, t);
+      for (let s = 0; s < 70; s++) {
+        const l = 1 + r() * 3.6, w = 0.4 + r() * 0.7, a = 0.08 + r() * 0.16, px = x + r() * t, py = y + r() * t;
+        c.fillStyle = r() < 0.62 ? `rgba(168,157,134,${a})` : `rgba(252,249,240,${a + 0.1})`;
+        c.beginPath(); c.ellipse(px, py, turn ? w : l, turn ? l : w, (r() - 0.5) * 0.9, 0, 7); c.fill();
+      }
+      c.fillStyle = 'rgba(255,253,246,0.35)'; c.fillRect(x + 0.6, y + 0.6, t, 0.8); c.fillStyle = 'rgba(110,98,76,0.2)'; c.fillRect(x, y + t - 1.6, t, 1);
+      c.restore();
     }
   });
 }
@@ -546,7 +554,7 @@ export class PardonsStore {
     const fg = geo.get('pd_floor'), ceg = geo.get('pd_ceil');
     if (fg) planarUV(fg, VCT_M, this.M);
     if (ceg) planarUV(ceg, CEIL_M, this.M);
-    put('pd_floor', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, map: vctTex(), color: 0xeeeeee, fog: false }), 'floor'), this.interior, new THREE.Matrix4().makeTranslation(0, 0.04, 0).multiply(this.M));
+    put('pd_floor', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, map: vctTex(this.low ? 512 : 1024), color: 0xeeeeee, fog: false }), 'floor'), this.interior, new THREE.Matrix4().makeTranslation(0, 0.04, 0).multiply(this.M));
     put('pd_ceil', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, map: ceilTex(), color: 0xc2c4c6, fog: false }), 'ceil'), this.interior);
     put('pd_lights', new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.88, 1.8), fog: false }), this.interior);
     this.root.add(this.interior);
