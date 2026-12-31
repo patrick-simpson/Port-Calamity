@@ -18,6 +18,8 @@ const base = flag('base') || BASE, built = flag('built'), tryFile = flag('try'),
 const CH = JSON.parse(fs.readFileSync(path.join(HERE, 'changes.json'), 'utf8'));
 const near = (list, x, z) => list.some((s) => Math.hypot(s.x - x, s.z - z) <= s.r);
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Main Street's kerbs, where new lamp posts and bike hoops stand (nothing may be missing there).
+const STRIPS = [{ x0: 61.9, x1: 62.7, z0: -2062, z1: -1633 }, { x0: 77.3, x1: 78.1, z0: -2062, z1: -1633 }];
 let bad = 0, meant = 0;
 const fail = (s) => { if (++bad <= 40) console.log('  DIFFERS ' + s); };
 const note = (s) => { meant++; console.log('  meant   ' + s); };
@@ -65,7 +67,7 @@ if (built) {
     line({ walls: 'walls', things: 'trees, posts, lamps and benches one can walk into', trees: 'trees', doors: 'street doors', finds: 'shops to rent, machines, targets, docks, ducks, presents, sign sheets' }[k], A[k].length);
     const pos = (q) => k === 'walls' ? [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2] : k === 'doors' || k === 'things' ? [q[0], q[1]] : [q[1], q[2]];
     for (const [list, word] of [[less, 'no longer there'], [more, 'new']]) {
-      const ok = list.filter((q) => near(CH.sites, ...pos(q)) || (list === more && (CH.strips ?? []).some((s) => pos(q)[0] > s.x0 && pos(q)[0] < s.x1 && pos(q)[1] > s.z0 && pos(q)[1] < s.z1)) || (k === 'doors' && near(CH.moved.map((m) => ({ ...m, r: 4 })), ...pos(q))) || extra.some((l) => toOri(oriOf(l), ...pos(q)) < 3));
+      const ok = list.filter((q) => near(CH.sites, ...pos(q)) || (list === more && STRIPS.some((s) => pos(q)[0] > s.x0 && pos(q)[0] < s.x1 && pos(q)[1] > s.z0 && pos(q)[1] < s.z1)) || (k === 'doors' && near(CH.moved.map((m) => ({ ...m, r: 4 })), ...pos(q))) || extra.some((l) => toOri(oriOf(l), ...pos(q)) < 3));
       if (ok.length) note(`${ok.length} ${k} ${word} at the sites that changed`);
       for (const q of list) if (!ok.includes(q)) fail(`${k} ${word}: ${JSON.stringify(q)}`);
     }
