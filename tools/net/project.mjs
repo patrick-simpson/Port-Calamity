@@ -132,7 +132,7 @@ try {
   if (SHOTS) { await view(B, 182, 9, -1900, 240, 3, -1932); await sleep(900); await B.shot('stage1'); await B.page.evaluate(() => window.__game.view()); }
 
   // ── 4. C joins later ──
-  const C = await visitor('C', '', size);
+  const C = await visitor('C', 'bridge=0', size);
   await C.pin(true);
   n = await C.until((x) => x.status === 'online' && x.count === 3, 60000);
   const c4 = await wait(async () => { const x = await C.town(); return x.shown[1] === 5 ? x : null; }, 30000);
