@@ -57,7 +57,7 @@ const REWARD = 2500;
 const SQUARE_TREE = STREETS_NEW ? { x: 113, z: -1795 } : { x: 4, z: -1468 };  // the lawn west of the bandstand
 const TREE_H = 11.4, TREE_R = 4.3, TREE_Y0 = 1.2;
 
-const WARM = [1.0, 0.72, 0.38], COOL = [0.75, 0.85, 1.0];
+const WARM = [1.0, 0.72, 0.38], COOL = [0.75, 0.85, 1.0], ICE = [0.2, 0.26, 0.36];
 const MULTI = [[1, 0.12, 0.08], [0.1, 0.85, 0.2], [0.15, 0.35, 1], [1, 0.62, 0.05], [0.95, 0.2, 0.7]];
 const RED = [1, 0.08, 0.06], WHITE = [1, 0.95, 0.9], GOLDB = [1, 0.75, 0.25];
 
@@ -377,13 +377,18 @@ export class Christmas {
   private shops(sc: Scatter, green: Scatter, wreaths: Scatter): void {
     // Pardon's: the storefront runs along world z = PD.ZF from x = PD.XE west for PD.SW, facing north over the lot.
     const pz = PD.ZF - 0.4, py = groundAt(PD.XE - 10, PD.ZF - 3);
-    for (const [y, pal] of [[PD.SH + 0.1, MULTI], [PD.SOFFIT_Y + 0.15, [RED, WHITE, [0.1, 0.8, 0.2]]]] as [number, number[][]][])
-      string(sc, PD.XE, py + y, pz, PD.XE - PD.SW, py + y, pz, 0.35, y > 5 ? 0.2 : 0.12, 1.6, pal, 3);
+    // The entrance block stands out from the block wall and is taller, so its strings hang from its own cap and the red band over the glass.
+    const ez = PD.ZF - PD.SBZ - 0.22, ex = PD.XE - PD.SEW;
+    for (const [y, ey, pal] of [[PD.SH + 0.1, PD.SEH - 0.02, MULTI], [PD.SOFFIT_Y + 0.15, 3.88, [RED, WHITE, [0.1, 0.8, 0.2]]]] as [number, number, number[][]][]) {
+      string(sc, PD.XE, py + ey, ez, ex, py + ey, ez, 0.35, y > 5 ? 0.2 : 0.12, 1.6, pal, 3);
+      string(sc, ex, py + y, pz, PD.XE - PD.SW, py + y, pz, 0.35, y > 5 ? 0.2 : 0.12, 1.6, pal, 3);
+    }
+    // A small snowflake at each end of the name.
+    for (const x of [0.77, PD.SEW - 0.77]) this.snowflake(sc, PD.XE - x, py + 6.25, ez, 0.62, 0, 4, 0.06, ICE);
     for (const [a, b] of PD.DOORS) {
       const cx = PD.XE - (a + b) / 2;
-      this.snowflake(sc, cx, py + PD.SH + 2.1, pz - 0.3, 1.7, 0);
-      wreaths.add(cx, py + PD.SOFFIT_Y + 1.0, pz - 0.15, [1, 1, 1], 0.6);
-      for (let i = 0; i <= 30; i++) green.add(cx - 2 + 4 * (i / 30), py + PD.SOFFIT_Y + 0.35 - 0.35 * Math.sin(Math.PI * i / 30), pz - 0.2, [0.07, 0.25, 0.09], 0.12);
+      wreaths.add(cx, py + 4.2, ez - 0.02, [1, 1, 1], 0.6);
+      for (let i = 0; i <= 30; i++) green.add(cx - 2 + 4 * (i / 30), py + 3.8 - 0.35 * Math.sin(Math.PI * i / 30), ez, [0.07, 0.25, 0.09], 0.12);
     }
     // SpeedScan HQ: the canopy over the lobby door (model z 18.1, 8.5 m up), its two columns, the monument sign.
     const hy = groundAt(HQ.x, HQ.z + 20);
@@ -411,15 +416,15 @@ export class Christmas {
     string(sc, dlo.x + 0.4 * dsx, dgy + 4.2, dlo.z0, dlo.x + 0.4 * dsx, dgy + 4.2, dlo.z0 + dsz * dlo.W, 0.4, 0.35, 2.5, [WARM], 0);
   }
 
-  /** A six-armed snowflake of bulbs in the plane facing +Z (rot about y). */
-  private snowflake(sc: Scatter, x: number, y: number, z: number, r: number, rot: number): void {
-    const cx = Math.cos(rot), sx = Math.sin(rot), put = (u: number, v: number): void => sc.add(x + u * cx, y + v, z - u * sx, COOL, 0.085);
+  /** A six-armed snowflake of bulbs in the plane facing +Z (rot about y), `n` bulbs an arm. */
+  private snowflake(sc: Scatter, x: number, y: number, z: number, r: number, rot: number, n = 10, size = 0.085, col = COOL): void {
+    const cx = Math.cos(rot), sx = Math.sin(rot), put = (u: number, v: number): void => sc.add(x + u * cx, y + v, z - u * sx, col, size);
     for (let k = 0; k < 6; k++) {
       const a = (k / 6) * TAU, ca = Math.cos(a), sa = Math.sin(a);
-      for (let i = 1; i <= 10; i++) put(ca * r * i / 10, sa * r * i / 10);
+      for (let i = 1; i <= n; i++) put(ca * r * i / n, sa * r * i / n);
       for (const f of [0.5, 0.75]) for (const s of [-1, 1]) {
         const b = a + s * 0.75, bx = ca * r * f, by = sa * r * f;
-        for (let i = 1; i <= 3; i++) put(bx + Math.cos(b) * r * 0.1 * i, by + Math.sin(b) * r * 0.1 * i);
+        for (let i = 1; i <= (n < 10 ? 1 : 3); i++) put(bx + Math.cos(b) * r / n * i, by + Math.sin(b) * r / n * i);
       }
     }
     put(0, 0);
