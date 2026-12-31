@@ -10,13 +10,15 @@
 import * as THREE from 'three';
 import { URB } from './urbanDetail';
 import { SNOW_U } from './snowCover';
-import { CORRALS, LOT_LAMPS, PD, ROAD_SIGN } from './pardonsSite';
+import { CORRALS, LOT_LAMPS, PD, POSTS, ROAD_SIGN } from './pardonsSite';
+import { WALL_WASH } from './pardonsLot';
 
 const HEAD_V = '#include <common>\nvarying vec3 vP; varying vec3 vQ;';
 const BODY_V = '#include <begin_vertex>\nvP = position; vQ = normal;';
 const HEAD_F = /* glsl */ `#include <common>
 varying vec3 vP; varying vec3 vQ;
-uniform sampler2D uSheet; uniform float uNight; uniform vec2 uSnowAt;
+uniform sampler2D uSheet; uniform float uNight, uWet; uniform vec2 uSnowAt;
+${WALL_WASH}
 float pHash( float a, float b ) { return fract( sin( a * 127.1 + b * 311.7 ) * 43758.5453 ); }
 float pLine( float d, float w, float f ) { return ( 1.0 - smoothstep( w, w + f, d ) ) * min( 1.0, 2.0 * w / f ); }
 float pNear( float x, float per ) { return abs( fract( x / per + 0.5 ) - 0.5 ) * per; }`;
@@ -81,22 +83,43 @@ if ( fin == 1.0 ) {
   diffuseColor.rgb *= ( 1.0 - 0.45 * t ) * mix( 1.0, 0.72, smoothstep( 0.5, 0.78, s1.a ) ) * ( 0.88 + 0.26 * s2.b );
   diffuseColor.rgb *= mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.97, 1.0, 1.02 ), s2.a );
   // Every post stands in its own bit of shade; trailers leave their tyres in front of each door.
-  if ( vP.z > 4.9 && vP.z < 6.0 && vP.x < 22.6 ) diffuseColor.rgb *= 1.0 - 0.5 * smoothstep( 0.34, 0.13, length( vec2( pNear( vP.x - 1.1, 2.08 ), vP.z - 5.3 ) ) );
-  if ( vP.z < - 64.6 && flatOn ) diffuseColor.rgb *= 1.0 - 0.34 * smoothstep( 0.36, 0.1, abs( abs( pNear( vP.x - 59.0 + 0.12 * s1.a, 6.0 ) ) - 0.95 ) ) * float( abs( vP.x - 65.0 ) < 8.5 ) * ( 0.4 + s2.a );
+  if ( vP.z > 4.9 && vP.z < 6.0 && vP.x < 22.3 ) diffuseColor.rgb *= 1.0 - 0.5 * smoothstep( 0.34, 0.13, length( vec2( pNear( vP.x - ${POSTS.x0.toFixed(4)}, ${POSTS.step.toFixed(4)} ), vP.z - 5.3 ) ) );
+  if ( vP.z < - 64.6 && flatOn && abs( vP.x - 65.0 ) < 8.5 ) {
+    // (No door is used as much as the next, and nobody backs in twice on the same line.)
+    float bay = floor( ( vP.x - 56.0 ) / 6.0 ), much = 0.14 + 0.24 * pHash( bay, 2.0 ), drift = 0.5 * ( s1.a - 0.5 ) + 0.05 * ( vP.z + 64.6 ) * ( pHash( bay, 7.0 ) - 0.5 );
+    diffuseColor.rgb *= 1.0 - much * smoothstep( 0.42, 0.08, abs( pNear( vP.x - 59.0 + drift, 6.0 ) - 0.95 ) ) * smoothstep( - 73.6, - 67.0 - 4.0 * pHash( bay, 4.0 ), vP.z ) * ( 0.3 + 1.1 * s2.a );
+  }
   oR = 0.94 - 0.12 * s1.a;
   if ( flatOn && vP.y < 0.2 ) {
-    // Shovelled and salted: wet, with what the shovel missed; nothing at all under the canopy.
-    pdSnow = 0.45 * smoothstep( 0.55, 0.75, 0.6 * s1.a + 0.4 * s2.a ) * step( 0.0, max( vP.z - 3.0, max( vP.x - 23.05, - vP.x ) ) );
-    float w = smoothstep( 0.02, 0.3, uSnowAt.x ); diffuseColor.rgb *= 1.0 - 0.34 * w; oR *= 1.0 - 0.45 * w;
+    // Shovelled where people and trucks go, wet there, and the snow left along the wall and the kerb. How far into what the shovel
+    // left (metres); nothing under the canopy, everything round the east side, where nobody walks.
+    bool roofed = vP.z > 0.0 && vP.z < 3.05 && vP.x > - 0.05 && vP.x < 23.05;
+    if ( uSnowAt.x > 0.003 ) {
+      float left = vP.z < - 60.0 ? ( vP.x < 53.0 ? 0.3 : min( ( abs( vP.x - 65.0 ) < 9.0 ? pNear( vP.x - 59.0, 6.0 ) : 3.0 ) - 1.75, vP.z + 72.8 ) )
+        : vP.x < 0.0 && vP.z < 1.6 ? 1.5 : vP.x > 23.0 ? max( 0.85 - vP.z, vP.z - 3.05 ) : min( vP.z - 4.7, min( abs( vP.x - 5.0 ), abs( vP.x - 18.0 ) ) - 1.9 );
+      left += 1.5 * ( s1.a - 0.5 ) + 0.5 * ( s2.a - 0.5 );
+      pdSnow = roofed ? 0.0 : max( smoothstep( - 0.12, 0.3, left ), 0.42 * smoothstep( - 1.1, - 0.2, left ) );
+    }
+    float w = max( smoothstep( 0.02, 0.3, uSnowAt.x ), uWet ) * ( roofed ? 0.35 : 1.0 ), film = uWet * smoothstep( 0.42, 0.6, s1.a ) * ( roofed ? 0.0 : 1.0 );
+    diffuseColor.rgb *= 1.0 - 0.36 * w; oR *= 1.0 - 0.5 * w; oR = mix( oR, 0.07, film );
   }
-  if ( flatOn ) oB.xz = ( s2.rg - 0.5 ) * 0.55 * smoothstep( 0.02, 0.004, max( fq.x, fq.y ) );
+  if ( flatOn ) oB.xz = ( s2.rg - 0.5 ) * 0.55 * ( 1.0 - 0.85 * uWet ) * smoothstep( 0.02, 0.004, max( fq.x, fq.y ) );
 } else if ( fin == 6.0 ) {
   oM = 0.6; oR = 0.34 + 0.16 * s1.a;
 } else if ( fin == 7.0 ) {
-  // Roofing sheet: a lap every three metres, dried puddles.
-  float lap = pLine( pNear( vP.x + 0.6, 3.0 ), 0.03, fq.x );
-  diffuseColor.rgb *= ( 1.0 - 0.18 * lap ) * mix( 1.0, 0.7, smoothstep( 0.42, 0.72, s1.a ) ) * ( 0.9 + 0.2 * s2.b );
-  oR = 0.9;
+  // Roofing sheet in rolls, no two weathered alike, their laps gone black; newer squares over old leaks; rings where puddles
+  // dried round the drains; the paler pads people walk on to the units.
+  float roll = floor( ( vP.x + 0.6 ) / 3.0 ), z1 = vP.z + 13.0 * pHash( roll, 3.0 ), bit = floor( z1 / 15.0 );
+  float lap = max( pLine( pNear( vP.x + 0.6, 3.0 ), 0.045, fq.x ), pLine( pNear( z1, 15.0 ), 0.045, fq.y ) );
+  vec2 pc = floor( q / 9.0 ), pi2 = abs( q - ( pc + 0.5 ) * 9.0 + 2.0 * vec2( pHash( pc.x, pc.y ), pHash( pc.y, pc.x ) ) - 1.0 );
+  float patch1 = step( 0.72, pHash( pc.x + 3.0, pc.y ) ) * smoothstep( 0.04 + fq.x, 0.0, max( pi2.x - 1.3, pi2.y - 0.9 ) );
+  float pool = length( vec2( pNear( vP.x - 12.0, 23.0 ), pNear( vP.z + 16.0, 30.0 ) ) ) + 5.0 * ( s1.a - 0.5 );
+  float pads = float( vP.z < - 8.0 && vP.z > - 57.0 ) * smoothstep( 0.42 + fq.y, 0.42, abs( vP.z + 17.5 ) ) * step( 35.0, vP.x ) * step( vP.x, 72.0 ) * step( 0.08, fract( vP.x / 1.2 ) );
+  diffuseColor.rgb *= ( 0.8 + 0.34 * pHash( roll, bit ) ) * ( 1.0 - 0.45 * lap ) * mix( 1.0, 0.72, smoothstep( 0.42, 0.72, s1.a ) ) * ( 0.82 + 0.36 * s2.b );
+  diffuseColor.rgb *= ( 1.0 - 0.3 * smoothstep( 4.4, 2.6, pool ) ) * ( 1.0 + 0.3 * smoothstep( 0.5, 0.0, abs( pool - 4.6 ) ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.135, 0.14 ) * ( 0.8 + 0.4 * s2.b ), 0.75 * patch1 );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.42, 0.4 ) * ( 0.8 + 0.4 * s1.a ), 0.6 * pads );
+  oR = mix( 0.9, 0.12, uWet * smoothstep( 4.4, 3.4, pool ) );
 } else if ( fin == 8.0 ) {
   // A sectional door: ribs pressed in, a deeper joint between sections.
   float f = fq.y / 0.12, fade = smoothstep( 0.6, 0.15, f ), w = fract( vP.y / 0.12 ), joint = pLine( pNear( vP.y - 0.06, 0.6 ), 0.006, fq.y );
@@ -139,6 +162,13 @@ if ( fin == 1.0 ) {
   // The canopy's underside has its own lights thrown back at it off the walk.
   if ( vQ.y < - 0.5 && vP.z > 1.5 ) oE = diffuseColor.rgb * mix( 0.1, 0.34, uNight );
 }
+// Snow on the ledges, as it is seen from the ground: a ragged white edge over the front of every cap.
+if ( uSnowAt.x > 0.06 && ! flatOn && vQ.y > - 0.3 && ( fin == 9.0 && vP.y > 5.2 || fin == 1.0 && lum < 0.35 ) ) {
+  float cap = vP.y > 8.1 ? 8.71 : vP.y > 7.0 ? 8.05 : vP.y > 5.6 ? 6.85 : vP.y > 4.6 ? 5.51 : 4.42, down = cap - vP.y;
+  float lip = min( 1.0, 1.6 * uSnowAt.x ) * ( 0.04 + 0.12 * s2.a + 0.05 * s1.a ) * float( cap != 5.51 || vP.z < - 62.0 );
+  float on = smoothstep( 0.0, max( 0.012, fq.y ), lip - down ) * float( fin == 1.0 || abs( vP.z ) < 0.7 || vP.z < - 61.0 || vP.x < 0.1 || vP.x > 81.9 );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.78, 0.81, 0.87 ), on ); oE *= 1.0 - 0.9 * on; oR = mix( oR, 0.75, on ); oM *= 1.0 - on;
+}
 `;
 
 /** Block, laid by position: 0.4 x 0.2 m in running bond, 2.4 m a repeat; no two blocks quite the same grey however far it runs. */
@@ -147,15 +177,16 @@ diffuseColor.a = 1.0;
 float oR = 0.93, oM = 0.0; vec3 oE = vec3( 0.0 ), oB = vec3( 0.0 );
 bool side = abs( vQ.x ) > 0.5, own = vColor.a > 0.9;
 vec2 q = side ? vP.zy : vP.xy, fq = max( fwidth( q ), vec2( 1e-4 ) );
-vec4 t = texture2D( uBlock, q / 2.4 );
+// Every block is another block's picture (the sheet has 72), so no stretch of wall is like the next.
+float row = floor( q.y / 0.2 ), col = floor( q.x / 0.4 + 0.5 * mod( row, 2.0 ) ), one = pHash( col, row );
+vec4 t = textureGrad( uBlock, q / 2.4 + vec2( floor( one * 6.0 ), floor( fract( one * 37.0 ) * 6.0 ) ) / 6.0, dFdx( q ) / 2.4, dFdy( q ) / 2.4 );
 vec4 s1 = texture2D( uSheet, q * 0.047 );
 #ifdef LITE
 vec4 s2 = s1.aaaa;
 #else
 vec4 s2 = texture2D( uSheet, vec2( q.x * 0.31, q.y * 0.019 ) );
 #endif
-float row = floor( q.y / 0.2 ), top = own ? ${PD.SH.toFixed(1)} : vColor.a > 0.6 ? 7.9 : 5.4;
-float one = pHash( floor( q.x / 0.4 + 0.5 * mod( row, 2.0 ) ), row );
+float top = own ? ${PD.SH.toFixed(1)} : vColor.a > 0.6 ? 7.9 : 5.4;
 diffuseColor.rgb *= t.r * ( 1.0 + 0.13 * ( one - 0.5 ) * smoothstep( 0.22, 0.05, fq.x ) ) * ( 0.93 + 0.15 * s1.a );
 if ( own ) {
   // Two places painted over, by somebody with nearly the right grey.
@@ -173,26 +204,29 @@ float run = smoothstep( 0.45, 0.72, s2.a ) * smoothstep( reach, 0.0, down );
 diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.68, 0.68, 0.65 ), run ) * ( 1.0 - 0.3 * smoothstep( 0.42, 0.1, down ) );
 float foot = smoothstep( 0.35 + 0.9 * s2.a, 0.0, vP.y );
 diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.7, 0.66, 0.58 ), foot );
+if ( uSnowAt.x > 0.06 ) {
+  // Snow blown against the foot of the wall.
+  float on = smoothstep( 0.0, max( 0.03, fq.y ), min( 1.0, 1.5 * uSnowAt.x ) * ( 0.02 + 0.5 * s1.a * s1.a + 0.12 * s2.a ) - vP.y );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.74, 0.77, 0.83 ), on );
+}
 #ifndef LITE
 { vec2 b = ( t.gb - 0.5 ) * 1.5 * smoothstep( 0.05, 0.008, max( fq.x, fq.y ) ); oB = side ? vec3( 0.0, b.y, b.x ) : vec3( b.x, b.y, 0.0 ); }
 #endif
 // Night: what the wall lamps throw down the block.
 if ( uNight > 0.01 && ( own || vQ.z < - 0.5 ) && vColor.a < 0.6 == ( vP.z < - 63.0 ) ) {
   float per = own ? 12.0 : 6.0, dx = side ? vP.z + 4.0 : own ? vP.x - 4.0 : vP.x - 59.0, dy = ( own ? 5.05 : 4.8 ) - vP.y;
-  dx = pNear( dx, per );
-  float w = 0.3 + 0.5 * max( dy, 0.0 );
-  oE = diffuseColor.rgb * vec3( 1.0, 0.86, 0.66 ) * uNight * 1.5 * exp( - dx * dx / ( w * w ) ) * smoothstep( - 0.12, 0.3, dy ) / ( 1.0 + 0.28 * dy * dy );
+  oE = diffuseColor.rgb * wallWash( pNear( dx, per ), dy, uNight );
 }
 `;
 
-export interface OutU { uSheet: { value: THREE.Texture }; uNight: { value: number }; uHalo: { value: THREE.Texture }; uBlock: { value: THREE.Texture } }
+export interface OutU { uSheet: { value: THREE.Texture }; uNight: { value: number }; uWet: { value: number }; uHalo: { value: THREE.Texture }; uBlock: { value: THREE.Texture } }
 
 /** The painted, poured and galvanised parts ('out': pd_ext, pd_dock), or the block walls ('block': pd_cmu). */
 export function outside(kind: 'out' | 'block', m: THREE.MeshStandardMaterial, u: OutU, lite: boolean): THREE.MeshStandardMaterial {
   // (SNOW_SCALE: snowCover.ts asks it how much snow a pixel keeps.)
   m.defines = { ...(m.defines ?? {}), ...(lite ? { LITE: '' } : {}), ...(kind === 'out' ? { SNOW_SCALE: 'pdSnow' } : {}) };
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uSheet: u.uSheet, uNight: u.uNight, uSnowAt: SNOW_U }, kind === 'out' ? { uHalo: u.uHalo } : { uBlock: u.uBlock });
+    Object.assign(sh.uniforms, { uSheet: u.uSheet, uNight: u.uNight, uWet: u.uWet, uSnowAt: SNOW_U }, kind === 'out' ? { uHalo: u.uHalo } : { uBlock: u.uBlock });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', HEAD_V).replace('#include <begin_vertex>', BODY_V);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', HEAD_F + (kind === 'out' ? '\nuniform sampler2D uHalo;' : '\nuniform sampler2D uBlock;'))
       .replace('#include <color_fragment>', kind === 'out' ? OUT_F : BLOCK_F)
@@ -325,7 +359,7 @@ function drawWords(c: CanvasRenderingContext2D): void {
   c.save(); c.translate(512, 58); c.scale(1.12, 1); say('SURPLUS & SALVAGE', 0, 0, 104, HEAD, 900, '#fbfaf6', 900); c.restore();
   const V = '#f4f4f0';
   say('HOURS', 100, 136, 40, HEAD, 900, V); c.fillStyle = V; c.fillRect(14, 160, 172, 3);
-  [['Mon to Sat', '9 to 8'], ['Sunday', '9 to 5'], ['Holidays', 'Maybe']].forEach(([a, b], i) => { say(a, 16, 186 + i * 30, 25, SANS, 600, V, 110, 'left'); say(b, 184, 186 + i * 30, 25, SANS, 600, V, 70, 'right'); });
+  [['Days', 'Open'], ['Nights', 'Open'], ['Holidays', 'We tried']].forEach(([a, b], i) => { say(a, 16, 186 + i * 30, 25, SANS, 600, V, 110, 'left'); say(b, 184, 186 + i * 30, 25, SANS, 600, V, 70, 'right'); });
   c.fillRect(14, 266, 172, 2);
   ['No shirt, no shoes,', 'see aisle 13', 'Carts stay in the lot'].forEach((s, i) => say(s, 100, 288 + i * 25, 21, SANS, 500, V, 180));
   say('COME IN', 328, 141, 50, HEAD, 900, V, 230); say('EXIT ONLY', 328, 201, 50, HEAD, 900, V, 230);
@@ -344,7 +378,7 @@ function drawWords(c: CanvasRenderingContext2D): void {
   c.fillStyle = '#eceae2'; c.fillRect(456, 280, 120, 80); c.fillStyle = '#b3222a'; c.fillRect(456, 280, 120, 6); c.fillRect(456, 354, 120, 6);
   say('CARTS', 516, 308, 38, HEAD, 900, '#b3222a', 108); say('GO HERE', 516, 338, 26, HEAD, 900, '#2a2b2d', 108);
   ['A', 'B', 'C', 'D'].forEach((s, i) => { c.fillStyle = '#1f3f74'; c.fillRect(584 + i * 44, 280, 40, 40); say(s, 604 + i * 44, 302, 36, HEAD, 900, '#f4f2ea'); });
-  // The message board: loose letters on three tracks, put up by hand, some from another set.
+  // The message board: loose letters standing on their tracks, put up by hand, so never quite evenly spaced.
   [['NEW STUFF EVERY DAY', "PRICES YOU WON'T REGRET"], ['WE BOUGHT TOO MANY', 'COME GET YOURS']].forEach((lines, b) => {
     const x0 = b * 512, r = (n: number): number => { const v = Math.sin(n * 91.7 + b * 13) * 4375.5; return v - Math.floor(v); };
     c.fillStyle = 'rgba(90,88,80,0.35)'; for (const y of [370, 434, 442, 506]) c.fillRect(x0, y, 508, 2);
@@ -352,8 +386,8 @@ function drawWords(c: CanvasRenderingContext2D): void {
       c.font = `900 58px ${HEAD}`; const gap = 3, k = Math.min(1, 484 / (c.measureText(s).width + gap * s.length));
       let x = x0 + 254 - k * (c.measureText(s).width + gap * s.length) / 2;
       [...s].forEach((ch, i) => {
-        const w = c.measureText(ch).width; c.save(); c.translate(x + k * w / 2, 403 + l * 72 + 2 * r(i + l * 40)); c.rotate((r(i + 7 + l * 40) - 0.5) * 0.035); c.scale(k, 1);
-        say(ch, 0, 0, 58, HEAD, 900, r(i + 90 + l * 40) > 0.9 ? '#a8202a' : '#1b1c1e'); c.restore(); x += k * (w + gap);
+        const w = c.measureText(ch).width; c.save(); c.translate(x + k * w / 2 + 1.6 * (r(i + l * 40) - 0.5), 404 + l * 72); c.scale(k, 1);
+        say(ch, 0, 0, 58, HEAD, 900, '#1b1c1e'); c.restore(); x += k * (w + gap);
       });
     });
   });
@@ -388,8 +422,8 @@ export function words(anisotropy: number): { mesh: THREE.Mesh; night: (n: number
 }
 
 /** What the materials above read, before the block sheet and the letters' shape are ready. */
-export const outUniforms = (night: { value: number }): OutU => {
+export const outUniforms = (night: { value: number }, wet: { value: number }): OutU => {
   const px = new THREE.DataTexture(new Uint8Array([220, 128, 128, 255]), 1, 1); px.needsUpdate = true;
   const none = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); none.needsUpdate = true;
-  return { uSheet: URB.tex, uNight: night, uHalo: { value: none }, uBlock: { value: px } };
+  return { uSheet: URB.tex, uNight: night, uWet: wet, uHalo: { value: none }, uBlock: { value: px } };
 };

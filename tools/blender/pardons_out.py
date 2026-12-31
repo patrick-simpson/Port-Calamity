@@ -359,7 +359,8 @@ def walk(ext):
     kerb(W, W + 0.15, 4.0, Z + 4.05, (1, 0)); kerb(-1.5, -1.35, -SD, Z + 4.05, (-1, 0)); kerb(SW + 1.35, SW + 1.5, 0, 3.85, (1, 0))
     # The studded mats where the crossings meet the walk.
     for d0, d1 in DOORS: ext.grid(lambda x, z: (x, y + 0.008, z), [d0 - 0.4, d1 + 0.4], [Z + 2.55, Z + 3.2], 0xb98f2c, DOMES, (0, 1, 0))
-    for k in range(11): ext.tube(1.1 + k * 2.08, Z + 3.7, 0.15, y, 1.04, 0xb92026, SLEEVE, 14, dome=0.12)
+    # (The middle of each entrance falls between two of them; the same numbers as POSTS in pardonsSite.ts.)
+    for k in range(10): ext.tube(1.75 + k * 13 / 6, Z + 3.7, 0.15, y, 1.04, 0xb92026, SLEEVE, 14, dome=0.12)
 
 
 def walls(ext, cmu):

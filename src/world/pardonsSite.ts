@@ -25,6 +25,9 @@ export const PD = {
   YARD: { x0: -685, x1: -645, z1: -1078.5 },
 };
 
+/** The red posts along the front walk (store x): the middle of each entrance falls between two of them. */
+export const POSTS = { x0: 1.75, step: 13 / 6, n: 10 };
+
 export const pdWorld = (x: number, z: number): [number, number] => [PD.XE - x, PD.ZF - z];
 /** A store-frame rectangle as a world rectangle. */
 export const pdRect = (x0: number, z0: number, x1: number, z1: number): { x0: number; z0: number; x1: number; z1: number } =>

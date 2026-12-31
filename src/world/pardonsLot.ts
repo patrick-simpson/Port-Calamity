@@ -12,12 +12,33 @@ import { LOT_COLS, LOT_LAMPS, PD, STALL } from './pardonsSite';
 import { SNOW_U } from './snowCover';
 import { URB } from './urbanDetail';
 
+/** The light a wall lamp throws down the wall it hangs on: dx metres aside of it, dy below. Soft to its very end. */
+export const WALL_WASH = /* glsl */ `
+vec3 wallWash( float dx, float dy, float n ) {
+  float e = max( dy, 0.0 ), r2 = dx * dx + e * e + 0.4, c = e / sqrt( r2 );
+  return vec3( 1.0, 0.86, 0.66 ) * ( n * n * n * 2.6 * c * c * c / ( 0.6 + 0.34 * r2 ) );
+}`;
+
+/**
+ * What the lot's lamps lay on the ground at p (world x, z), worked out on the ground itself: it shows the paving, and it is the
+ * same from the road as from under the lamp. Two lamps count, the nearest and the next in its row; the rows are 47 m apart.
+ */
+const LAMPS = /* glsl */ `
+uniform float uNight, uWet;
+vec3 lotLamps( vec2 p, vec3 c ) {
+  float rx = p.x - ${PD.LOT.x0.toFixed(2)}, i = clamp( floor( ( rx - 9.25 ) / 18.5 ), 0.0, 3.0 ), u = rx - 18.5 * ( i + 1.0 ), s = u < 0.0 ? - 1.0 : 1.0;
+  float z = min( abs( p.y - ${LOT_LAMPS[0][1].toFixed(1)} ), abs( p.y - ${LOT_LAMPS[1][1].toFixed(1)} ) ), v = u - 18.5 * s, zz = z * z + 72.0;
+  float a = 72.0 / ( u * u + zz ), b = i + s < 0.0 || i + s > 3.0 ? 0.0 : 72.0 / ( v * v + zz );
+  vec3 l = c * vec3( 1.0, 0.94, 0.81 ) * ( uNight * uNight * 0.95 * ( a * a + b * b ) );
+  return l / ( 1.0 + 1.3 * l );
+}`;
+
 /**
  * The lot's paving, stalls and crossings, worked out by place (world metres): faded asphalt, sealed cracks, patches, oil
  * where cars stand, worn yellow paint ruled to a pixel's width at least so that it holds together far off. In snow the
  * lanes are ploughed to wet asphalt and the stalls keep theirs, but for the ones somebody has just left.
  */
-export function lotMaterial(lite: boolean): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+export function lotMaterial(lite: boolean, night: { value: number }, wetness: { value: number }): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
   // (It fills half the screen: phones get the plain matt light, which is a good deal cheaper and looks the same on asphalt.)
   const off = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 };
   const m = lite ? new THREE.MeshLambertMaterial(off) : new THREE.MeshStandardMaterial({ roughness: 0.95, ...off });
@@ -25,10 +46,10 @@ export function lotMaterial(lite: boolean): THREE.MeshStandardMaterial | THREE.M
   if (lite) m.defines = { ...(m.defines ?? {}), LITE: '' };
   m.userData.noSnow = true;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uSheet = URB.tex; sh.uniforms.uSnowAt = SNOW_U;
+    sh.uniforms.uSheet = URB.tex; sh.uniforms.uSnowAt = SNOW_U; sh.uniforms.uNight = night; sh.uniforms.uWet = wetness;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLot = position.xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vLot; uniform sampler2D uSheet; uniform vec2 uSnowAt;
+varying vec2 vLot; uniform sampler2D uSheet; uniform vec2 uSnowAt;${LAMPS}
 float lHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float lLine( float d, float w, float f ) { return ( 1.0 - smoothstep( w, w + f, d ) ) * min( 1.0, 2.0 * w / f ); }`)
       .replace('#include <map_fragment>', `
@@ -38,10 +59,15 @@ vec4 g = texture2D( uSheet, vLot / 20.0 ); float tone = g.r, soil = g.a, grit = 
 #else
 vec4 g = texture2D( uSheet, vLot / 1.7 ); float tone = texture2D( uSheet, vLot / 27.0 ).a, soil = texture2D( uSheet, vLot / 6.1 ).a, grit = g.b; vec2 lean = g.rg - 0.5;
 #endif
-vec3 tar = vec3( 0.142, 0.14, 0.134 ) * ${lite ? '1.5' : '1.0'} * ( 0.72 + 0.56 * tone ) * ( 0.62 + 0.76 * grit );
+vec3 tar = vec3( 0.142, 0.14, 0.134 ) * ${lite ? '1.5' : '1.0'} * ( 0.79 + 0.42 * tone ) * ( 0.6 + 0.8 * grit );
 vec2 cell = floor( vLot / vec2( 13.0, 17.0 ) ), in2 = vLot / vec2( 13.0, 17.0 ) - cell; float h = lHash( cell );
-float patched = h > 0.8 ? step( 0.22, in2.x ) * step( in2.x, 0.62 ) * step( 0.3, in2.y ) * step( in2.y, 0.55 + 0.3 * fract( h * 9.0 ) ) : 0.0;
-tar *= 1.0 - 0.3 * patched;
+if ( h > 0.8 ) {
+  // A repair: cut out by eye, a finer mix, gone nearly as grey as the rest, a bead of tar round it that has crept.
+  vec2 half2 = vec2( 2.6, 2.1 + 2.5 * fract( h * 9.0 ) ), pd2 = abs( ( in2 - vec2( 0.42, 0.5 ) ) * vec2( 13.0, 17.0 ) ) - half2 + 0.45;
+  float edge = length( max( pd2, 0.0 ) ) + min( max( pd2.x, pd2.y ), 0.0 ) - 0.45 + 0.3 * ( soil - 0.5 ) + 0.16 * ( g.a - 0.5 ), aa = max( w.x, w.y );
+  tar *= 1.0 - smoothstep( aa + 0.03, - aa - 0.03, edge ) * ( 0.1 + 0.16 * soil ) * ( 1.3 - 0.6 * grit );
+  tar *= 1.0 - 0.38 * lLine( abs( edge ), 0.012 + 0.05 * soil * g.a, aa );
+}
 // Cracks somebody has run a line of tar along: one way with the paving, and across it.
 float wob = 0.5 * ( soil - 0.5 ) + 0.16 * ( g.a - 0.5 );
 float a1 = vLot.x + 0.13 * sin( vLot.y * 0.31 ) + wob, a2 = vLot.y + 0.16 * sin( vLot.x * 0.27 + 1.0 ) + wob;
@@ -73,28 +99,47 @@ if ( uSnowAt.x > 0.003 ) {
   float e = deep - 0.25 + 1.5 * ( soil - 0.5 ) + 0.9 * ( g.a - 0.5 ) + 0.35 * ( grit - 0.5 );
   // (Deepest where two cars' noses meet; trodden and thin where one stood through the storm.)
   float keep = mix( - 0.62, 0.22, smoothstep( - 0.35, 0.45, e ) ) + 0.34 * smoothstep( 0.3, 3.2, e );
-  if ( at > 0.8 ) keep -= 0.95 * smoothstep( 1.75, 1.2, dx + 0.7 * ( g.a - 0.5 ) ) * smoothstep( 0.45, 0.33, abs( fract( sz ) - 0.5 ) + 0.1 * ( g.a - 0.5 ) );
+  if ( at > 0.84 ) {
+    vec2 car = vec2( dx / 2.5, abs( fract( sz ) - 0.5 ) / 0.42 ); car *= car;
+    keep -= ( 0.45 + 1.6 * ( at - 0.84 ) ) * smoothstep( 1.15, 0.35, sqrt( dot( car, car ) ) + 0.9 * ( soil - 0.5 ) + 0.7 * ( g.a - 0.5 ) );
+  }
   // (Two ruts where a car came and went.)
   else if ( at > 0.5 && row > 0.5 ) keep -= 0.5 * smoothstep( 0.17, 0.07, abs( abs( fract( sz ) - 0.5 + 0.12 * ( at - 0.65 ) + 0.05 * ( soil - 0.5 ) ) - 0.27 ) ) * ( 0.6 + 0.8 * g.a );
   keep += ( c - 0.6 ) * 0.8 + 0.8 * ( tone - 0.5 ) + 0.5 * ( soil - 0.5 ) + 0.4 * ( grit - 0.5 );
   snw = max( smoothstep( 0.0, 0.16, keep ), 0.3 * smoothstep( - 0.42, - 0.05, keep ) ) * some; wet = some * ( 1.0 - snw );
   vec3 pack = mix( vec3( 0.3, 0.295, 0.29 ), vec3( 0.6, 0.63, 0.68 ), smoothstep( 0.0, 0.6, keep - 0.25 * smoothstep( 0.9, 0.1, abs( e - 0.35 ) ) ) );
   diffuseColor.rgb = mix( diffuseColor.rgb * ( 1.0 - 0.4 * some ), pack * ( 0.62 + 0.4 * soil + 0.22 * grit + 0.14 * tone ), snw );
+}
+// Rain: all of it dark, and water standing where the paving has sunk.
+float film = 0.0;
+if ( uWet > 0.003 ) {
+  film = uWet * ( 1.0 - snw ) * smoothstep( 0.03, 0.12, ${lite ? '0.7 * tone + 0.3 * soil' : '0.65 * tone + 0.35 * soil'} - 0.62 + 0.06 * uWet );
+  diffuseColor.rgb *= 1.0 - uWet * ( 1.0 - snw ) * ( 0.34 + 0.2 * film ); wet = max( wet, uWet * ( 1.0 - snw ) );
 }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( mix( 0.96 - 0.1 * tone, 0.75, paint ) * ( 1.0 - 0.5 * wet ), 0.72, snw );')
-      .replace('#include <normal_fragment_maps>', lite ? '' : '{ vec2 b = lean * mix( 0.8, 0.5, max( snw, wet ) ) * smoothstep( 0.03, 0.006, max( w.x, w.y ) ); normal = normalize( normal + ( viewMatrix * vec4( b.x, 0.0, b.y, 0.0 ) ).xyz ); }');
+      .replace('#include <emissivemap_fragment>', 'if ( uNight > 0.01 ) totalEmissiveRadiance += lotLamps( vLot, diffuseColor.rgb );')
+      .replace('#include <opaque_fragment>', /* glsl */ `#ifdef USE_FOG
+if ( uWet > 0.003 ) {
+  // The water throws back the sky low down, which is the fog's colour: no picture to look up.
+  float fr = pow( 1.0 - saturate( dot( normalize( vViewPosition ), normalize( normal ) ) ), 5.0 );
+  outgoingLight = mix( outgoingLight, fogColor * 0.9, saturate( uWet * ( 1.0 - snw ) * fr * ${lite ? '0.4' : '0.3'} + film * ( 0.05 + 0.5 * fr ) ) );
+}
+#endif
+#include <opaque_fragment>`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( mix( mix( 0.96 - 0.1 * tone, 0.75, paint ) * ( 1.0 - 0.5 * wet ), 0.06, film ), 0.72, snw );')
+      .replace('#include <normal_fragment_maps>', lite ? '' : '{ vec2 b = lean * mix( 0.8, 0.5, max( snw, wet ) ) * ( 1.0 - 0.94 * film ) * smoothstep( 0.03, 0.006, max( w.x, w.y ) ); normal = normalize( normal + ( viewMatrix * vec4( b.x, 0.0, b.y, 0.0 ) ).xyz ); }');
   };
   m.customProgramCacheKey = () => 'pd-lot' + (lite ? '-lite' : '');
   return m;
 }
 
 /** The islands: a cast kerb and rough grass, told apart by which way is up and how high. */
-export function islandMaterial(Y: number, lite: boolean): THREE.MeshStandardMaterial {
+export function islandMaterial(Y: number, lite: boolean, night: { value: number }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uSheet = URB.tex;
+    sh.uniforms.uSheet = URB.tex; sh.uniforms.uNight = night; sh.uniforms.uWet = { value: 0 };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vH; uniform sampler2D uSheet;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vH; uniform sampler2D uSheet;' + LAMPS)
+      .replace('#include <emissivemap_fragment>', 'if ( uNight > 0.01 ) totalEmissiveRadiance += lotLamps( vH.xz, diffuseColor.rgb );')
       .replace('#include <color_fragment>', `
 vec4 i1 = texture2D( uSheet, vH.xz / 1.1 ), i2 = texture2D( uSheet, vH.xz / 4.7 );
 if ( vH.y > ${(Y + 0.165).toFixed(3)} ) {
@@ -110,7 +155,7 @@ if ( vH.y > ${(Y + 0.165).toFixed(3)} ) {
 }
 
 /** What the plough and the shovels left: a ridge on each island by the avenue, a collar round every lamp. World metres; show(cover) each frame. */
-export function snowHeaps(Y: number, lite: boolean): { mesh: THREE.Mesh; show: (cover: number) => void } {
+export function snowHeaps(Y: number, lite: boolean, night: { value: number }): { mesh: THREE.Mesh; show: (cover: number) => void } {
   let seed = 7; const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const lump = (x: number, z: number): number => 0.5 + 0.25 * Math.sin(x * 2.3 + z * 1.1) + 0.15 * Math.sin(x * 5.1 - z * 3.7) + 0.1 * Math.sin(z * 7.9 + x * 0.7);
   const heap = (nu: number, nv: number, round: boolean, at: (u: number, v: number) => [number, number, number]): THREE.BufferGeometry => {
@@ -134,14 +179,14 @@ export function snowHeaps(Y: number, lite: boolean): { mesh: THREE.Mesh; show: (
   for (const c of LOT_COLS) {
     if (c.kind !== 'D') continue;
     const mx = (c.x0 + c.x1) / 2 + (rnd() - 0.5), zc = STALL.z0 - 1.3, L = 4 + rnd(), W = 1.35, H = 0.75 + 0.35 * rnd();
-    parts.push(heap(lite ? 12 : 22, lite ? 5 : 8, false, (u, v) => {
+    parts.push(heap(lite ? 9 : 22, lite ? 4 : 8, false, (u, v) => {
       const a = u * 2 - 1, b = v * 2 - 1, x = mx + a * L, z = zc + b * W * (0.85 + 0.3 * lump(x * 0.8, 3));
       return [x, Math.max(0, (1 - a * a * a * a) * (1 - b * b) * H * (0.65 + 0.7 * lump(x, z)) + 0.14) - 0.02, z];
     }));
   }
   for (const [lx, lz] of LOT_LAMPS) {
     const R = 1 + 0.35 * rnd(), H = 0.26 + 0.16 * rnd(), o = rnd() * 6;
-    parts.push(heap(lite ? 9 : 14, lite ? 2 : 4, true, (u, v) => {
+    parts.push(heap(lite ? 7 : 14, lite ? 2 : 4, true, (u, v) => {
       const a = -u * Math.PI * 2, r = 0.28 + v * R * (0.75 + 0.5 * lump(Math.cos(a) + o, Math.sin(a)));
       const x = lx + Math.cos(a) * r, z = lz + Math.sin(a) * r;
       return [x, Math.max(-0.02, H * (1 - v * v) * (0.7 + 0.6 * lump(x, z)) - 0.02 * v), z];
@@ -149,15 +194,16 @@ export function snowHeaps(Y: number, lite: boolean): { mesh: THREE.Mesh; show: (
   }
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   m.userData.noSnow = true;
-  if (!lite) {
+  {
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.uSheet = URB.tex;
+      sh.uniforms.uSheet = URB.tex; sh.uniforms.uNight = night; sh.uniforms.uWet = { value: 0 };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = position;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vH; uniform sampler2D uSheet;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\nvec4 hs = texture2D( uSheet, ( vH.xz + vH.y * 0.7 ) / 1.3 ); diffuseColor.rgb *= 0.86 + 0.28 * hs.b;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vH; uniform sampler2D uSheet;' + LAMPS)
+        .replace('#include <emissivemap_fragment>', 'if ( uNight > 0.01 ) totalEmissiveRadiance += lotLamps( vH.xz, diffuseColor.rgb );');
+      if (!lite) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nvec4 hs = texture2D( uSheet, ( vH.xz + vH.y * 0.7 ) / 1.3 ); diffuseColor.rgb *= 0.86 + 0.28 * hs.b;')
         .replace('#include <normal_fragment_maps>', 'normal = normalize( normal + ( viewMatrix * vec4( hs.r - 0.5, 0.0, hs.g - 0.5, 0.0 ) ).xyz * 0.7 * smoothstep( 0.03, 0.006, fwidth( vH.x ) + fwidth( vH.z ) ) );');
     };
-    m.customProgramCacheKey = () => 'pd-heaps';
+    m.customProgramCacheKey = () => 'pd-heaps' + (lite ? '-lite' : '');
   }
   const mesh = new THREE.Mesh(mergeGeometries(parts), m);
   mesh.name = 'pardons-heaps'; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.visible = false;
@@ -190,7 +236,7 @@ export function farMaterial(map: THREE.Texture | null, night: { value: number })
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = night;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float uNight;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float uNight;' + WALL_WASH)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
 float lit = floor( vColor.a * 16.0 + 0.5 ), day = 1.0 - uNight; diffuseColor.a = 1.0; vec3 oE = vec3( 0.0 );
 if ( lit == 4.0 ) {
@@ -201,9 +247,9 @@ if ( lit == 4.0 ) {
 else if ( lit == 12.0 ) oE = diffuseColor.rgb * ( 0.14 * day + 0.85 * uNight );
 else if ( lit == 14.0 && uNight > 0.01 ) {
   bool dock = vP.z < - 63.0, end = vP.x < 0.01 || vP.x > ${(PD.SW - 0.01).toFixed(2)};
-  float per = dock ? 6.0 : 12.0, x = ( dock ? vP.x - 59.0 : end ? vP.z + 4.0 : vP.x - 4.0 ) / per, dy = ( dock ? 4.8 : 5.05 ) - vP.y, w = 0.3 + 0.5 * max( dy, 0.0 );
+  float per = dock ? 6.0 : 12.0, x = ( dock ? vP.x - 59.0 : end ? vP.z + 4.0 : vP.x - 4.0 ) / per, dy = ( dock ? 4.8 : 5.05 ) - vP.y;
   x = abs( fract( x + 0.5 ) - 0.5 ) * per;
-  oE = diffuseColor.rgb * vec3( 1.0, 0.86, 0.66 ) * uNight * 1.5 * exp( - x * x / ( w * w ) ) * smoothstep( - 0.12, 0.3, dy ) / ( 1.0 + 0.28 * dy * dy );
+  oE = diffuseColor.rgb * wallWash( x, dy, uNight );
 }`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += oE;');
   };
   m.customProgramCacheKey = () => 'pd-far';

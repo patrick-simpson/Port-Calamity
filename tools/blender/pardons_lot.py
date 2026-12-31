@@ -195,7 +195,7 @@ def far_store():
         s.face(yq(8.74, ux - 0.09, ux + 4.69, uz - 0.09, uz + 2.39), 0xaeb0ac, 0, up)
     K = 0xa09c93
     for x0, x1, z0, z1 in ((-1.5, W + 0.15, Z, Z + 4.2), (W, SW + 1.5, 0, 4.0), (-1.5, 0, -SD, Z), (A['x0'] - 1.0, A['x1'] + 0.6, zb - 9.0, zb)): s.face(yq(0.036, x0, x1, z0, z1), K, 0, up)
-    for k in range(11): s.tube(1.1 + k * 2.08, Z + 3.7, 0.15, 0.03, 1.12, 0xb92026, 0, 5)
+    for k in range(10): s.tube(1.75 + k * 13 / 6, Z + 3.7, 0.15, 0.03, 1.12, 0xb92026, 0, 5)
     s.tube(-1.6, 4.0, 0.06, 0, 9.5, 0xb4b7b9, 0, 3, top=False)
     fx, fy, fw, fh, *_ = REG['flag']
     for n in (1, -1):
