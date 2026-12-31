@@ -1,11 +1,12 @@
 // The end of the Settings page: the trailers and the release notes (src/ui/notes.ts, src/ui/promo.ts), single player.
 //
-//   node tools/notes/solo.mjs [--only=notes|trailers|start|phone|upright] [--shots=folder]
+//   node tools/notes/solo.mjs [--only=notes|trailers|early|start|phone|upright] [--shots=folder]
 //
 // notes     nothing fetched before it is asked for; a line that fails and one that works; the newest open, the rest under
 //           their months; keyboard and gamepad; markup in the file stays text; the running build's own news on top
 // trailers  two in the list (the second is the first's files under another name, here only): the right file and end card each
 //           time, sound and pause put back, skipped by key, tap and pad, a file that fails, two presses at once, nothing seen
+// early     skipped by key, click or tap before its file can play, on a line of several speeds: nothing is left over the game
 // start     ?promo=1 still plays the newest at the start and marks it; none of it for an automated browser otherwise
 // phone, upright   what is on the screen is big enough, inside it, and opens to a tap
 
@@ -43,7 +44,7 @@ if (want('notes')) {
   const t = await open('promo=0');
   let mode = 'block';
   const nasty = { releases: [{ date: '2026-12-30', title: 'Test <img src=x onerror="window.__bad=1"> title', items: ['<b>bold</b> & <script>window.__bad=1</script>'] }, { date: 'soon', title: 'No date', items: ['x'] }, null, ...FILE.slice(1)] };
-  await t.page.route(/notes\.json/, (r) => mode === 'block' ? r.abort() : mode === 'nasty' ? r.fulfill({ json: nasty }) : r.continue());
+  await t.page.route(/notes\.json/, (r) => mode === 'block' ? r.abort() : mode === 'nasty' ? r.fulfill({ json: nasty }) : mode === 'slow' ? sleep(900).then(() => r.continue()) : r.continue());
   await t.settings();
   await sleep(300);
   check(t.asked.length === 0, 'notes: nothing fetched by opening Settings', t.asked.join(' '));
@@ -76,6 +77,12 @@ if (want('notes')) {
   await t.page.evaluate(() => document.querySelector('[data-set="invertY"]').click());
   await t.page.evaluate(() => document.querySelector('[data-set="invertY"]').click());
   check(await t.page.evaluate(() => document.querySelectorAll('.nt-one .nt-items').length === 1 && document.querySelectorAll('#mn-notes').length === 1), 'notes: still as she left it after another setting changed');
+  // The two buttons at the top of the page go there.
+  for (const id of ['mn-trailers', 'mn-notes']) {
+    await t.page.evaluate(() => { document.querySelector('.mn-pane.on').scrollTop = 0; });
+    await t.page.click(`[data-set="jump"][data-v="${id}"]`);
+    check(await t.page.evaluate((id) => { const e = document.getElementById(id), p = document.querySelector('.mn-pane.on').getBoundingClientRect(), b = e.querySelector('h3').getBoundingClientRect(); return b.top >= p.top - 1 && b.bottom <= p.bottom && e.contains(document.activeElement); }, id), `notes: the button at the top of Settings goes to ${id}`);
+  }
   // The gamepad walks down onto the page's buttons and A shuts and opens.
   await padIn(t);
   await t.page.focus('.nt-show');
@@ -86,6 +93,17 @@ if (want('notes')) {
   await t.page.evaluate(() => { window.__pad.axes[3] = 1; }); const y0 = await t.page.evaluate(() => document.querySelector('.mn-pane.on').scrollTop); await sleep(200);
   await t.page.evaluate(() => { window.__pad.axes[3] = 0; });
   check(await t.page.evaluate(() => document.querySelector('.mn-pane.on').scrollTop) > y0, 'notes: the right stick scrolls it');
+  // A slow line: the page stays where she has gone meanwhile, and goes to the notes if she waited.
+  for (const away of [true, false]) {
+    mode = 'slow';
+    await t.page.evaluate(() => { const n = window.__game.game.todo.menu.notes; n.all = null; if (n.on) n.show.click(); });
+    await t.see('.nt-show', 'end');
+    await t.page.click('.nt-show');
+    if (away) await t.page.evaluate(() => { document.querySelector('.mn-pane.on').scrollTop = 0; });
+    await t.page.waitForSelector('.nt-new', { state: 'attached' }); await sleep(100);
+    const at = await t.page.evaluate(() => { const p = document.querySelector('.mn-pane.on'); return { top: p.scrollTop, off: document.querySelector('.nt-new').getBoundingClientRect().top < p.getBoundingClientRect().bottom }; });
+    check(away ? at.top === 0 : at.off, away ? 'notes: come late, they do not pull her back' : 'notes: come late, they are in sight if she waited', JSON.stringify(at));
+  }
   // Words are words.
   mode = 'nasty';
   const w = await t.page.evaluate(async (file) => {
@@ -201,6 +219,62 @@ if (want('trailers')) {
   check(await t.game(async (g) => { const a = g.game.time; await new Promise((r) => setTimeout(r, 400)); return g.game.time > a; }), 'trailers: and the game runs');
   check(others(t).length === 0, 'trailers: no page errors', others(t).slice(0, 3).join(' | '));
   await t.close();
+}
+
+/**
+ * Skipped before it can play. The files wait `late` ms; the skip comes `gap` ms after the start, so the file turns up
+ * before, during and after the layer's fade. Then nothing may be on the page, and no video left running.
+ */
+async function early(t, name, start, skip, at) {
+  await t.game((g) => g.freeze(false));
+  let late = 0;
+  await t.page.route(/\/promo\//, async (r) => { await sleep(late); await r.continue().catch(() => {}); });
+  // Every video there is, on the page or off it.
+  await t.page.evaluate(() => { const make = document.createElement.bind(document); window.__vids = []; document.createElement = (n, o) => { const e = make(n, o); if (n === 'video') window.__vids.push(e); return e; }; });
+  const bad = [];
+  let before = 0;
+  for (const [l, gap] of [[0, 30], [0, 60], [0, 120], [100, 30], [200, 60], [350, 60], [700, 60]]) {
+    late = l;
+    await start(); await sleep(gap);
+    if (await t.page.evaluate(() => { const v = document.querySelector('.pr-root video'); return !!v && v.readyState < 3; })) before++;
+    await skip(); await sleep(1300);
+    const s = await on(t), left = await t.page.evaluate(() => window.__vids.filter((v) => !v.paused).length);
+    if (s.open || s.n || s.frozen || left) bad.push(JSON.stringify({ l, gap, open: s.open, layers: s.n, frozen: s.frozen, left }));
+    if (s.n) await t.page.evaluate(() => { for (const e of document.querySelectorAll('.pr-root')) e.remove(); for (const v of window.__vids) v.pause(); });
+  }
+  check(before > 2, `${name}: skipped before the file could play`, `${before} of 7`);
+  check(bad.length === 0, `${name}: and nothing is left over the game`, bad.join(' '));
+  check(await t.page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#menu'), at), `${name}: a press reaches the menu again`);
+}
+
+if (want('early')) {
+  const t = await open('promo=0');
+  await t.settings(); await t.see('#mn-trailers', 'center');
+  const mid = await t.page.evaluate(() => { const b = document.querySelector('[data-trailer]').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; });
+  await early(t, 'early, two clicks', () => t.page.mouse.click(...mid), () => t.page.mouse.click(...mid), mid);
+  check(others(t).length === 0, 'early: no page errors', others(t).slice(0, 3).join(' | '));
+  await t.close();
+  const p = await open('promo=0', { mobile: true, width: 844, height: 390 });
+  await p.game((g) => { g.game.input.touch = true; });
+  await p.settings(); await p.see('#mn-trailers', 'center');
+  const at = await p.page.evaluate(() => { const b = document.querySelector('[data-trailer]').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; });
+  await early(p, 'early, two taps', () => p.page.touchscreen.tap(...at), () => p.page.touchscreen.tap(...at), at);
+  await p.close();
+  // At the start: the file is still on its way when the game begins, and a key passes it up.
+  const u = await open('promo=1', { start: false });
+  await u.page.waitForFunction(() => window.__game.boot.playableAt > 0, null, { timeout: 120000 });
+  let go;
+  const held = new Promise((r) => { go = r; });
+  await u.page.route(/\/promo\//, async (r) => { await held; await r.continue().catch(() => {}); });
+  await u.page.evaluate(() => { const p = window.__game.promo; p.free(p.ready); p.ready = null; });
+  await u.page.keyboard.press('Space');
+  let s = await until(u, (s) => s.open);
+  check(s.open && s.frozen, 'early, start: the game waits for the file');
+  await u.page.keyboard.press('Space'); go(); await sleep(1500);
+  s = await on(u);
+  check(!s.open && !s.n && !s.frozen && await u.game((g) => g.game.state) === 'play', 'early, start: a key passes it up, and the game is on with nothing over it', JSON.stringify(s));
+  check(await u.page.evaluate(() => localStorage.getItem('pc-promo-seen')) === null, 'early, start: it is offered again next time');
+  await u.close();
 }
 
 if (want('start')) {
