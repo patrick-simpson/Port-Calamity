@@ -626,16 +626,16 @@ def po(lod):
             with m.at(turn(CX, 0, CZ, a + 22.5)): m.outframe(-0.55, 0.55, 10.15, 10.65, 5.38, 5.47, 0.09, 'stone'); m.pane(-0.55, 0.55, 10.15, 10.65, 5.452, a in (0, 315, 45)); m.box(-0.02, 0.02, 10.15, 10.65, 5.45, 5.465, WHITE, 1.0, skip='ktb')
     m.lathe(CX, CZ, [(5.45, 10.9), (5.55, 10.93), (5.75, 11.0), (5.75, 11.1), (5.82, 11.16), (5.82, 11.22), (5.3, 11.24), (5.3, 11.42), (4.9, 11.45), (4.9, 11.6)] if lod < 2 else [(5.45, 10.95), (5.8, 11.1), (5.3, 11.4), (4.9, 11.6)], 'stone', n)
     dm = [(4.9 * cos(t), 11.6 + 1.15 * sin(t)) for t in [radians(q) for q in ((0, 14, 28, 42, 56, 68, 78) if L0 else (0, 25, 50, 77))]]; m.lathe(CX, CZ, dm, 'stone', n, col=COPPER)
-    y = 12.66
+    y = 12.66; lh = 1.1                                                                                       # the lantern: tall and slim, eight columns
     m.lathe(CX, CZ, [(1.12, y - 0.1), (1.12, y + 0.2), (1.0, y + 0.24), (1.0, y + 0.42), (0.0, y + 0.42)], 'stone', (24, 12, 8)[lod])
     if lod < 2:
         with m.small():
             for i in range(8):
-                a = radians(i * 45 + 22.5); x, z = CX + 0.74 * sin(a), CZ + 0.74 * cos(a); m.lathe(x, z, [(0.12, y + 0.42), (0.12, y + 0.5), (0.085, y + 0.54), (0.072, y + 1.72), (0.12, y + 1.84), (0.12, y + 1.9)], 'stone', (10, 5)[lod])
-        m.lathe(CX, CZ, [(0.42, y + 0.42), (0.42, y + 1.9)], 'stone', (12, 6)[lod], col=(0.6,) * 3)
-    else: m.lathe(CX, CZ, [(0.7, y + 0.42), (0.7, y + 1.9)], 'stone', 6)
-    m.lathe(CX, CZ, [(0.0, y + 1.9), (0.88, y + 1.9), (0.88, y + 2.12), (0.96, y + 2.15), (1.06, y + 2.24), (1.06, y + 2.32), (0.8, y + 2.36), (0.72, y + 2.5), (0.4, y + 2.68), (0.2, y + 2.72), (0.17, y + 2.86)] if lod < 2 else [(0.0, y + 1.9), (0.95, y + 1.9), (1.06, y + 2.3), (0.2, y + 2.75)], 'stone', (24, 12, 6)[lod])
-    eagle(m, y + 2.84)
+                a = radians(i * 45 + 22.5); x, z = CX + 0.74 * sin(a), CZ + 0.74 * cos(a); m.lathe(x, z, [(0.12, y + 0.42), (0.12, y + 0.5), (0.1, y + 0.54), (0.085, y + 1.72 + lh), (0.12, y + 1.84 + lh), (0.12, y + 1.9 + lh)], 'stone', (10, 5)[lod])
+        m.lathe(CX, CZ, [(0.42, y + 0.42), (0.42, y + 1.9 + lh)], 'stone', (12, 6)[lod], col=(0.6,) * 3)
+    else: m.lathe(CX, CZ, [(0.7, y + 0.42), (0.7, y + 1.9 + lh)], 'stone', 6)
+    m.lathe(CX, CZ, [(0.0, y + 1.9 + lh), (0.88, y + 1.9 + lh), (0.88, y + 2.12 + lh), (0.96, y + 2.15 + lh), (1.06, y + 2.24 + lh), (1.06, y + 2.32 + lh), (0.8, y + 2.36 + lh), (0.72, y + 2.5 + lh), (0.4, y + 2.68 + lh), (0.2, y + 2.72 + lh), (0.17, y + 2.86 + lh)] if lod < 2 else [(0.0, y + 1.9 + lh), (0.95, y + 1.9 + lh), (1.06, y + 2.3 + lh), (0.2, y + 2.75 + lh)], 'stone', (24, 12, 6)[lod])
+    eagle(m, y + 2.84 + lh)
     # iron: rails up the steps, railings behind the cheeks, two lamps
     if L0:
         for a in (-14, 14):
@@ -777,7 +777,7 @@ def ho(lod):
                 if h[0] > x:
                     with m.small(): m.qz(x, h[0], y - 0.02, y + 0.02, 0.004, 0x8d8679)
                 x = h[1]
-    lits = {(2, 5): True, (7, 10): False, (21, 24): True}
+    lits = {(2, 5): True, (7, 10): True, (21, 24): True}
     for a, b in slots: slot(m, a, b, lits[(a, b)])
     for i, (a, b) in enumerate(f2): hwin(m, a * P_, b * P_, 5.75, 7.95, lit=i in (0, 3), rows=(6.35,), lits=(i in (0, 3),))
     for f, xs in up.items():
@@ -789,14 +789,14 @@ def ho(lod):
         m.qz(E0 - 0.5, E1 + 0.5, -0.2, EH + 0.3, -dp - 0.05, BLACK); m.qz(0.5, HW - 0.5, -0.2, 8.0, -0.45, BLACK)
         m.qz(E0, E1, 0, EH, 0.02, BLACK, 1.0)
         for i in range(4): m.pane(E0 + w * i / 4 + 0.05, E0 + w * (i + 1) / 4 - 0.05, 0.1, EH - 0.1, 0.05, True)
-        m.pane(E0, E1, 4.12, 4.95, 0.05, True)
+        m.pane(E0, E1, 4.12, 4.95, 0.05, False)                                # dark, so the lit name in front of it can be read
     else:
         z = -dp; m.qz(E0 - 0.1, E1 + 0.1, -0.15, EH + 0.15, z - 0.03, BLACK, 1.0)
         for x, n in ((E0, (1, 0, 0)), (E1, (-1, 0, 0))): m.poly([(x, -0.02, 0), (x, -0.02, z), (x, EH, z), (x, EH, 0)], 'wood', n, [(-0.02 * 1, 0), (-0.02, dp), (EH, dp), (EH, 0)], 1.0)
         m.qz(E0, E1, EH - 0.01, 3.76, 0.003, 'wood', 1.0)
         m.poly([(E0, EH - 0.01, 0), (E1, EH - 0.01, 0), (E1, EH - 0.01, z), (E0, EH - 0.01, z)], 'wood', (0, -1, 0), [(E0, 0), (E1, 0), (E1, dp), (E0, dp)], 1.0)
         m.poly([(E0, 0.012, 0.02), (E1, 0.012, 0.02), (E1, 0.012, z), (E0, 0.012, z)], 'granite', (0, 1, 0), col=(0.45, 0.45, 0.46))
-        m.reveal(E0, E1, 4.12, 4.95, 0.3, 'stone', skip=''); m.pane(E0 + 0.03, E1 - 0.03, 4.15, 4.92, -0.28, True); m.frame(E0, E1, 4.12, 4.95, -0.28, -0.18, 0.06, BLACK, flat=lod == 1)
+        m.reveal(E0, E1, 4.12, 4.95, 0.3, 'stone', skip=''); m.pane(E0 + 0.03, E1 - 0.03, 4.15, 4.92, -0.28, False); m.frame(E0, E1, 4.12, 4.95, -0.28, -0.18, 0.06, BLACK, flat=lod == 1)
         for i in range(1, 7): m.box(E0 + w * i / 7 - 0.025, E0 + w * i / 7 + 0.025, 4.16, 4.92, -0.28, -0.19, BLACK, 1.0, skip='ktb')
         dc = 14.8; cuts = [E0, 13.55, 13.85, 15.75, 16.05, E1]                                                                # side light, post, doors, post, side light
         for i, (a, b) in enumerate(((E0, 13.75), (15.85, E1))):
@@ -820,10 +820,12 @@ def ho(lod):
             for x in (c0 + 1.3, c0 + 2.85, (c0 + c1) / 2, c1 - 2.85, c1 - 1.3):
                 for zz in (0.6, 1.6): m.lathe(x, zz, [(0.0, yb - 0.005), (0.085, yb - 0.005)], LAMP, (12, 6)[lod], a=0.92)
             for x in (c0 + 1.2, c1 - 1.2): m.bar((x, yt, o - 0.35), (x, 6.2, 0.02), 0.03); m.box(x - 0.07, x + 0.07, 6.08, 6.3, 0, 0.03, BLACK, 1.0)
-        text(m, 'STILLWOOD', 0.52, Matrix.Translation(((c0 + c1) / 2, yt + 0.03, o - 0.12)), LAMP, 0.92, 0.05 if L0 else 0.0, 2 if L0 else 1, side=0x2a2b2c)
-        with m.small(): m.box(E0 + 0.6, E1 - 0.6, yt, yt + 0.035, o - 0.16, o - 0.1, BLACK, 1.0)
+        text(m, 'STILLWOOD', 0.52, Matrix.Translation(((c0 + c1) / 2, yt + 0.13, o - 0.09)), LAMP, 0.92, 0.05 if L0 else 0.0, 2 if L0 else 1, side=0x2a2b2c)
+        with m.small():                                                                                    # a rail on short feet carries the letters clear of the canopy's edge
+            m.box(E0 + 0.6, E1 - 0.6, yt + 0.1, yt + 0.13, o - 0.12, o - 0.05, BLACK, 1.0)
+            for i in range(5): x = E0 + 0.7 + (w - 1.4) * i / 4; m.box(x - 0.02, x + 0.02, yt, yt + 0.1, o - 0.11, o - 0.07, BLACK, 1.0, skip='tb')
     else:
-        m.qz(c0 + 1.3, c1 - 1.3, yt + 0.03, yt + 0.5, o - 0.1, 0xb8ac94)
+        m.qz(c0 + 1.3, c1 - 1.3, yt + 0.13, yt + 0.6, o - 0.07, 0xb8ac94)
     # the restaurant: a run of glass, its own door and sign box
     xs = [G0, 25.92, 27.36, *[27.36 + 2.28 * i for i in range(1, 5)]]
     if lod == 2:
@@ -1388,10 +1390,20 @@ def write_glb(obs, path):
         c = np.zeros(nl * 4, np.float32); me.color_attributes['Col'].data.foreach_get('color', c); c = c.reshape(-1, 4)
         g = lambda a: np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1)
         P, N = g(co), g(no); N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9); U = uv('uv'); A = uv('AO') if 'AO' in me.uv_layers else np.full((nl, 2), (0.004, 0.996), np.float32); C = (np.clip(c, 0, 1) * 65535 + 0.5).astype(np.uint16)
-        key = np.concatenate([np.round(P * 5000), np.round(N * 500), np.round(U * 1e5), np.round(A * 1e5), C], 1).astype(np.int64); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.ravel()
+        # Strips tile sideways, so each piece starts within the sheet's first turn; steps of 1/16384 and the atlas in 16 bits pack far smaller.
+        ls_ = np.zeros(len(me.polygons), np.int32); me.polygons.foreach_get('loop_start', ls_); lt = np.zeros(len(ls_), np.int32); me.polygons.foreach_get('loop_total', lt)
+        poly = np.repeat(np.arange(len(ls_)), lt); vk = np.unique(np.concatenate([vi[:, None], np.round(U * 1e4)], 1).astype(np.int64), axis=0, return_inverse=True)[1].ravel()
+        lab = poly.copy()
+        for _ in range(400):                                                                                  # faces that share a corner and its place on the sheet move together
+            m1 = np.full(vk.max() + 1, nl); np.minimum.at(m1, vk, lab); m2 = np.full(len(ls_), nl); np.minimum.at(m2, poly, m1[vk]); new = m2[poly]
+            if (new == lab).all(): break
+            lab = new
+        lo = np.full(len(ls_), 1e9); np.minimum.at(lo, lab, U[:, 0]); U[:, 0] -= np.floor(lo[lab] + 1e-4); U = (np.round(U * 16384) / 16384).astype(np.float32)
+        A = (np.clip(A, 0, 1) * 65535 + 0.5).astype(np.uint16)
+        key = np.concatenate([np.round(P * 5000), np.round(N * 500), np.round(U * 1e5), A, C], 1).astype(np.int64); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.ravel()
         idx = inv[T].reshape(-1, 3); idx = idx[(idx[:, 0] != idx[:, 1]) & (idx[:, 1] != idx[:, 2]) & (idx[:, 0] != idx[:, 2])].astype(np.uint32)
-        at = dict(POSITION=add(P[first].astype(np.float32), 5126, 'VEC3', mm=True), NORMAL=add(N[first].astype(np.float32), 5126, 'VEC3'), TEXCOORD_0=add(U[first], 5126, 'VEC2'), TEXCOORD_1=add(A[first], 5126, 'VEC2'), COLOR_0=add(C[first], 5123, 'VEC4', True))
-        meshes.append(dict(name=ob.name, primitives=[dict(attributes=at, indices=add(idx.reshape(-1), 5125, 'SCALAR', target=34963), material=0)])); nodes.append(dict(name=ob.name, mesh=len(meshes) - 1)); st[ob.name] = (len(idx), len(first))
+        at = dict(POSITION=add(P[first].astype(np.float32), 5126, 'VEC3', mm=True), NORMAL=add(N[first].astype(np.float32), 5126, 'VEC3'), TEXCOORD_0=add(U[first], 5126, 'VEC2'), TEXCOORD_1=add(A[first], 5123, 'VEC2', True), COLOR_0=add(C[first], 5123, 'VEC4', True))
+        meshes.append(dict(name=ob.name, primitives=[dict(attributes=at, indices=add(idx.reshape(-1).astype(np.uint16) if len(first) < 65536 else idx.reshape(-1), 5123 if len(first) < 65536 else 5125, 'SCALAR', target=34963), material=0)])); nodes.append(dict(name=ob.name, mesh=len(meshes) - 1)); st[ob.name] = (len(idx), len(first))
     J = dict(asset=dict(version='2.0', generator='downtown2.py'), scene=0, scenes=[dict(nodes=list(range(len(nodes))))], nodes=nodes, meshes=meshes, materials=[dict(name='downtown2', pbrMetallicRoughness=dict(metallicFactor=0.0, roughnessFactor=0.9))], accessors=acc, bufferViews=views, buffers=[dict(byteLength=off)])
     j = json.dumps(J, separators=(',', ':')).encode(); j += b' ' * (-len(j) % 4); b = b''.join(chunks)
     with open(path, 'wb') as f: f.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack('<II', len(j), 0x4E4F534A) + j + struct.pack('<II', len(b), 0x004E4942) + b)

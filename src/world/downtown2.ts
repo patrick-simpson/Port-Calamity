@@ -100,6 +100,9 @@ function material(level: number, low: boolean, c: THREE.Texture | null, n: THREE
 export class Downtown2 {
   readonly group = new THREE.Group();
   private state: 'idle' | 'loading' | 'done' = 'idle';
+  private tries = 0;
+  private again = 0;                                                                 // when to ask for the file once more
+  private plain: THREE.Group | null = null;
   private low: boolean;
   private mats: THREE.MeshStandardMaterial[] = [];
   private shown = true;
@@ -171,6 +174,7 @@ export class Downtown2 {
     const box = (x0: number, x1: number, z0: number, z1: number, t: number, foot = y - 1): void => { c.addBox(X(z0), Z(x0), X(z1), Z(x1), t, foot); };
     // The front stands back 1.35 m at the entrance: the doors are under cover.
     box(0, 11.52, -D, 0, top); box(18.24, W, -D, 0, top); box(11.52, 18.24, -D, -1.35, top); box(11.52, 18.24, -1.4, 0, top, y + 3.7);
+    box(11.52, 18.24, -1.35, 0, y);                                                   // its floor is level with the sidewalk; the lot under it is lower
     box(11.2, 18.5, 0, 2.3, y + 4.04, y + 3.7);
     let i = 0;
     for (const [x, w] of [[1.46, 1.5], [19.2, 1.5], [30.8, 1.9], [35.3, 1.9]]) {
@@ -196,7 +200,7 @@ export class Downtown2 {
 
   update(): void {
     const cam = this.game.camera.getWorldPosition(this.cam);
-    if (this.state === 'idle' && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; void this.load(); }
+    if (this.state === 'idle' && performance.now() >= this.again && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; this.load().catch(() => this.missing()); }
     const see = cam.z < -975 + this.game.quality.drawDist + 60;
     if (see !== this.shown) { this.shown = see; this.group.visible = see; }
     const env = this.env();
@@ -205,17 +209,45 @@ export class Downtown2 {
 
   setNight(n: number): void { NIGHT.value = n; }
 
+  /** The file did not come: plain blocks where the walls are, so nobody walks into nothing, and another try in a while. */
+  private missing(): void {
+    this.state = 'idle';
+    this.again = performance.now() + Math.min(60000, 5000 * 2 ** this.tries++);
+    if (this.plain) return;
+    this.plain = new THREE.Group();
+    this.plain.name = 'downtown2-plain';
+    // Left, right, back, front, top in each building's own frame, and a colour.
+    const B: [string, number, number, number, number, number, number][] = [
+      ['po', -14, 14, -22, 0, 10.14, 0xc0b7a4], ['po', -12.8, 12.8, -34, -22, 7.8, 0xc0b7a4], ['po', -5.5, 5.5, 0, 3.9, 10.9, 0xc0b7a4], ['ho', 0, 38.4, -24, 0, 16.12, 0xd0c7b7],
+      ['ar', 0, 43.2, -22, 0, 12.44, 0xa35e49], ['dm', 0, 51, -11, 0, 17.7, 0x9c5d48],
+    ];
+    for (const [k, x0, x1, z0, z1, h, color] of B) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h + 0.3, z1 - z0).translate((x0 + x1) / 2, h / 2 - 0.15, (z0 + z1) / 2), new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
+      m.applyMatrix4(this.at[k]); m.castShadow = m.receiveShadow = true;
+      this.plain.add(m);
+    }
+    this.group.add(this.plain);
+  }
+
+  private clearPlain(): void {
+    if (!this.plain) return;
+    this.group.remove(this.plain);
+    for (const o of this.plain.children as THREE.Mesh[]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+    this.plain = null;
+  }
+
   private async load(): Promise<void> {
     const low = this.low;
     const half = low || this.game.quality.lean;
     const [buf, col, nrm, ao, ao2] = await Promise.all([
-      assets.bytes(low ? 'models/downtown2_far.glb' : 'models/downtown2.glb'),
+      // (A file that failed is remembered as failed under its name, so each new try asks under another.)
+      assets.bytes((low ? 'models/downtown2_far.glb' : 'models/downtown2.glb') + (this.tries ? '?try=' + this.tries : '')),
       loadTexture(low ? 'models/downtown2_s.webp' : 'models/downtown2_c.webp', false, true),
       low ? null : loadTexture('models/downtown2_n.webp', false, false),
       loadTexture(half ? 'models/downtown2_l.webp' : 'models/downtown2_o.webp', false, false),
       loadTexture(half ? 'models/downtown2_k.webp' : 'models/downtown2_p.webp', false, false),
     ]);
-    if (!buf || buf.byteLength < 20 || new DataView(buf).getUint32(0, true) !== 0x46546c67) { this.state = 'done'; return; }
+    if (!buf || buf.byteLength < 20 || new DataView(buf).getUint32(0, true) !== 0x46546c67) { this.missing(); return; }
     const gltf = await new GLTFLoader().parseAsync(buf, ''), geo = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -224,6 +256,7 @@ export class Downtown2 {
       mesh.geometry.computeBoundingSphere();
       geo.set(o.name, mesh.geometry);
     });
+    this.clearPlain();
     const [first, second] = [ao, ao2].map((a) => [0, 1, 2].map((l) => { const m = material(l, low, col, nrm, a); this.mats.push(m); return m; }));
     const shade = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     for (const [name, at] of Object.entries(this.at)) {
