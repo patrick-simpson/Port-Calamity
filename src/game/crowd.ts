@@ -30,9 +30,9 @@ const DRIFTS = ['Look at it go!', 'Smoky!', 'Whoa, sideways!', 'Nice drifting!']
 const FLINCHES = ['Hey!', 'Watch it!', 'Whoa!', 'Yikes!', 'Easy, friend!', 'Eek!'];
 const FILLER = [
   "Mabel's bread sold out again.",
-  'They say the promenade is nearly done.',
+  'Have you been down to the promenade lately?',
   'Lovely day for a walk, is it not?',
-  'The bridge fund keeps growing, I hear.',
+  'I still cannot believe they finished the bridge.',
   'Did you hear the river is running high?',
 ];
 /** What people say about a moment (kinds from the 'moment' event). Nothing real, nobody named. */

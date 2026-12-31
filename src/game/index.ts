@@ -255,7 +255,7 @@ export class ThingsToDo {
     else el.requestFullscreen = (): Promise<void> => Promise.resolve();
   }
 
-  /** A full new game: the save, the bridge and the town stages all go, and she is back on the Strand on the first morning. */
+  /** A full new game: the save and her part of the town project go (the bridge and the open town stay, as for everybody), and she is back on the Strand on the first morning. */
   newGame(): void {
     const g = this.game;
     this.missions.abandon();

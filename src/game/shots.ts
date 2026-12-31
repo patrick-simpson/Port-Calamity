@@ -48,7 +48,7 @@ export const SUBJECTS: Subject[] = [
   { id: 'school', name: 'A school', hint: 'the elementary or the high school in Tepid Falls', pay: 100, min: 0.3, max: 260, exists: heroExists(['school_elem', 'school_high']), targets: hero(['school_elem', 'school_high']) },
   { id: 'pond', name: 'Johnson Pond', hint: 'the pond at Dithers College, best from the lookout on Cherry Tree St', pay: 90, min: 0.12, max: 260,
     exists: () => STREETS_NEW, targets: (g, out) => { void g; out.push({ x: pondC.x, y: POND_LEVEL + 0.5, z: pondC.z, r: 30 }); } },
-  { id: 'bridge', name: 'The Perpetual Bridge', hint: 'the bridge that climbs north out of town and stops', pay: 110, min: 0.2, max: 420,
+  { id: 'bridge', name: 'The Perpetual Bridge', hint: 'the bridge that climbs north out of town, and these days arrives', pay: 110, min: 0.2, max: 420,
     exists: () => true, targets: (g, out) => { void g; out.push({ x: BRIDGE.x, y: bridgeY((BRIDGE.z0 - BRIDGE.z1) / 2) + 3, z: (BRIDGE.z0 + BRIDGE.z1) / 2, r: 45 }); } },
   { id: 'train', name: 'The Budget Line train', hint: 'the train on its way between the stations', pay: 140, min: 0.1, max: 220,
     exists: () => !!trains.cur, targets: (g, out) => { void g; const t = trains.cur, m = t ? t.marker() : null; if (m) out.push({ x: m.x, y: groundAt(m.x, m.z) + 3, z: m.z, r: 22 }); } },

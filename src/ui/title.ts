@@ -56,10 +56,10 @@ function picture(): string {
   // The lamp's beam, laid over the sky as one flat tint.
   s += `<path d="M1262 268L-40 150V330z" fill="${WHITE}" opacity="0.55"/>`;
 
-  // The Perpetual Bridge leaves the frame on the left and stops when the money did.
+  // The Perpetual Bridge leaves the frame on the left and, after some years, reaches the shore.
   s += `<path d="M-10 398H232V412H-10z" fill="${INK}"/><path d="M60 412h14V${SEA}H60zM176 412h14V${SEA}H176z" fill="${INK}"/>`;
   s += `<path d="M-10 398Q60 330 67 330Q125 398 183 330Q200 352 232 398" fill="none" stroke="${INK}" stroke-width="5"/>`;
-  s += `<path d="M232 392h22v8h-22z" fill="${VERMILION}"/>`;
+  s += `<path d="M228 394h30V${SEA}H228z" fill="${INK}"/>`;
 
   // The headland and the town on it.
   s += `<path d="M150 ${SEA}Q330 428 560 446T1010 ${SEA}z" fill="${SAGE}"/>`;
@@ -149,7 +149,7 @@ export class Title {
   <h1 class="tt-name">Port Calamity</h1>
   <div class="tt-foot">
     <div class="tt-copy">
-      <p class="tt-tag">Come for the sea air. Stay because the bridge isn&rsquo;t finished.</p>
+      <p class="tt-tag">Come for the sea air. Leave by the bridge, now that it&rsquo;s finished.</p>
       <p class="tt-credit">An original open-world town. Any resemblance to a functioning municipality is coincidental.</p>
     </div>
     <div class="tt-slot">

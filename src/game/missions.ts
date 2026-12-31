@@ -1,10 +1,9 @@
 // The story: who hands out work, where they stand, and the thirteen missions.
 //
-// Ten on the island, in order, each one teaching a thing the game can do; then
-// three in Tepid Falls that open as the town does (a mill job, a college job, a
-// thruway job). The island ten pay 2,430 points between them, about half of
-// the 4,800 the Perpetual Bridge costs: the rest is jobs, ducks, the fund box
-// and plain mileage, which is the slow, continual part.
+// Ten on the island, in order, each one teaching a thing the game can do; and
+// three in Tepid Falls (a mill job, a college job, a thruway job), open from the
+// start as the town is. The island ten pay 2,430 points between them, toward
+// the town project (progress.ts) like jobs, ducks, the fund boxes and mileage.
 //
 // Voices. DESS: tired, exact, has read the form. FINCH: fishing metaphors that
 // do not survive contact with the sentence. GUS: an accountant; everything is
@@ -226,7 +225,7 @@ export function story(game: Game): { givers: Record<string, Giver>; missions: Mi
         say('VANCE', 'Adjourned! I am told it was spirited. I was at a ribbon cutting, so I cannot be quoted.', true),
         { t: 'loseHeat', text: 'The meeting is over. Lose the Harbor Patrol.' },
         { t: 'goto', at: vanceRd, r: 10, text: "Report to the councilwoman's office on Gannet St." },
-        say('VANCE', 'You have a gift for turnout, Ms. Marlowe. The bridge fund noticed. So did I, and I notice for a living.'),
+        say('VANCE', 'You have a gift for turnout, Ms. Marlowe. The Promenade fund noticed. So did I, and I notice for a living.'),
       ],
     },
     // 9 ── the truck earns its keep ──
@@ -256,10 +255,10 @@ export function story(game: Game): { givers: Record<string, Giver>; missions: Mi
     // 10 ── the finale, at the foot of the bridge ──
     {
       id: 'm10', title: 'Span of Attention', giver: 'vance', needs: ['m09'], reward: 1200, points: 500,
-      intro: 'One pickup of rivets, one unfinished bridge, and everyone who would rather it stayed that way.',
-      unlocks: 'The island is square with you, for now. The rest of the bridge is jobs, ducks and patience. Tepid Falls is hiring when you get there.',
+      intro: 'One pickup of rivets, one finished bridge, and one span that was finished in a hurry.',
+      unlocks: 'The island is square with you, for now. The rest is jobs, ducks and patience. Tepid Falls is over the bridge, and it is hiring.',
       steps: [
-        say('VANCE', 'The Perpetual Bridge has been unfinished for eleven years. It polls beautifully that way. But the crew will bolt a span today if the rivets arrive.'),
+        say('VANCE', 'The Perpetual Bridge was unfinished for eleven years. It polled beautifully that way. Now it is finished, and one span is held on by goodwill. The crew will bolt it today if the rivets arrive.'),
         say('DESS', 'Where are the rivets?'),
         say('VANCE', 'Dock Seven, in a pickup. The Gulls want them in the Sound and the Authority wants them in triplicate. I want them at the bridge. Today I mean it.'),
         { t: 'spawnVehicle', tag: 'rivets', kind: 'pickup', at: P(XS[9] + 3.2, 236), h: Math.PI, color: 0xf0a202 },
@@ -272,8 +271,8 @@ export function story(game: Game): { givers: Record<string, Giver>; missions: Mi
         { t: 'timer', secs: 0 },
         { t: 'checkpoint' },
         say('FOREMAN', 'Rivets! Right. Forty-five seconds to bolt it down. Nobody touch the truck. Nobody arrest the truck.'),
-        { t: 'survive', secs: 45, at: bridgeFoot, r: 70, text: 'Hold the foot of the bridge while the crew bolts the span down.' },
-        say('VANCE', 'A span! I am told I was instrumental. Ms. Marlowe, the Authority has found your gate to be "administratively ajar".', true),
+        { t: 'survive', secs: 45, at: bridgeFoot, r: 70, text: 'Hold the foot of the bridge while the crew bolts the loose span down.' },
+        say('VANCE', 'It has stopped rattling! I am told I was instrumental. Ms. Marlowe, the Authority has found your gate to be "administratively ajar".', true),
         { t: 'loseHeat', text: 'It is done. Lose the Harbor Patrol one more time.' },
         say('DESS', 'Ajar. Eleven years for a bridge, one week for a gate. I will take ajar.'),
       ],
@@ -283,7 +282,7 @@ export function story(game: Game): { givers: Record<string, Giver>; missions: Mi
     {
       id: 't01', title: 'Run of the Mill', giver: 'mill', stage: 1, reward: 600, points: 350,
       intro: 'The Threadbare mill lost five bolts of cloth off the back of a cart. In Tepid Falls this is news.',
-      unlocks: 'Loom Row knows your truck now. There is more work up the hill when the college opens.',
+      unlocks: 'Loom Row knows your truck now. There is more work up the hill, at the college.',
       steps: [
         say('ODILE', 'You are from the island. We heard it had a bridge now. We had a vote on whether to be pleased.'),
         say('DESS', 'How did it go?'),
@@ -318,7 +317,7 @@ export function story(game: Game): { givers: Record<string, Giver>; missions: Mi
     {
       id: 't03', title: 'Exit Strategy', giver: 'marge', stage: 4, reward: 1000, points: 600,
       intro: 'The Thruway has three exits and one toll collector, who has no booth and a great many opinions.',
-      unlocks: 'That is every job in the file. The Harbor Authority has run out of forms for you, which has never happened before.',
+      unlocks: 'The Thruway goes somewhere, and it is on file. The Harbor Authority has had to order more forms.',
       steps: [
         say('MARGE', 'They built the Thruway and forgot the booth. So I stand here. I have collected four dollars since March, all of it from people who felt sorry.'),
         say('DESS', 'What do you need?'),

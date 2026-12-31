@@ -176,7 +176,7 @@ export class Tutorial {
       let goal = s.goal, kb = s.kb, touch = s.touch;
       // (With every button on the glass, or that one kept on it, there is no MORE to go through.)
       if ((s.id === 'photo' || s.id === 'radio') && !viaMore(s.id)) touch = touch.replace(/^MORE, then (\w+)/, '$1 button');
-      if (s.id === 'shop') { const pard = this.pardonsOpen(); if (!pard) { goal = 'Catch a fish from Pelican Pier.'; kb = 'G at the fishing sign'; touch = 'USE button'; } }
+      if (s.id === 'shop') { if (!this.pardonsOpen()) { goal = 'Catch a fish from Pelican Pier.'; kb = 'G at the fishing sign'; touch = 'USE button'; } else if (this.onIsland()) goal = 'Catch a fish from Pelican Pier, or buy a find at Pardon\'s, over the bridge.'; }
       if (s.id === 'cross' && !progress.complete) { goal = 'Cross to Tepid Falls: take the ferry from Pelican Landing.'; kb = 'F on the dock, when the ferry is in'; touch = 'USE button on the dock'; }
       return { who: ines ? 'Lou' : s.who, say: ines && s.old ? s.old : s.say, n: this.idx + 1, of: STEPS.length, goal, kb, touch, mode: 'step', phone };
     }
@@ -319,7 +319,10 @@ export class Tutorial {
     return STREETS_NEW && this.game.todo.travel.open({ name: 'Pardon\'s', x: PARDONS.x, z: PARDONS.z, nx: 0, nz: 1 });
   }
 
-  private shopTarget(): Pt { return this.pardonsOpen() ? PARDONS : PIER; }
+  private onIsland(): boolean { return this.game.player.z > -700; }
+
+  /** On the island the pier: Pardon's is over the bridge, and crossing is the step after this one. */
+  private shopTarget(): Pt { return this.pardonsOpen() && !this.onIsland() ? PARDONS : PIER; }
 
   info(): Record<string, unknown> {
     return { phase: this.phase, step: this.phase === 'step' ? STEPS[this.idx].id : null, idx: this.idx, steps: STEPS.length, target: this.target, offerable: this.offerable(), done: this.done, paid: this.paid, saved: { ...Object.fromEntries(Object.entries(this.best).filter(([k]) => k.startsWith('tut.'))) }, stats: { ...this.stats }, card: this.card.shown };

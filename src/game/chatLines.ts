@@ -35,7 +35,7 @@ export const PHRASES: readonly Phrase[] = [
   // 12 to 17: trouble
   P('Help. This is not a drill. Possibly.', 'Help, please!'),
   P('Officer ahead. Be polite.'),
-  P('Mind the bridge. It is unfinished.'),
+  P('Mind the bridge. It is finished.'),
   P('I have lost my car. It was here.'),
   P('That was not me. I was elsewhere.', 'That was an accident!'),
   P('Watch out for the duck.'),
@@ -47,7 +47,7 @@ export const PHRASES: readonly Phrase[] = [
   P('This is fine. Filed under fine.'),
   P('Stamp that for me, please.'),
   P('Another day, another form.'),
-  P('Bridge update: no.'),
+  P('Bridge update: yes.'),
   // 26 to 31: reactions
   P('*applause, officially*', '*applause!*'),
   P('*stamps approval*'),

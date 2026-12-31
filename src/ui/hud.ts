@@ -594,7 +594,7 @@ class Radar {
         c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('!', px, py + br * 0.1);
       }
     }
-    // Pardon's Surplus & Salvage (src/world/pardonsStore.ts): a red badge at its entrance once the bridge is open.
+    // Pardon's Surplus & Salvage (src/world/pardonsStore.ts): a red badge at its entrance, with the bridge open.
     if (progress.complete) {
       const dx = PARDONS_AT.x - x, dz = PARDONS_AT.z - z, d = Math.hypot(dx, dz) || 1;
       const lim = (rf - br * 1.25) / kf, q = d > lim ? lim / d : 1;
@@ -792,7 +792,7 @@ const OFF_GRID: Record<string, string> = {
   'Lesser Tepid': 'Across the footbridge',
   'Indecision Township': 'Out past the streets',
   'Pelican Pier': 'Mind the gulls',
-  'The Perpetual Bridge': 'Completion date pending',
+  'The Perpetual Bridge': 'Finished. Check the far end.',
   'Last Light Breakwater': 'End of the line',
   'Low Tide Beach': 'Parking at own risk',
   'The Shoreline': 'Unincorporated sand',
@@ -1142,7 +1142,7 @@ export class Hud implements HudApi {
         // One confirmation, on the same button: the first press asks, the second (within four seconds) does it.
         if (performance.now() > this.resetArm) {
           this.resetArm = performance.now() + 4000;
-          this.resetBtn.textContent = 'Wipe the save and the bridge? Press again';
+          this.resetBtn.textContent = 'Wipe the whole save? Press again';
           this.resetBtn.classList.add('ask');
           return;
         }
