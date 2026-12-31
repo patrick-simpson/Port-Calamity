@@ -34,6 +34,7 @@ import { cabSpots } from '../game/cabRank';
 import { BRIDGE_SPANS, groundAt, roadY, setBridgeSpans, type CityPlan } from './plan';
 import { SITES, STAGE_NAMES, TOWN_NAME } from './mainland';
 import { cloud } from '../core/cloud';
+import { lotCars } from './pardonsSite';
 
 const KEY = 'portcalamity.progress.v1';
 export const STAGES = 4;
@@ -411,7 +412,7 @@ export function sawhorses(b: Batch, x: number, y: number, z: number, h: number, 
 
 interface FundBox { x: number; z: number; group: THREE.Group; head: string; post: Prop }
 /** A curb-side spot on the mainland and the car that belongs in it: the same car every time the player comes back. */
-interface Parked { x: number; z: number; h: number; kind: VehicleKind; tint: number; edge: number; v: Vehicle | null; roll: number }
+interface Parked { x: number; z: number; h: number; kind: VehicleKind; tint: number; edge: number; v: Vehicle | null; roll: number; lot?: number }
 /**
  * The mainland's kerbs in a shared town (net/town.ts: the town's bridge and stages on the screen): every browser parks
  * the same places, whatever its quality setting (as Game.placeStart does for the island's), and only on the streets
@@ -420,6 +421,16 @@ interface Parked { x: number; z: number; h: number; kind: VehicleKind; tint: num
 const MAINLAND_TOWN_SHARE = 0.6;
 /** Alone: this share of the kerbs at full density (0.5 until Dec 10; the owner found the town too empty). */
 const MAINLAND_SHARE = 0.6;
+
+/**
+ * The cars outside Pardon's (their place in the queue for a stall is Parked.lot): how many alone, by preset, and in a shared town, where
+ * everybody sees the phones' few.
+ */
+const LOT_CARS: Record<string, number> = { high: 7, medium: 7, low: 6 }, LOT_TOWN = LOT_CARS.low;
+/** They all stand in one view, so they take the far level from 26 m, not 64. */
+const LOT_CROWD = 6;
+/** ?lotcars=n: a probe for measuring. */
+const LOT_N = typeof location !== 'undefined' ? +(new URLSearchParams(location.search).get('lotcars') ?? -1) : -1;
 
 /** The collection boxes, the barriers across streets that are not open yet, and the trickle. A system: game.systems updates it. */
 export class ProgressWorks {
@@ -470,6 +481,12 @@ export class ProgressWorks {
       kind = realCar(kind, s.x, s.z);
       this.parked.push({ x: s.x, z: s.z, h: s.h, kind, tint, edge: (sg ?? plan).nearestEdge(s.x, s.z).edge.id, v: null, roll });
     }
+    // Pardon's lot, with dice of its own and last in the list, so that no other car changes. (They stand off the avenue: open when it is.)
+    const lr = new RNG(4023);
+    lotCars(LOT_CARS.high).forEach((s, i) => {
+      const k = commonKind(lr.next()), kind = k === 'hatch' || k === 'pickup' ? k : 'sedan';   // (three kinds: each kind is some ten draws)
+      this.parked.push({ x: s.x, z: s.z, h: lr.next() < 0.2 ? s.h + Math.PI : s.h, kind, tint: lr.next(), edge: (sg ?? plan).nearestEdge(s.x, -1295).edge.id, v: null, roll: 2, lot: i });
+    });
     // Open items V2: the same places, kinds and paints are drawn past the parking radius (sim/farTraffic.ts).
     farKerbs.list = this.parked; farKerbs.edges = (sg ?? plan).edges;
   }
@@ -479,21 +496,24 @@ export class ProgressWorks {
     const game = this.game, pl = game.player, edges = (game.plan.streets ?? game.plan).edges;
     // (`progress` is the town's while a town is on the screen: its streets, and the town's share of places.)
     const share = progress.mine ? MAINLAND_TOWN_SHARE : MAINLAND_SHARE * game.quality.density;
+    const lot = LOT_N >= 0 ? LOT_N : progress.mine ? LOT_TOWN : LOT_CARS[game.quality.name] ?? LOT_TOWN;
     let budget = 8;
     for (const s of this.parked) {
+      if (s.lot !== undefined) s.roll = s.lot < lot ? 0 : 2;
       if (!s.v && !(s.roll < share)) continue;
       const dx = s.x - pl.x, dz = s.z - pl.z, d2 = dx * dx + dz * dz;
       if (s.v) {
         const v = s.v;
         // Driven off, stolen, sunk or shunted: it is an ordinary car now and no longer this spot's.
         const moved = v.driver !== null || v.sunk || Math.abs(v.x - s.x) + Math.abs(v.z - s.z) > 1.5 || game.vehicles.list.indexOf(v) < 0;
-        if (moved) s.v = null;
-        else if (d2 > 380 * 380) { game.vehicles.remove(v); s.v = null; }
+        if (moved) { v.crowd = 1; s.v = null; }
+        else if (d2 > 380 * 380 || (s.lot !== undefined && s.roll > 1)) { game.vehicles.remove(v); s.v = null; }
       } else if (d2 < 300 * 300 && d2 > 45 * 45 && budget > 0 && !edges[s.edge].closed) {
-        if (game.vehicles.nearest(s.x, s.z, 5)) continue;
+        if (game.vehicles.nearest(s.x, s.z, s.lot === undefined ? 5 : 2)) continue;   // (stalls stand 2.74 m apart)
         const v = game.vehicles.spawn(s.kind, s.x, s.z, s.h);
         v.color = v.spec.colors[Math.floor(s.tint * v.spec.colors.length)];
         s.v = v;
+        if (s.lot !== undefined) v.crowd = LOT_CROWD;
         budget--;
       }
     }

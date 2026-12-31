@@ -381,6 +381,8 @@ class Car implements Vehicle {
   nearest = -1;
   /** The camera is in this car's cab (fx/cabView.ts draws the dash itself): the showroom level's own interior would show through it. */
   cab = false;
+  /** How much sooner than other cars it takes the plainer levels (on the squared distance): a car in a full lot, which stands with many others (world/progress.ts). */
+  crowd = 1;
   /** Indicator: +1 left, -1 right, and when (game seconds) it cancels. */
   turn = 0; turnEnd = 0;
   /** How dusty it is, 0 showroom to 1 back from the quarry: fixed for the car's life, from its id. */
@@ -3391,7 +3393,7 @@ export class Vehicles implements VehiclesApi {
     const stamp = ++this.frame, nd = _nearD, nc = _nearC; let nn = 0;
     for (let k = 0; k < all.length; k++) {
       const c = all[k], dx = cam.x - c.x, dy = cam.y - c.y, dz = cam.z - c.z, d = dx * dx + dy * dy + dz * dz;
-      if (d > NEAR_OUT2) continue;
+      if (d * c.crowd > NEAR_OUT2) continue;
       let i = nn;
       if (nn < NEAR_MAX) nn++; else if (d >= nd[NEAR_MAX - 1]) continue; else i = NEAR_MAX - 1;
       while (i > 0 && nd[i - 1] > d) { nd[i] = nd[i - 1]; nc[i] = nc[i - 1]; i--; }
@@ -3409,14 +3411,14 @@ export class Vehicles implements VehiclesApi {
       const dx = cam.x - c.x, dz = cam.z - c.z, dy = cam.y - c.y, d2 = dx * dx + dz * dz, d3 = d2 + dy * dy;
       if (d3 > far2) continue;
       if (shut && !inStore(c.x, c.z)) continue;
-      if (!near || shop) {
-        _sphere.center.set(c.x, c.y + 1, c.z); _sphere.radius = c.spec.length * 0.5 + 1.5;
+      if (!near || shop || c.crowd > 1) {   // (a car in a full lot: with room for its shadow)
+        _sphere.center.set(c.x, c.y + 1, c.z); _sphere.radius = c.spec.length * 0.5 + (near ? 6 : 1.5);
         if (!_frustum.intersectsSphere(_sphere)) continue;
       }
       if (c.stale) this.pose(c);
       const b = c.batch;
-      if (c.nearest === stamp && !c.cab && d3 < (c.lod === 0 ? NEAR_OUT2 : NEAR_IN2)) c.lod = 0;
-      else c.lod = c.cab ? 2 : d3 > (c.lod === 2 ? LOD_IN2 : LOD_OUT2) ? 2 : 1;
+      if (c.nearest === stamp && !c.cab && d3 * c.crowd < (c.lod === 0 ? NEAR_OUT2 : NEAR_IN2)) c.lod = 0;
+      else c.lod = c.cab ? 2 : d3 * c.crowd > (c.lod === 2 ? LOD_IN2 : LOD_OUT2) ? 2 : 1;
       const s = b.draw[c.lod], f = b.fit[c.lod];
       if (s.n >= s.cap) this.growSet(s);
       const i = s.n++;

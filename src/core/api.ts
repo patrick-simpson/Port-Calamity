@@ -91,6 +91,8 @@ export interface Vehicle {
   readonly spec: VehicleSpec;
   /** A player's Garage (game/looks.ts): paint finish (0 as the colour says, 1 solid gloss, 2 metallic), rim colour (index into RIM_COLORS, 0 stock), horn (null: the kind's own). */
   finish?: number; rims?: number; hornKind?: VehicleKind | null;
+  /** Takes the far level sooner than other cars by this factor on the squared distance (1; world/progress.ts, a full lot). */
+  crowd?: number;
   /** Position of the middle of the car at road level (y = height under the wheels when grounded). */
   x: number; y: number; z: number;
   h: number; pitch: number; roll: number;
