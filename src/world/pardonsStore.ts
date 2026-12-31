@@ -305,9 +305,9 @@ export class PardonsStore {
     const pl = this.loc.set(p ? p.x : cam.x, this.Y, p ? p.z : cam.z).applyMatrix4(this.inv);
     const now = performance.now(), dt = Math.min(0.1, this.last ? (now - this.last) / 1000 : 1 / 60); this.last = now;
     const near = this.stock ? this.stock.nearDoors : [];
-    // The stock (most of the interior's triangles) only from inside or right at the glass: from the lot it is not drawn.
+    // The stock (most of the interior's triangles) only from inside or right at the glass: from the lot a few cards stand in for it.
     const stockOn = this.interior.visible && (this.inside || clz < PD.SBZ + 14);
-    if (this.stock) { this.stock.group.visible = stockOn; this.stock.update(dt, stockOn, clx, clz, pl.x, pl.z); }
+    if (this.stock) { this.stock.group.visible = stockOn; this.stock.window.visible = !stockOn; this.stock.update(dt, stockOn, clx, clz, pl.x, pl.z); }
     if (this.finds) this.finds.update(stockOn, this.inside, pl.x, pl.z);
     for (const lf of this.leaves) {
       let d = this.doorAt.reduce((m, q) => Math.min(m, Math.hypot(pl.x - q.x, pl.z - q.z)), 1e9);
@@ -529,7 +529,8 @@ export class PardonsStore {
     this.root.add(this.interior);
     this.stock = new PardonsStock(this.game, this.M, this.Y, this.root, this.low);
     this.stock.group.matrixWorldNeedsUpdate = true;
-    this.interior.add(this.stock.group);
+    this.stock.window.matrixWorldNeedsUpdate = true;
+    this.interior.add(this.stock.group, this.stock.window);
     this.finds = new PardonsFinds(this.game);
     this.stock.group.add(this.finds.group);
     prime(this.interior);

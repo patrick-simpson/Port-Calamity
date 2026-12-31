@@ -201,33 +201,30 @@ export function front(low: boolean): THREE.Group {
   // The backs and sides of what hangs free, and the board's frame: plain.
   const boxes = [5, 18].flatMap((x) => [new THREE.BoxGeometry(0.58, 0.25, 0.026).translate(x, 3.12, -1.2), new THREE.BoxGeometry(0.02, 0.07, 0.02).translate(x, 3.27, -1.2)]);
   boxes.push(new THREE.BoxGeometry(0.03, 1.09, 1.74).translate(0.317, 1.62, -3.1));
-  const bg = mergeGeometries(boxes)!, n = bg.getAttribute('normal'), col = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) col.fill(0.34 + 0.12 * n.getY(i), i * 3, i * 3 + 3);
+  const grey = boxes.length * 24;
+  // Yellow lines before the overhead door at the far end: nothing is ever put there.
+  const [k0, k1, kz, kd] = [72.4, 77.6, -0.7, 3.4], line = (w: number, d: number, x: number, z: number): void => { boxes.push(new THREE.BoxGeometry(w, 0.004, d).translate(x, 0.046, z)); };
+  for (const z of [kz, kz - kd]) line(k1 - k0, 0.1, (k0 + k1) / 2, z); for (const x of [k0, k1]) line(0.1, kd, x, kz - kd / 2);
+  for (let k = 0; k < 5; k++) { const w = Math.hypot(kd, 0.9) - 0.1; boxes.push(new THREE.BoxGeometry(0.1, 0.004, w).rotateY(0.26).translate(k0 + 0.7 + k * 0.95, 0.046, kz - kd / 2)); }
+  const bg = mergeGeometries(boxes)!, n = bg.getAttribute('normal'), col = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) { if (i < grey) col.fill(0.34 + 0.12 * n.getY(i), i * 3, i * 3 + 3); else col.set([0.62, 0.42, 0.06], i * 3); }
   bg.setAttribute('color', new THREE.BufferAttribute(col, 3)); bg.deleteAttribute('uv');
   const frames = new THREE.Mesh(bg, bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj')); frames.name = 'pk-front:frames'; frames.matrixAutoUpdate = false; g.add(frames);
   return g;
 }
 
-/** The lamps in the ceiling: a white frame, a pane of prisms, two tubes behind it. Two have gone yellow and one has gone out. Over the front, round ones. */
+/** The lamps in the ceiling: a white frame, a pane of prisms, two tubes behind it. Two have gone yellow and one has gone out. */
 export function lens(): THREE.MeshBasicMaterial {
   const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.88, 1.8), fog: false });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uPd = { value: new THREE.Vector2(PD.XE, PD.ZF) };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uPd; varying vec2 vPd;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPd = uPd - (modelMatrix * vec4(position, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vPd;').replace('#include <color_fragment>', `#include <color_fragment>
-{ bool front = vPd.y > -9.0, low = front && vPd.x < 60.5;
-  vec2 st = low ? vec2(3.0, 4.0) : front ? vec2(3.0, 4.0) : vec2(3.6, 2.4), o = low ? vec2(2.0, -2.4) : front ? vec2(62.0, -2.4) : vec2(2.4, -10.8);
-  vec2 id = floor((vPd - o) / st + 0.5), q = vPd - o - id * st; float px = max(fwidth(q.x), fwidth(q.y));
-  if (low) {
-    float r = length(q), e = 1.0 - smoothstep(0.092 - px, 0.092 + px, r);
-    diffuseColor.rgb = mix(vec3(0.8, 0.79, 0.76) * (0.78 + 0.22 * smoothstep(0.0, 0.01 + px, abs(r - 0.108))), diffuseColor.rgb * mix(1.25, 0.8, smoothstep(0.0, 0.092, r)), e);
-    if (r > 0.13) discard;
-  } else {
-    vec2 e = vec2(0.3, 0.6) - abs(q); float d = min(e.x, e.y), pane = smoothstep(0.03 - px, 0.03 + px, d), h = fract(sin(dot(id, vec2(12.99, 78.23))) * 43758.5);
-    float lit = 0.8 + 0.42 * exp(-pow((abs(q.x) - 0.13) / 0.075, 2.0)); lit *= mix(1.0, 0.86, smoothstep(0.1, 0.03, e.y));
-    lit *= 1.0 + 0.1 * smoothstep(0.012, 0.004, px) * sin(q.x * 420.0) * sin(q.y * 420.0);
-    vec3 c = diffuseColor.rgb * lit * (h < 0.012 ? vec3(0.3, 0.3, 0.31) : h > 0.985 ? vec3(1.0, 0.86, 0.6) : vec3(1.0));
-    diffuseColor.rgb = mix(vec3(0.86, 0.86, 0.84) * (0.72 + 0.28 * smoothstep(0.0, 0.008 + px, d) * smoothstep(0.0, 0.006 + px, abs(d - 0.03))), c, pane);
-  }
+{ vec2 st = vec2(3.6, 2.4), o = vec2(2.4, -1.2), id = floor((vPd - o) / st + 0.5), q = vPd - o - id * st, e = vec2(0.3, 0.6) - abs(q);
+  float px = max(fwidth(q.x), fwidth(q.y)), d = min(e.x, e.y), pane = smoothstep(0.03 - px, 0.03 + px, d), h = fract(sin(dot(id, vec2(12.99, 78.23))) * 43758.5);
+  float lit = 0.8 + 0.42 * exp(-pow((abs(q.x) - 0.13) / 0.075, 2.0)); lit *= mix(1.0, 0.86, smoothstep(0.1, 0.03, e.y));
+  lit *= 1.0 + 0.1 * smoothstep(0.012, 0.004, px) * sin(q.x * 420.0) * sin(q.y * 420.0);
+  vec3 c = diffuseColor.rgb * lit * (h < 0.004 ? vec3(0.3, 0.3, 0.31) : h > 0.995 ? vec3(1.0, 0.86, 0.6) : vec3(1.0));
+  diffuseColor.rgb = mix(vec3(0.86, 0.86, 0.84) * (0.72 + 0.28 * smoothstep(0.0, 0.008 + px, d) * smoothstep(0.0, 0.006 + px, abs(d - 0.03))), c, pane);
 }`);
   };
   m.customProgramCacheKey = () => 'pd-lens';
