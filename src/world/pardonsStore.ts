@@ -202,10 +202,10 @@ export class PardonsStore {
     this.lot();
     this.shadowBox();
     for (const [d0, d1] of PD.DOORS) this.doorAt.push({ x: (d0 + d1) / 2, z: PD.SBZ });
-    // Trees at the store ends of the lot's islands and either side of the entrances, as the real lot has young maples.
+    // Trees at the store ends of the lot's islands, as the real lot has young maples: not on the last, which stands in front of the
+    // doors and the name over them.
     const green = [0x6f9a50, 0x82aa5a, 0x5e8b4b, 0x7f9c54];
-    LOT_COLS.filter((c) => c.kind === 'D').forEach((c, i) => plantExtra(i % 2 ? 'redoak' : 'maple', (c.x0 + c.x1) / 2, this.Y + 0.17, STALL.z1 + 1.3, i * 1.7, 0.55 + 0.08 * (i % 3), green[i % 4]));
-    for (const x of [-1.2, 11.5, 22.2]) { const [wx, wz] = [PD.XE - x, PD.ZF - 4.6]; plantExtra('shrub', wx, this.Y, wz, x, 0.9, green[1]); }
+    LOT_COLS.filter((c) => c.kind === 'D').slice(0, -1).forEach((c, i) => plantExtra(i % 2 ? 'redoak' : 'maple', (c.x0 + c.x1) / 2, this.Y + 0.17, STALL.z1 + 1.3, i * 1.7, 0.55 + 0.08 * (i % 3), green[i % 4]));
   }
 
   /** Walls, the storefront with its door gaps, the roof from the ceiling up, the soffit, columns, counters, bollards, lot furniture. */
@@ -279,6 +279,9 @@ export class PardonsStore {
     const asp: number[] = [];
     quad(asp, L.x0, L.z0, L.x1, L.z1, Y + 0.02);
     quad(asp, L.x0, L.z1, PD.XE - PD.SW, PD.ZF + PD.SD + 3, Y + 0.02);   // round the west end toward the back
+    // Up to the edge of the front walk: 4.2 m out from the entrance block, 4 m along the block wall.
+    quad(asp, PD.XE - PD.SEW, L.z1, L.x1, PD.ZF - PD.SBZ - 4.2, Y + 0.02);
+    quad(asp, PD.XE - PD.SW, L.z1, PD.XE - PD.SEW, PD.ZF - 4, Y + 0.02);
     for (const [a, b] of DRIVES_N) quad(asp, a, L.z0 - 3.6, b, L.z0, Y + 0.025);
     quad(asp, L.x1, -1172, L.x1 + 3.6, -1164, Y + 0.025);
     const lines: number[] = [], LW = 0.06;
@@ -465,7 +468,14 @@ export class PardonsStore {
     const now = performance.now();
     if (now - this.townAt > 1500) {
       this.townAt = now; this.town.length = 0;
-      scene.getObjectByName('world')?.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.frustumCulled && !o.children.length && !o.name.startsWith('pd_') && !o.name.startsWith('pk') && !o.name.startsWith('pardons')) this.town.push(o as THREE.Mesh); });
+      // (Nothing of the sales floor's own: the finds, Doreen's sign, what is on her list.)
+      const walk = (o: THREE.Object3D): void => {
+        if (o === this.interior) return;
+        for (const q of o.children) walk(q);
+        if ((o as THREE.Mesh).isMesh && o.frustumCulled && !o.children.length && !o.name.startsWith('pd_') && !o.name.startsWith('pardons')) this.town.push(o as THREE.Mesh);
+      };
+      const world = scene.getObjectByName('world');
+      if (world) walk(world);
     }
     for (const o of this.town) {
       if (!o.visible) continue;
@@ -588,7 +598,10 @@ export class PardonsStore {
       this.root.add(m); return m;
     };
     // The annex: block walls like the store's, a metal coping, the doors.
-    mesh([bx(A.x0, A.x1, 0, A.h, zb, -SD + 0.05)], cmu, CMU_M);
+    // (The block material multiplies by vertex colours, which the walls carry and a plain box does not: without them it is black.)
+    const block = bx(A.x0, A.x1, 0, A.h, zb, -SD + 0.05), tone = new THREE.Color(0xb4b6b3);
+    block.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: block.getAttribute('position').count }, () => tone.toArray()).flat(), 3));
+    mesh([block], cmu, CMU_M);
     const dark = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.8 });
     const metal = new THREE.MeshStandardMaterial({ color: 0x8c8e8f, roughness: 0.5, metalness: 0.6 });
     const doorTex = canvasTex(128, (c, n) => { c.fillStyle = '#d8d5cc'; c.fillRect(0, 0, n, n); for (let y = 0; y < n; y += 8) { c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(0, y, n, 2); c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(0, y + 2, n, 1); } });
