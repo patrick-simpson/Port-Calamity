@@ -17,7 +17,8 @@
 // that want the first morning every time).
 
 import type { Game } from '../core/game';
-import { isWater } from '../world/plan';
+import { groundAt, isWater } from '../world/plan';
+import { railNear } from '../world/railway';
 import { WEAPONS } from '../ent/weapons';
 import { SPECS, type VehicleKind } from '../ent/vehicleSpecs';
 import type { SkyWeather as Weather } from '../core/api';
@@ -306,6 +307,60 @@ export function capture(game: Game): void {
   };
 }
 
+/** Is there a wall, or something else solid, in the way of her standing at (x, z), or of a car (half width, half length, heading) standing there? */
+function walled(game: Game, x: number, z: number, h = 0, hw = 0, hl = 0): boolean {
+  const col = game.col, sx = Math.sin(h), sz = Math.cos(h);
+  // A hand's width of grace: a car saved with its nose against a wall is where it should be.
+  const a = Math.max(0, hw - 0.25), b = Math.max(0, hl - 0.25), n = hl ? 4 : 0;
+  for (let i = -n; i <= n; i++) for (let j = -1; j <= 1; j++) {
+    if (!n && j) continue;
+    const f = n ? (i / n) * b : 0, px = x + sx * f + sz * a * j, pz = z + sz * f - sx * a * j, g = groundAt(px, pz);
+    if (col.pointBlocked(px, pz, g + 0.6) || col.pointBlocked(px, pz, g + 1.2)) return true;
+  }
+  return false;
+}
+
+/**
+ * The town gets new buildings, and a save may stand where one of them is now (or inside a building because she was on its roof: a save
+ * keeps no height). The nearest open ground to (x, z) for her, or for a car of this size: dry, off the rails, out of every wall, with
+ * nothing standing in it, and with a clear view of the nearest street, so she is never put down in a closed yard. Null when (x, z) will do.
+ */
+export function openGround(game: Game, x: number, z: number, h: number, hw = 0, hl = 0): { x: number; z: number; h: number } | null {
+  if (!walled(game, x, z, h, hw, hl)) return null;
+  const col = game.col, G = game.plan.streets, car = hl > 0, rad = car ? Math.hypot(hw, hl) + 0.2 : 0.8;
+  const free = (px: number, pz: number): boolean => {
+    const g = groundAt(px, pz);
+    if (isWater(px, pz) || railNear(px, pz, 5) || col.resolveCircle({ x: px, z: pz }, rad, g)) return false;
+    if (!car && game.vehicles.nearest(px, pz, 3.5)) return false;
+    // No bank or ledge under the car.
+    for (let k = 0; k < 8; k++) if (Math.abs(groundAt(px + Math.cos(k * 0.785) * rad, pz + Math.sin(k * 0.785) * rad) - g) > 1) return false;
+    return true;
+  };
+  const street = (px: number, pz: number): { x: number; z: number; h: number } | null => {
+    if (G) {
+      const e = G.nearestEdge(px, pz, (q) => !q.closed && !q.deck && q.kind !== 'highway' && q.kind !== 'ramp');
+      if (e.d < 90) { const q = G.pointAt(e.edge, e.s); return { x: q.x, z: q.z, h: Math.atan2(q.dx, q.dz) }; }
+    }
+    return null;
+  };
+  let first: { x: number; z: number; h: number } | null = null;
+  for (let r = 1; r < 120; r += 1) {
+    const n = Math.max(8, Math.round(r * 2.5));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+      if (!free(px, pz)) continue;
+      const s = street(px, pz);
+      // A car is left along the street it can get out to; she keeps facing as she was.
+      const at = { x: +px.toFixed(2), z: +pz.toFixed(2), h: car && s ? s.h : h }, g = groundAt(px, pz) + 1;
+      if (!s || col.lineOfSight(px, g, pz, s.x, groundAt(s.x, s.z) + 1, s.z)) return at;
+      first ??= at;
+    }
+    // Forty metres on without a street in sight: the first open ground will do.
+    if (first && r > 40) break;
+  }
+  return first;
+}
+
 /** Put the saved player back into the world. Returns false when there was nothing (or nothing usable) to restore. */
 export function restore(game: Game): boolean {
   const s = save.data.player, b = game.plan.bounds;
@@ -321,14 +376,15 @@ export function restore(game: Game): boolean {
   game.sky.setWeather(s.weather, true);
   // Somewhere that no longer makes sense (off the chart, or out at sea): keep what she has, start her from home.
   if (s.x < b.x0 || s.x > b.x1 || s.z < b.z0 || s.z > b.z1 || isWater(s.x, s.z)) return true;
-  p.teleport(s.x, s.z, s.h);
+  const size = s.car ? SPECS[s.car.kind] : null, at = openGround(game, s.x, s.z, s.h, size ? size.width / 2 : 0, size ? size.length / 2 : 0) ?? s;
+  p.teleport(at.x, at.z, at.h);
   if (s.car) {
     // The car she saved in may be one the world parks there anyway (the tow truck on the first morning): use it, do not stack a second on top.
     const kind = s.car.kind;
-    let v = game.vehicles.nearest(s.x, s.z, 3, (c) => c.spec.kind === kind && c.driver === null && !c.wreck);
+    let v = game.vehicles.nearest(at.x, at.z, 3, (c) => c.spec.kind === kind && c.driver === null && !c.wreck);
     if (!v) {
-      for (let c = game.vehicles.nearest(s.x, s.z, 5, (o) => o.driver === null); c; c = game.vehicles.nearest(s.x, s.z, 5, (o) => o.driver === null)) game.vehicles.remove(c);
-      v = game.vehicles.spawn(kind, s.x, s.z, s.h, s.car.color);
+      for (let c = game.vehicles.nearest(at.x, at.z, 5, (o) => o.driver === null); c; c = game.vehicles.nearest(at.x, at.z, 5, (o) => o.driver === null)) game.vehicles.remove(c);
+      v = game.vehicles.spawn(kind, at.x, at.z, at.h, s.car.color);
     }
     v.health = s.car.health;
     v.fuel = s.car.fuel ?? 1;
