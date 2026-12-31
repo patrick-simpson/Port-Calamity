@@ -19,11 +19,12 @@ import { flip, sendRange } from '../core/flip';
 import { groundAt } from '../world/plan';
 import { treeSeason } from '../world/floraAssets';
 import { season } from '../world/season';
+import { ROOF_GLSL } from '../world/indoors';
 
 const FLAKE_BOX = new THREE.Vector3(40, 22, 40);
 const LEAF_BOX = new THREE.Vector3(30, 14, 30);
 
-const FALL_VERT = /* glsl */ `
+const FALL_VERT = ROOF_GLSL + /* glsl */ `
 attribute vec4 seed;
 uniform vec3 uOff, uBox;
 uniform float uAmount, uTime, uSize, uSway;
@@ -55,6 +56,8 @@ void main() {
   #endif
   mv.xy += q * sz;
   vA = step( seed.z, uAmount ) * smoothstep( 0.5 * uBox.x, 0.3 * uBox.x, dist ) * smoothstep( 0.8, 2.2, dist );
+  vec3 w = cameraPosition + rel;
+  if ( UNDER_ROOF( w ) ) vA = 0.0;
   vUv = uv;
   gl_Position = projectionMatrix * mv;
 }`;

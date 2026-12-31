@@ -4,21 +4,22 @@
 //   models/pardons_stock.json  fixtures [kit, x, z, rot, dept] and gondola runs [x, z0, z1, dept, height], store frame
 //   models/pardons_kit.glb     one mesh per fixture (gondolas, endcaps, racks, furniture, roll racks, carts, registers)
 //   models/pardons_lm.webp     the floor light baked in Cycles: R the floor with its contact shadows, G the open room
-// The goods on the shelves are built here: a few unit shapes (box, can, bottle, bag, blister card, garment, roll,
-// sign) instanced by department, each instance picking one cell of a packaging atlas drawn here on a canvas (invented
-// brands only). Everything inside is unlit (MeshBasicMaterial) with its light read from the baked map by world
-// position, so the whole interior costs no lights and nothing at all once the interior group is hidden.
+// The goods on the shelves are put out here: a few unit shapes (pardonsGoods.ts) instanced by department, each instance
+// wearing one cell of a sheet of labels drawn in the browser (pardonsLabels.ts, invented brands only); both files are
+// fetched when the store is stocked. Everything inside is unlit (MeshBasicMaterial) with its light read from the baked map
+// by world position, so the whole interior costs no lights and nothing at all once the interior group is hidden.
 // The floor adds a glossy reflection of the troffer grid worked out in the shader (no reflection pass).
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Game } from '../core/game';
-import type { Person } from '../core/api';
+import type { Look, Person } from '../core/api';
 import { assets } from '../core/assets';
 import { loadKtx } from '../core/ktx';
 import { inSlices, type Slices } from '../core/slices';
 import { RNG } from '../core/util';
 import { CORRALS, PD, pdRect } from './pardonsSite';
+import type { Rect } from './pardonsGoods';
 
 type Fx = [string, number, number, number, number];
 type Run = [number, number, number, number, number];
@@ -47,25 +48,37 @@ LM.uWear.value = NO_WEAR;
  * Make an unlit material read the baked light: 'floor' (R, a pool under each troffer, the worn paths and scuffs, and the
  * troffers' reflection), 'obj' (G, darker low down: fixtures, goods, the walls) or 'ceil' (B, the ceiling's own light).
  */
-export function bakedLight<T extends THREE.MeshBasicMaterial>(mat: T, kind: 'floor' | 'obj' | 'ceil', atlas: boolean | 'tray' = false): T {
-  mat.defines = { ...(mat.defines ?? {}), ...(kind === 'floor' ? { LM_FLOOR: '' } : {}), ...(kind === 'ceil' ? { LM_CEIL: '' } : {}), ...(atlas ? { USE_ATLAS: '' } : {}), ...(atlas === 'tray' ? { USE_TRAY: '' } : {}) };
+export function bakedLight<T extends THREE.MeshBasicMaterial>(mat: T, kind: 'floor' | 'obj' | 'ceil', atlas: boolean | 'tray' | 'shelf' = false): T {
+  mat.defines = { ...(mat.defines ?? {}), ...(kind === 'floor' ? { LM_FLOOR: '' } : {}), ...(kind === 'ceil' ? { LM_CEIL: '' } : {}), ...(atlas === true ? { USE_ATLAS: '' } : {}), ...(atlas === 'tray' ? { USE_TRAY: '' } : {}), ...(atlas === 'shelf' ? { USE_SHELF: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, LM);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 uniform vec4 uLmT; varying vec2 vLmUv; varying vec3 vLmW;
 #ifdef USE_ATLAS
-attribute vec2 aCell;
+attribute vec4 aCell;
 #endif
 #ifdef USE_TRAY
-attribute vec4 aRep; varying vec4 vTrU; varying vec2 vTrC;
+attribute vec4 aCell; attribute vec4 aTop; attribute vec4 aRep; varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;
+#endif
+#ifdef USE_SHELF
+attribute vec4 aIn; varying vec3 vIn;
 #endif`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
 #ifdef USE_ATLAS
-vMapUv = (aCell + uv * 0.94 + 0.03) / 16.0;
+vMapUv = (aCell.xy + uv * aCell.zw) / 16.0;
 #endif
 #ifdef USE_TRAY
-vTrU = vec4(uv * aRep.xy, aRep.zw); vTrC = aCell;
+{ float deep = aRep.z == 1.0 ? 3.0 : 1.0;
+  vTrA = aCell; vTrB = aTop;
+  if (uv.y > 3.5) {                  // an end of the row: the side panels of boxes, the cans behind
+    vTrU = vec4(uv.x * deep, (uv.y - 4.0) * aRep.y, aRep.zw); vTrT = vec3(2.0, -position.z, 0.0);
+    float cw = (aCell.z + 0.04) / 0.68; vTrB = aRep.z == 1.0 ? aCell : vec4(aCell.x + cw * 0.69, aCell.y, cw * 0.31 - 0.04, (aCell.w + 0.04) * 0.74 - 0.04);
+  } else if (uv.y > 1.5) { vTrU = vec4(uv.x * aRep.x, (uv.y - 2.0) * deep, aRep.zw); vTrT = vec3(1.0, uv.y - 2.0, 0.0); }
+  else { vTrU = vec4(uv * aRep.xy, aRep.zw); vTrT = vec3(0.0); } }
+#endif
+#ifdef USE_SHELF
+vIn = aIn.xyz * 4.0;
 #endif`)
       .replace('#include <project_vertex>', `#include <project_vertex>
 { vec4 lw = vec4(transformed, 1.0);
@@ -75,16 +88,73 @@ lw = instanceMatrix * lw;
 lw = modelMatrix * lw; vLmW = lw.xyz; vLmUv = vec2((uLmT.x - lw.x) * uLmT.z, (uLmT.y - lw.z + 62.0) * uLmT.w); }`);
     if (atlas === 'tray') sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec4 vTrU; varying vec2 vTrC;`)
-      .replace('#include <map_fragment>', `{ // a row of facings: the cell repeated along the tray and up its stack, mip level from the unbroken coordinates
-  vec2 f = vec2(vTrU.z + fract(vTrU.x) * vTrU.w, fract(vTrU.y));
-  vec2 k = vec2(vTrU.w * 0.94 / 16.0, 0.94 / 16.0);
-  diffuseColor *= textureGrad(map, (vTrC + f * 0.94 + 0.03) / 16.0, dFdx(vTrU.xy) * k, dFdy(vTrU.xy) * k);
+varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;`)
+      // A row of facings on one flat card: the cell repeated along it and up its stack (mip level from the unbroken coordinates), with
+      // the outline and the roundness of what it stands for: vTrU.z is 2 a box, 3 a bag, 4 a lamp, else how high its shoulder is; w its neck.
+      .replace('#include <map_fragment>', `{
+  vec2 f = fract(vTrU.xy); bool top = vTrT.x > 0.5 && vTrT.x < 1.5, side = vTrT.x > 1.5;
+  vec4 rc = top || side ? vTrB : vTrA; vec2 k = rc.zw / 16.0, gx = dFdx(vTrU.xy), gy = dFdy(vTrU.xy);
+  float wide = smoothstep(0.1, 0.45, abs(gx.x) + abs(gy.x)), u = f.x * 2.0 - 1.0, s, out1 = 0.0;
+  if (top) s = mix(1.06, 0.36, vTrT.y);
+  else if (side && vTrU.z > 1.5) s = mix(0.72, 0.3, vTrT.y);
+  else if (vTrU.z < 1.5 || vTrU.z > 3.5) {
+    float hw = vTrU.z > 3.5 ? (f.y < 0.3 ? 0.5 : f.y < 0.44 ? 0.16 : mix(1.0, 0.64, (f.y - 0.44) / 0.56)) : f.y < vTrU.z ? 1.0 : mix(1.0, vTrU.w, clamp((f.y - vTrU.z) / max(0.001, (1.0 - vTrU.z) * 0.65), 0.0, 1.0));
+    float q = clamp(u / hw, -0.999, 0.999), e = (abs(gx.x) + abs(gy.x)) * 2.0;
+    // Round things seen from above: the foot of each a curve, as deep as the eye is high.
+    vec3 V = cameraPosition - vLmW; float dip = (1.0 - sqrt(1.0 - q * q)) * 0.34 * clamp(V.y / length(V), 0.0, 1.0), cut = max(smoothstep(hw - e, hw + e * 0.2, abs(u)), vTrU.z > 3.5 ? 0.0 : step(f.y, dip));
+    if (cut > 0.5 && wide < 0.5 && (vTrU.y < 1.0 || vTrU.z != 1.0)) discard;
+    out1 = mix(cut, 1.0 - hw, wide);
+    s = mix(0.34 + 0.66 * pow(1.0 - 0.96 * q * q, 0.5) + 0.2 * exp(-pow((q + 0.56) / 0.24, 2.0)), 0.86, wide) * (0.86 + 0.16 * f.y);
+    if (side) s *= mix(0.8, 0.3, vTrT.y);
+    f.x = mix(0.5 + asin(q) / 3.76, f.x, wide);
+  } else if (vTrU.z < 2.5) s = (1.0 - mix(0.45 * smoothstep(0.965, 1.0, abs(u)), 0.03, wide)) * (0.9 + 0.12 * f.y);
+  else s = mix(0.5 + 0.5 * pow(1.0 - 0.92 * u * u, 0.5), 0.84, wide) * (0.8 + 0.22 * f.y);
+  vec3 tc = textureGrad(map, (rc.xy + f * rc.zw) / 16.0, gx * k, gy * k).rgb * s;
+  diffuseColor.rgb *= mix(tc, vec3(0.2, 0.195, 0.185), out1);
 }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D uLm; uniform sampler2D uWear; uniform vec4 uLmT; uniform float uLmY; uniform float uLmK; uniform float uGloss; varying vec2 vLmUv; varying vec3 vLmW;`)
-      .replace('#include <opaque_fragment>', `{ vec3 lm = texture2D(uLm, clamp(vLmUv, 0.001, 0.999)).rgb;
+// Fixtures and walls read the light 0.6 m in from the wall: right at it the picture holds the wall's own shadow, streaks and all.
+#if defined(LM_FLOOR) || defined(LM_CEIL)
+#define LM_IN vec2(0.001)
+#else
+#define LM_IN vec2(0.6 * uLmT.z, 0.6 * uLmT.w)
+#endif
+uniform sampler2D uLm; uniform sampler2D uWear; uniform vec4 uLmT; uniform float uLmY; uniform float uLmK; uniform float uGloss; varying vec2 vLmUv; varying vec3 vLmW;
+#ifdef USE_SHELF
+varying vec3 vIn;
+float tagHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+#endif`)
+      // The price tags along the edges of the shelves (vIn: how far out from the back, the height, the kind).
+      .replace('#include <color_fragment>', `#include <color_fragment>
+#ifdef USE_SHELF
+if (vIn.z > 0.5 && abs(vIn.x) > 0.574 && vIn.y > 0.3 && vIn.y < 1.4) {
+  float v = mod(vIn.y - 0.0905, 0.4) / 0.071, along = vLmW.x + vLmW.z, px = fwidth(along), far = smoothstep(0.004, 0.012, px);
+  along *= dFdx(along) < 0.0 ? -1.0 : 1.0;                       // it reads from left to right on either side
+  if (v < 0.985) {
+    vec3 rail = vec3(0.8, 0.79, 0.755) * (0.9 + 0.12 * smoothstep(0.0, 0.2, v) * smoothstep(1.0, 0.86, v));
+    float id = floor(along / 0.17), n = tagHash(vec2(id, floor(vIn.y / 0.4))), m = tagHash(vec2(n * 91.0, id));
+    vec2 t = vec2((fract(along / 0.17) - 0.5) * 0.17 + (m - 0.5) * 0.07, (v - 0.5) * 0.071);
+    if (n < 0.86) {
+      vec2 hs = vec2(0.028, 0.026), a = abs(t) - hs; float in1 = 1.0 - smoothstep(-px, px, max(a.x, a.y));
+      vec3 tag = m < 0.1 ? vec3(0.86, 0.74, 0.36) : vec3(0.93, 0.92, 0.88);
+      // The price (made of bars: the last figure a 9), and under it a bar code.
+      vec2 q = (t + vec2(0.021, 0.004)) / vec2(0.014, 0.022); q.x = q.x < 1.0 ? q.x : max(0.99, q.x - 0.32); float k = floor(q.x), ink = 0.0; q.x = fract(q.x) * 1.4; vec2 e = vec2(0.24, 0.15);
+      if (k >= 0.0 && k < 3.0 && q.y > 0.0 && q.y < 1.0 && q.x < 1.0) {
+        int d = k > 1.5 ? 9 : k > 0.5 ? int(4.0 + 6.0 * m) : int(1.0 + 8.0 * fract(n * 13.7)), b = d == 1 ? 6 : d == 2 ? 91 : d == 3 ? 79 : d == 4 ? 102 : d == 5 ? 109 : d == 6 ? 125 : d == 7 ? 7 : d == 8 ? 127 : 111;
+        bool up = q.y > 0.5, l = q.x < e.x, r = q.x > 1.0 - e.x;
+        if ((q.y > 1.0 - e.y && (b & 1) > 0) || (q.y < e.y && (b & 8) > 0) || (abs(q.y - 0.5) < e.y * 0.5 && (b & 64) > 0) || (r && up && (b & 2) > 0) || (r && !up && (b & 4) > 0) || (l && !up && (b & 16) > 0) || (l && up && (b & 32) > 0)) ink = 1.0;
+      }
+      ink = max(ink, step(length(t - vec2(-0.0045, -0.002)), 0.0016));
+      if (t.y < -0.009 && t.y > -0.02 && abs(t.x) < 0.021) ink = 0.75 * step(0.45, tagHash(vec2(floor(t.x * 1100.0), id)));
+      tag = mix(tag, vec3(0.13), mix(ink, 0.24, far) * 0.9);
+      rail = mix(rail, tag, in1); rail *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.004, abs(max(a.x, a.y)))) * (1.0 - far);
+    }
+    diffuseColor.rgb = rail;
+  }
+}
+#endif`)
+      .replace('#include <opaque_fragment>', `{ vec3 lm = texture2D(uLm, clamp(vLmUv, LM_IN, 1.0 - LM_IN)).rgb;
 #ifdef LM_FLOOR
   vec2 sp = vec2(uLmT.x - vLmW.x, uLmT.y - vLmW.z);
   vec2 gp = vec2(mod(sp.x - 0.6, 3.6) - 1.8, mod(sp.y + 12.0, 2.4) - 1.2);
@@ -108,12 +178,34 @@ uniform sampler2D uLm; uniform sampler2D uWear; uniform vec4 uLmT; uniform float
   outgoingLight *= pow(cb * 2.0, 1.6) * uLmK * 0.97;
 #else
   outgoingLight *= pow(lm.g * 2.0, 1.3) * uLmK * mix(0.7, 1.0, smoothstep(0.0, 1.9, vLmW.y - uLmY)) * mix(1.0, 0.86, smoothstep(2.6, 4.3, vLmW.y - uLmY));
+#ifdef USE_SHELF
+  // Shelving is darker toward its back, most of all close under the shelf above (vIn: how far out from the back, the height, the kind).
+  if (vIn.z > 0.5) {
+    float y = vIn.y - 0.146, back = 1.0 - smoothstep(0.1, 0.6, abs(vIn.x)), lid = 0.4;
+    float t = fract(max(y, 0.0) / lid);
+    if (y > (vIn.z > 1.5 ? 0.8 : 1.2)) { t = 0.0; back *= vIn.z > 1.5 ? 0.45 : 0.85; }
+    outgoingLight *= 1.0 - back * (0.45 + 0.35 * smoothstep(0.2, 1.0, t));
+  }
+#endif
 #endif
 }
 #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'pdlm-' + kind + (atlas ? '-a' + atlas : '');
+  mat.customProgramCacheKey = () => 'pdlm-' + kind + (atlas ? '-' + atlas : '');
   return mat;
+}
+
+/** The black counters and tills were painted so dark that nothing of them showed: near-black, colourless paint is lifted to charcoal, the tops a little more. */
+export function liftBlack(g: THREE.BufferGeometry | undefined): void {
+  const c = g?.getAttribute('color'), n = g?.getAttribute('normal');
+  if (!g || !c || g.userData.lifted) return;
+  g.userData.lifted = true;
+  for (let i = 0; i < c.count; i++) {
+    const v = [c.getX(i), c.getY(i), c.getZ(i)], hi = Math.max(...v);
+    if (hi > 0.05 || hi - Math.min(...v) > 0.016) continue;
+    const k = n && n.getY(i) > 0.7 ? 1.7 : 1;
+    c.setXYZ(i, (0.045 + v[0] * 1.8) * k, (0.043 + v[1] * 1.8) * k, (0.041 + v[2] * 1.5) * k);
+  }
 }
 
 // ── Floor wear: traffic paths and scuffs, 5 px a meter over the store frame ─────────
@@ -159,345 +251,63 @@ export function* drawWear(runs: Run[]): Slices<THREE.CanvasTexture> {
   return t;
 }
 
-// ── The packaging atlas: 16 x 16 cells of 128 px ──────────────────────────────
-const N = 16, C = 128;
-const ROW = { box: 0, can: 3, bag: 5, bottle: 6, hbabox: 7, carton: 8, card: 9, hw: 10, fabric: 11, cloth: 12, rug: 13, sign: 14, dept: 15 };
-const BRANDS = ['Crunchwell', 'Oatsy', "Pip's", 'Larder Lane', 'Cozy Kettle', 'Brightbite', 'Honeyfield', "Wheatley's", 'Tidewater',
-  'Hollis Farm', 'Maplewood', 'Ruddy Bear', 'Fizzbo', 'Pemberly', 'Sunny Acres', 'Hearthside', 'Lupine', 'Dockside', 'Nordic Nook', 'Granny Pratt'];
-const HBA = ['Puritee', 'Softwell', 'Glimmer', 'Fresh Ayre', 'Dermaplain', 'Velvetine', 'Minty', 'Aquaria'];
-const HW = ['Torqmaster', 'Ironbark', 'Gripwell', 'HandyPal', 'Boltco', 'Stoutline'];
-const HOUSE = ['Hearth & Home', 'Kitchenry', 'Dwellwell', 'Cupboard Co'];
-const DEPT_SIGNS = ['GROCERY', 'HEALTH & BEAUTY', 'HOUSEWARES', 'HARDWARE', 'CLOTHING', 'FABRIC', 'FURNITURE', 'FLOORING & RUGS'];
-const SALE = [['$4.99', 'Compare at $12'], ['$1.29', 'WOW!'], ['$19.99', 'Compare at $49'], ['ALL RUGS', '40% OFF'], ['$2 YD', 'Fabric'],
-  ['$7.99', 'NEW!'], ['AS IS', 'All sales final'], ['$299', 'Sofa'], ['$0.99', 'LIMIT 6'], ['$3.49', 'Compare at $8'], ['$12.99', "Pardon's Price"],
-  ['$5 EA', 'Mix & Match'], ['HALF OFF', 'Marked price'], ['$149', 'Queen set'], ['$9.99', 'Lots of colors'], ['$0.50', 'Clearance']];
-/** Garment colours as clothes come: navy, black, heather, white, maroon, olive, khaki, denim, forest, pastels, mustard. */
-const APPAREL: [number, number, number][] = [[222, 38, 22], [0, 0, 11], [0, 0, 52], [40, 12, 88], [352, 40, 27], [78, 22, 32], [40, 28, 60],
-  [214, 32, 40], [150, 26, 24], [340, 32, 76], [205, 34, 70], [45, 48, 50], [20, 22, 40], [0, 0, 30], [260, 18, 35], [10, 45, 48]];
-const HAND = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
-const HEAD = '"Arial Black", "Arial", sans-serif';
-
-/** One yield a cell or so (core/slices.ts). */
-function* drawAtlas(k = 1): Slices<HTMLCanvasElement> {
-  const cv = document.createElement('canvas'); cv.width = cv.height = N * C * k;
-  const c = cv.getContext('2d')!;
-  if (k !== 1) c.scale(k, k);
-  const r = rnd(4071);
-  const pick = <T,>(a: readonly T[]): T => a[Math.floor(r() * a.length)];
-  const hsl = (h: number, s: number, l: number) => `hsl(${Math.round(h)},${Math.round(s)}%,${Math.round(l)}%)`;
-  /** Draw in a virtual cell of the item's real aspect (width / height) so the lettering is not stretched. */
-  const cell = (i: number, j: number, aspect: number, fn: (W: number, H: number) => void) => {
-    c.save(); c.translate(i * C, j * C); c.beginPath(); c.rect(0, 0, C, C); c.clip();
-    let W = C, H = C;
-    if (aspect < 1) { W = C * aspect; c.scale(1 / aspect, 1); } else { H = C / aspect; c.scale(1, aspect); }
-    fn(W, H); c.restore();
-  };
-  const text = (s: string, x: number, y: number, size: number, col: string, font = HEAD, maxW = 1e9, stroke?: string) => {
-    c.font = `${size}px ${font}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-    const w = c.measureText(s).width, k = w > maxW ? maxW / w : 1;
-    c.save(); c.translate(x, y); c.scale(k, 1);
-    if (stroke) { c.lineWidth = Math.max(1.5, size / 8); c.strokeStyle = stroke; c.strokeText(s, 0, 0); }
-    c.fillStyle = col; c.fillText(s, 0, 0); c.restore();
-  };
-  const noise = (W: number, H: number, n: number, a: number) => { for (let k = 0; k < n; k++) { c.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${a})`; c.fillRect(r() * W, r() * H, 1 + r() * 2, 1 + r() * 2); } };
-  // Boxes: cereal, crackers, pasta, snacks (front about 0.7 wide to 1 tall).
-  for (let k = 0; k < 48; k++) { yield; cell(k % N, ROW.box + Math.floor(k / N), 0.7, (W, H) => {
-    const h = r() * 360, bg = hsl(h, 55 + r() * 35, 35 + r() * 25);
-    c.fillStyle = bg; c.fillRect(0, 0, W, H);
-    c.fillStyle = hsl(h + 180 * r(), 70, 55); c.fillRect(0, H * 0.06, W, H * 0.26);
-    text(pick(BRANDS), W / 2, H * 0.19, 17, '#fff', HEAD, W - 8, 'rgba(0,0,0,0.5)');
-    c.fillStyle = '#f6f3ea'; c.beginPath(); c.ellipse(W / 2, H * 0.62, W * 0.36, H * 0.15, 0, 0, 7); c.fill();
-    const fc = hsl(20 + r() * 40, 70, 45 + r() * 20);
-    for (let q = 0; q < 14; q++) { c.fillStyle = fc; c.beginPath(); c.arc(W / 2 + (r() - 0.5) * W * 0.5, H * 0.58 + (r() - 0.5) * H * 0.12, 3 + r() * 3, 0, 7); c.fill(); }
-    text(pick(['Honey Oat', 'Frosted', 'Whole Grain', 'Cinnamon', 'Original', 'Rice Puffs', 'Elbows', 'Saltines', 'Corn Flakes']), W / 2, H * 0.4, 10, '#fff', 'Arial', W - 6);
-    c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(4, H * 0.86, W * 0.45, 10);
-    text('NET WT 12 OZ', 4 + W * 0.225, H * 0.86 + 5, 7, '#333', 'Arial', W * 0.43);
-  }); }
-  // Cans: a wrap label (about 2.3 wide to 1 tall), grey rims top and bottom.
-  for (let k = 0; k < 32; k++) { yield; cell(k % N, ROW.can + Math.floor(k / N), 2.3, (W, H) => {
-    const h = r() * 360;
-    c.fillStyle = hsl(h, 60, 30 + r() * 30); c.fillRect(0, 0, W, H);
-    c.fillStyle = '#f4f1e6'; c.beginPath(); c.ellipse(W * 0.5, H / 2, W * 0.17, H * 0.34, 0, 0, 7); c.fill();
-    text(pick(BRANDS), W * 0.5, H * 0.42, 11, hsl(h, 70, 30), HEAD, W * 0.3);
-    text(pick(['Green Beans', 'Sweet Corn', 'Tomatoes', 'Chick Peas', 'Soup', 'Peaches', 'Baked Beans', 'Tuna']), W * 0.5, H * 0.62, 8, '#333', 'Arial', W * 0.3);
-    const fc = hsl(r() * 120, 70, 45);
-    for (let q = 0; q < 6; q++) { c.fillStyle = fc; c.beginPath(); c.arc(W * ((q % 2 ? 0.74 : 0.08) + r() * 0.18), H * (0.3 + r() * 0.4), 4 + r() * 4, 0, 7); c.fill(); }
-    c.fillStyle = '#b9bdc1'; c.fillRect(0, 0, W, H * 0.07); c.fillRect(0, H * 0.94, W, H * 0.06);
-  }); }
-  // Bags of chips and snacks (0.8 to 1).
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.bag, 0.8, (W, H) => {
-    const h = r() * 360, g = c.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, hsl(h, 80, 55)); g.addColorStop(1, hsl(h + 20, 80, 30));
-    c.fillStyle = g; c.fillRect(0, 0, W, H);
-    c.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = 0; y < H * 0.08; y += 3) c.fillRect(0, y, W, 1);
-    c.fillStyle = hsl(h + 180, 80, 50); c.beginPath(); c.ellipse(W / 2, H * 0.32, W * 0.42, H * 0.13, -0.15, 0, 7); c.fill();
-    text(pick(BRANDS), W / 2, H * 0.32, 15, '#fff', HEAD, W * 0.8, 'rgba(0,0,0,0.6)');
-    for (let q = 0; q < 9; q++) { c.fillStyle = hsl(40 + r() * 15, 80, 60); c.beginPath(); c.ellipse(W * (0.25 + r() * 0.5), H * (0.6 + r() * 0.22), 9, 6, r() * 3, 0, 7); c.fill(); }
-    text(pick(['Kettle Cooked', 'Cheese Curls', 'Pretzels', 'Popcorn', 'Tortilla']), W / 2, H * 0.9, 9, '#fff', 'Arial', W - 6);
-  }); }
-  // Bottles (shampoo, lotion, cleaner): cap colour in the top 16 %.
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.bottle, 0.45, (W, H) => {
-    const h = r() * 360, pale = r() < 0.5;
-    c.fillStyle = pale ? hsl(h, 40, 88) : hsl(h, 60, 45); c.fillRect(0, 0, W, H);
-    c.fillStyle = r() < 0.5 ? '#f2f2f2' : hsl(h + 30, 50, 30); c.fillRect(0, 0, W, H * 0.16);
-    c.fillStyle = '#fff'; c.fillRect(W * 0.1, H * 0.42, W * 0.8, H * 0.32);
-    text(pick(HBA), W / 2, H * 0.52, 12, hsl(h, 60, 30), HEAD, W * 0.75);
-    text(pick(['Shampoo', 'Lotion', 'Body Wash', 'Conditioner', 'All-Purpose']), W / 2, H * 0.65, 8, '#555', 'Arial', W * 0.75);
-  }); }
-  // Health and beauty boxes: toothpaste, soap, vitamins (1.3 to 1).
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.hbabox, 1.3, (W, H) => {
-    const h = r() * 360;
-    c.fillStyle = '#f7f7f4'; c.fillRect(0, 0, W, H);
-    c.fillStyle = hsl(h, 70, 45); c.fillRect(0, 0, W * 0.38, H); c.fillRect(0, H * 0.78, W, H * 0.22);
-    text(pick(HBA), W * 0.66, H * 0.38, 14, hsl(h, 70, 35), HEAD, W * 0.58);
-    text(pick(['Toothpaste', 'Bar Soap', 'Vitamin C', 'Cotton Swabs', 'Bandages']), W * 0.66, H * 0.6, 9, '#444', 'Arial', W * 0.58);
-  }); }
-  // Housewares cartons with a drawing of what is inside (1.2 to 1).
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.carton, 1.2, (W, H) => {
-    const kraft = r() < 0.5, h = r() * 360;
-    c.fillStyle = kraft ? '#c39a6b' : '#f3f1ec'; c.fillRect(0, 0, W, H); noise(W, H, 300, 0.06);
-    c.strokeStyle = kraft ? '#3b2a1a' : hsl(h, 60, 35); c.lineWidth = 3; c.fillStyle = kraft ? 'rgba(0,0,0,0)' : hsl(h, 50, 75);
-    const t = k % 4;
-    c.beginPath();
-    if (t === 0) { c.rect(W * 0.2, H * 0.35, W * 0.4, H * 0.3); c.moveTo(W * 0.6, H * 0.42); c.lineTo(W * 0.75, H * 0.42); }
-    else if (t === 1) { c.moveTo(W * 0.3, H * 0.6); c.lineTo(W * 0.5, H * 0.25); c.lineTo(W * 0.7, H * 0.6); c.closePath(); c.moveTo(W * 0.5, H * 0.6); c.lineTo(W * 0.5, H * 0.75); }
-    else if (t === 2) { c.ellipse(W * 0.45, H * 0.5, W * 0.18, H * 0.18, 0, 0, 7); }
-    else { c.rect(W * 0.25, H * 0.3, W * 0.3, H * 0.4); c.rect(W * 0.58, H * 0.4, W * 0.18, H * 0.3); }
-    c.fill(); c.stroke();
-    text(pick(HOUSE), W / 2, H * 0.14, 11, kraft ? '#2b1d10' : hsl(h, 60, 30), HEAD, W - 10);
-    text(pick(['12-PC SET', 'NON-STICK', 'TABLE LAMP', 'STORAGE BINS', '4 MUGS', 'SHEET SET']), W / 2, H * 0.86, 10, kraft ? '#2b1d10' : '#333', 'Arial', W - 10);
-  }); }
-  // Blister cards: a coloured header with the hang hole, the product under clear plastic (0.65 to 1).
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.card, 0.65, (W, H) => {
-    const h = [0, 210, 45, 120, 25][k % 5] + r() * 10;
-    c.fillStyle = hsl(h, 75, 45); c.fillRect(0, 0, W, H);
-    c.fillStyle = '#f2f2ef'; c.fillRect(W * 0.08, H * 0.3, W * 0.84, H * 0.62);
-    c.fillStyle = '#222'; c.beginPath(); c.ellipse(W / 2, H * 0.07, 6, 3, 0, 0, 7); c.fill();
-    text(pick(HW), W / 2, H * 0.19, 12, '#fff', HEAD, W - 8, 'rgba(0,0,0,0.4)');
-    c.fillStyle = pick(['#555a60', '#f2c230', '#c43a2a', '#2b2b2b', '#8a8d91']);
-    const t = k % 3;
-    if (t === 0) { c.fillRect(W * 0.45, H * 0.36, W * 0.1, H * 0.3); c.fillRect(W * 0.4, H * 0.62, W * 0.2, H * 0.25); }
-    else if (t === 1) { c.beginPath(); c.arc(W / 2, H * 0.6, W * 0.25, 0, 7); c.fill(); c.fillStyle = '#ddd'; c.beginPath(); c.arc(W / 2, H * 0.6, W * 0.08, 0, 7); c.fill(); }
-    else for (let q = 0; q < 6; q++) c.fillRect(W * (0.2 + (q % 3) * 0.22), H * (0.4 + Math.floor(q / 3) * 0.22), W * 0.12, H * 0.16);
-  }); }
-  // Hardware: paint labels and tool boxes (1.3 to 1).
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.hw, 1.3, (W, H) => {
-    if (k < 8) {
-      c.fillStyle = '#f5f5f2'; c.fillRect(0, 0, W, H);
-      c.fillStyle = hsl(r() * 360, 50, 40 + r() * 35); c.fillRect(0, H * 0.55, W, H * 0.3);
-      text(pick(HW), W / 2, H * 0.22, 14, '#1f3f7a', HEAD, W - 10); text('INTERIOR SATIN', W / 2, H * 0.42, 8, '#333', 'Arial', W - 10);
-      c.fillStyle = '#9da1a5'; c.fillRect(0, 0, W, H * 0.06);
-    } else {
-      c.fillStyle = pick(['#c4302b', '#e07b1a', '#f2c230', '#2b2d30', '#2f5a9e']); c.fillRect(0, 0, W, H);
-      c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(0, H * 0.3, W, 4);
-      text(pick(HW), W / 2, H * 0.62, 15, '#fff', HEAD, W - 10, 'rgba(0,0,0,0.5)');
-      text(pick(['TOOL BOX', '120-PC KIT', 'DRILL', 'SHOP VAC']), W / 2, H * 0.85, 9, '#fff', 'Arial', W - 10);
-    }
-  }); }
-  // Fabric patterns.
-  const pattern = (W: number, H: number, k: number) => {
-    const h = r() * 360, bg = hsl(h, 10 + r() * 24, 30 + r() * 45);
-    c.fillStyle = bg; c.fillRect(0, 0, W, H);
-    const t = k % 6, fg = hsl(h + 30 + r() * 120, 18 + r() * 22, 40 + r() * 35);
-    if (t === 0) for (let q = 0; q < 40; q++) { const x = r() * W, y = r() * H; c.fillStyle = fg; for (let p = 0; p < 5; p++) { c.beginPath(); c.arc(x + 4 * Math.cos(p * 1.26), y + 4 * Math.sin(p * 1.26), 3, 0, 7); c.fill(); } c.fillStyle = '#f4e27a'; c.beginPath(); c.arc(x, y, 2, 0, 7); c.fill(); }
-    else if (t === 1) { c.fillStyle = fg; c.globalAlpha = 0.5; for (let x = 0; x < W; x += 24) { c.fillRect(x, 0, 10, H); } for (let y = 0; y < H; y += 24) c.fillRect(0, y, W, 10); c.globalAlpha = 1; }
-    else if (t === 2) { c.fillStyle = fg; for (let x = 0; x < W; x += 16) c.fillRect(x, 0, 6, H); }
-    else if (t === 3) { c.fillStyle = fg; for (let y = 6; y < H; y += 16) for (let x = (y % 32) / 2; x < W; x += 16) { c.beginPath(); c.arc(x, y, 3.5, 0, 7); c.fill(); } }
-    else if (t === 4) { c.fillStyle = fg; c.globalAlpha = 0.45; for (let x = 0; x < W; x += 12) { c.fillRect(x, 0, 6, H); c.fillRect(0, x, W, 6); } c.globalAlpha = 1; }
-    else { noise(W, H, 900, 0.12); }
-    noise(W, H, 400, 0.05);
-  };
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.fabric, 1, (W, H) => pattern(W, H, k)); }
-  // Clothing: solids, denim, flannel, stripes, prints.
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.cloth, 1, (W, H) => {
-    const t = k % 8 > 4 ? 4 : k % 8;
-    if (t === 0) { c.fillStyle = hsl(215, 45, 28 + r() * 15); c.fillRect(0, 0, W, H); c.strokeStyle = 'rgba(255,255,255,0.12)'; for (let x = -H; x < W; x += 3) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x + H, H); c.stroke(); } }
-    else if (t === 1) { pattern(W, H, 4); }
-    else if (t === 2) { c.fillStyle = hsl(r() * 360, 12, 84); c.fillRect(0, 0, W, H); c.fillStyle = hsl(r() * 360, 30, 32); for (let y = 0; y < H; y += 14) c.fillRect(0, y, W, 4); }
-    else if (t === 3) { pattern(W, H, 3); }
-    else { const [a, b, l] = APPAREL[Math.floor(r() * APPAREL.length)]; c.fillStyle = hsl(a, b, l + (r() - 0.5) * 6); c.fillRect(0, 0, W, H); noise(W, H, 600, 0.05); c.fillStyle = 'rgba(0,0,0,0.06)'; for (let y = 0; y < H; y += 2) c.fillRect(0, y, W, 1); }
-  }); }
-  // Rugs (0-7) and flooring (8-15).
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.rug, 1, (W, H) => {
-    if (k < 8) {
-      const h = [0, 350, 20, 210, 30, 15, 200, 40][k];
-      c.fillStyle = hsl(h, 38, 28); c.fillRect(0, 0, W, H);
-      c.strokeStyle = hsl(h + 30, 50, 70); c.lineWidth = 5; c.strokeRect(8, 8, W - 16, H - 16);
-      c.strokeStyle = hsl(h + 180, 40, 40); c.lineWidth = 3; c.strokeRect(16, 16, W - 32, H - 32);
-      c.fillStyle = hsl(h + 30, 50, 65); c.beginPath(); c.moveTo(W / 2, 24); c.lineTo(W - 30, H / 2); c.lineTo(W / 2, H - 24); c.lineTo(30, H / 2); c.closePath(); c.fill();
-      c.fillStyle = hsl(h, 55, 35); c.beginPath(); c.arc(W / 2, H / 2, 14, 0, 7); c.fill();
-      noise(W, H, 900, 0.08);
-    } else if (k < 12) {
-      c.fillStyle = '#b08a5e'; c.fillRect(0, 0, W, H);
-      for (let y = 0; y < H; y += 21) { c.fillStyle = hsl(28 + r() * 8, 40, 38 + r() * 18); c.fillRect(0, y, W, 20); c.fillStyle = 'rgba(0,0,0,0.18)'; for (let q = 0; q < 6; q++) c.fillRect(0, y + r() * 20, W, 1); }
-    } else { c.fillStyle = hsl([35, 30, 210, 0][k - 12], [20, 10, 25, 0][k - 12], [62, 45, 40, 55][k - 12]); c.fillRect(0, 0, W, H); noise(W, H, 2500, 0.1); }
-  }); }
-  // Hand-lettered sale signs (1.55 to 1): a printed red header, the price in marker.
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.sign, 1.55, (W, H) => {
-    c.fillStyle = '#fbfaf5'; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#cc2229'; c.fillRect(0, 0, W, H * 0.24);
-    text("PARDON'S", W / 2, H * 0.12, 13, '#fff', HEAD, W - 10);
-    const [a, b] = SALE[k];
-    c.save(); c.translate(W / 2, H * 0.52); c.rotate((r() - 0.5) * 0.12);
-    text(a, 0, 0, a.length > 6 ? 24 : 32, k % 3 === 2 ? '#1d3f8f' : '#cc2229', HAND, W - 12); c.restore();
-    text(b, W / 2, H * 0.83, 12, '#222', HAND, W - 12);
-  }); }
-  // Department signs (4 to 1) and towels / linens.
-  for (let k = 0; k < 16; k++) { yield; cell(k, ROW.dept, k < 8 ? 4 : 1, (W, H) => {
-    if (k < 8) {
-      c.fillStyle = '#cc2229'; c.fillRect(0, 0, W, H);
-      c.fillStyle = '#fff'; c.fillRect(0, 2, W, 2); c.fillRect(0, H - 4, W, 2);
-      text(DEPT_SIGNS[k], W / 2, H / 2 + 1, H * 0.62, '#fff', HEAD, W - 10);
-    } else {
-      c.fillStyle = hsl(r() * 360, 35 + r() * 40, 45 + r() * 40); c.fillRect(0, 0, W, H); noise(W, H, 1600, 0.08);
-      c.fillStyle = 'rgba(255,255,255,0.5)'; c.fillRect(0, H * 0.7, W, H * 0.06);
-    }
-  }); }
-  return cv;
-}
-
-// ── Unit goods shapes, pivot at the bottom of the front face, front toward +z, uv over one cell ──
-function geo(pos: number[], uv: number[]): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
-}
-type V3 = [number, number, number];
-function quads(list: { p: V3[]; t: [number, number][] }[]): THREE.BufferGeometry {
-  const pos: number[] = [], uv: number[] = [];
-  for (const { p, t } of list) for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); uv.push(...t[i]); }
-  return geo(pos, uv);
-}
-const FULL: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
-const STRIP: [number, number][] = [[0, 0], [0.12, 0], [0.12, 1], [0, 1]];
-const TOP: [number, number][] = [[0, 0.9], [1, 0.9], [1, 1], [0, 1]];
-/** Unit box x -0.5..0.5, y 0..1, z -1..0; no bottom or back. */
-function boxGeo(pinch = 0): THREE.BufferGeometry {
-  const t = 1 - pinch;
-  return quads([
-    { p: [[-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, -pinch * 0.5], [-0.5, 1, -pinch * 0.5]], t: FULL },
-    { p: [[0.5, 0, 0], [0.5, 0, -1], [0.5, 1, -1 + pinch * 0.5], [0.5, 1, -pinch * 0.5]], t: STRIP },
-    { p: [[-0.5, 0, -1], [-0.5, 0, 0], [-0.5, 1, -pinch * 0.5], [-0.5, 1, -1 + pinch * 0.5]], t: STRIP },
-    { p: [[-0.5, 1, -pinch * 0.5], [0.5, 1, -pinch * 0.5], [0.5, 1, -1 + pinch * 0.5], [-0.5, 1, -1 + pinch * 0.5]], t: t < 1 ? TOP : TOP },
-  ]);
-}
-/** Unit lathe (radius 0.5 at most, height 1) about the y axis, centre at z = -0.5; profile [r, y]. */
-function latheGeo(profile: [number, number][], n: number): THREE.BufferGeometry {
-  const list: { p: V3[]; t: [number, number][] }[] = [];
-  for (let i = 0; i < n; i++) {
-    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
-    for (let j = 0; j < profile.length - 1; j++) {
-      const [r0, y0] = profile[j], [r1, y1] = profile[j + 1];
-      const P = (r: number, a: number, y: number): V3 => [r * Math.sin(a + Math.PI), y, -0.5 + r * Math.cos(a + Math.PI)];
-      list.push({ p: [P(r0, a0, y0), P(r0, a1, y0), P(r1, a1, y1), P(r1, a0, y1)], t: [[i / n, y0], [(i + 1) / n, y0], [(i + 1) / n, y1], [i / n, y1]] });
-    }
-  }
-  const [rt, yt] = profile[profile.length - 1];
-  const R = (i: number): V3 => { const a = (i / n) * Math.PI * 2; return [rt * Math.sin(a), yt, -0.5 + rt * Math.cos(a)]; };
-  for (let i = 0; i < n; i += 2) list.push({ p: [[0, yt, -0.5], R(i), R(i + 1), R(i + 2)], t: [[0.5, 0.99], [0.5, 0.99], [0.5, 0.99], [0.5, 0.99]] });
-  return quads(list);
-}
 /**
- * A garment draped on a hanger, with its own fold shading in the vertex colours (the goods are unlit): x -0.5..0.5
- * (shoulders), y -1..0 (hook at 0), z -0.5..0.5 (its thickness). A rounded body whose folds deepen toward the hem,
- * the shoulders sloping off the hanger, and sleeves hanging at the sides (long or short).
+ * A fixture as it is drawn from across the store, for the kit's pieces that bring no far shape of their own (`<name>_f`): each of
+ * its boxes keeps only the faces big enough to see, `min` square metres and up, in the colour it has there, and rounded parts
+ * stay as they are. Small stock standing in a rack (`stock`) keeps just the face it shows the aisle (x).
  */
-function garmentGeo(long: boolean, NX = 8, NY = 5, NS = 3): THREE.BufferGeometry {
-  const pos: number[] = [], uv: number[] = [], col: number[] = [];
-  const ph = 0.7;
-  const halfW = (v: number) => (v < 0.18 ? 0.47 - 0.6 * v : 0.362 + 0.06 * (v - 0.18));
-  const P = (u: number, v: number, side: number): { p: V3; s: number } => {
-    const a = 2 * u - 1, bulge = Math.sqrt(Math.max(0, 1 - a * a));
-    const fold = Math.sin(Math.PI * 2 * 2.5 * u + ph) * Math.pow(v, 1.3);
-    const yTop = -0.075 - 0.11 * Math.abs(a) * Math.min(1, Math.abs(a) * 1.4);
-    const y = yTop + (-1 - yTop) * v + 0.025 * fold * v;          // the hem waves a little with the folds
-    const x = a * halfW(v) + 0.02 * fold;
-    const z = side * (0.5 * bulge * (0.55 + 0.45 * (1 - v * 0.5))) + 0.35 * fold * (side > 0 ? 1 : 0.6);
-    const s = (0.84 + 0.16 * fold) * (0.78 + 0.22 * bulge) * (1 - 0.14 * v) * (side > 0 ? 1 : 0.92);
-    return { p: [x, y, z], s };
-  };
-  const tri = (a: { p: V3; s: number }, b: { p: V3; s: number }, c: { p: V3; s: number }, ua: number[], ub: number[], uc: number[]) => {
-    pos.push(...a.p, ...b.p, ...c.p); uv.push(...ua, ...ub, ...uc); col.push(a.s, a.s, a.s, b.s, b.s, b.s, c.s, c.s, c.s);
-  };
-  for (const side of [1, -1]) for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) {
-    const u0 = i / NX, u1 = (i + 1) / NX, v0 = j / NY, v1 = (j + 1) / NY;
-    const a = P(u0, v0, side), b = P(u1, v0, side), c = P(u1, v1, side), d = P(u0, v1, side);
-    const T = (u: number, v: number) => [u, 1 - v * 0.97];
-    tri(a, d, c, T(u0, v0), T(u0, v1), T(u1, v1)); tri(a, c, b, T(u0, v0), T(u1, v1), T(u1, v0));
+function farShape(g: THREE.BufferGeometry, min: number, stock = false): THREE.BufferGeometry {
+  const pa = g.getAttribute('position'), na = g.getAttribute('normal'), ca = g.getAttribute('color'), ix = g.index;
+  const n = ix ? ix.count : pa.count, at = (i: number) => (ix ? ix.getX(i) : i);
+  // The boxes: triangles that share a corner, by position (the kit's faces do not share corners).
+  const ids = new Map<string, number>(), up: number[] = [], id: number[] = [];
+  const top = (a: number): number => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+  for (let i = 0; i < pa.count; i++) {
+    const k = [pa.getX(i), pa.getY(i), pa.getZ(i)].map((v) => Math.round(v * 5000)).join();
+    let q = ids.get(k); if (q === undefined) { ids.set(k, q = up.length); up.push(q); }
+    id.push(q);
   }
-  // Sleeves: a flattened tube from the shoulder down the side, a little forward of the body's edge.
-  const SL = long ? 0.78 : 0.3;
-  for (const sx of [-1, 1]) for (let j = 0; j < NS; j++) {
-    const v0 = j / NS, v1 = (j + 1) / NS;
-    const E = (v: number, k: number): { p: V3; s: number } => {
-      const out = long ? 0.47 - 0.07 * v : 0.47 + 0.06 * v;
-      const x = sx * (out + k * 0.13 * (1 - 0.35 * v) * (long ? 1 : 1.2)) * (k < 0 ? 1 : 1);
-      const y = -0.16 - 0.04 * (1 - Math.abs(sx)) - SL * v;
-      return { p: [x - sx * 0.13 * (k < 0 ? 1 : 0) * 0, y, 0.12 + 0.1 * Math.sin(v * 3) * (long ? 1 : 0)], s: (0.86 - 0.18 * v) * (k ? 0.9 : 1) };
-    };
-    const a = E(v0, -1), b = E(v0, 0), c = E(v1, 0), d = E(v1, -1);
-    tri(a, d, c, [0.02, 0.9 - v0 * 0.5], [0.02, 0.9 - v1 * 0.5], [0.14, 0.9 - v1 * 0.5]); tri(a, c, b, [0.02, 0.9 - v0 * 0.5], [0.14, 0.9 - v1 * 0.5], [0.14, 0.9 - v0 * 0.5]);
-  }
-  // The hanger: a hook and a bar along the shoulders, dark plastic (the cell's corner, shaded black).
-  const H = (p: V3[]) => { const z = { s: 0.12 }; tri({ p: p[0], ...z }, { p: p[1], ...z }, { p: p[2], ...z }, [0.5, 0.97], [0.5, 0.97], [0.5, 0.97]); tri({ p: p[0], ...z }, { p: p[2], ...z }, { p: p[3], ...z }, [0.5, 0.97], [0.5, 0.97], [0.5, 0.97]); };
-  H([[-0.012, -0.075, 0.02], [0.012, -0.075, 0.02], [0.012, 0.05, 0.02], [-0.012, 0.05, 0.02]]);
-  H([[-0.06, 0.05, 0.02], [0.012, 0.05, 0.02], [0.012, 0.035, 0.02], [-0.06, 0.035, 0.02]]);
-  const g = geo(pos, uv);
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return g;
-}
-/** A roll of flooring or a rug: a lathe of n sides, shaded round its girth (lit from local +z, which is up once it lies
- *  down), end caps in rings round a cardboard core. Same frame as latheGeo. */
-function rollGeo(n: number): THREE.BufferGeometry {
-  const pos: number[] = [], uv: number[] = [], col: number[] = [];
-  const P = (r: number, a: number, y: number): number[] => [r * Math.sin(a + Math.PI), y, -0.5 + r * Math.cos(a + Math.PI)];
-  const sh = (a: number) => 0.62 + 0.38 * Math.max(0, -Math.cos(a + Math.PI) * 0.8 + 0.2);
-  for (let i = 0; i < n; i++) {
-    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2, s0 = sh(a0), s1 = sh(a1);
-    pos.push(...P(0.5, a0, 0), ...P(0.5, a1, 0), ...P(0.5, a1, 1), ...P(0.5, a0, 0), ...P(0.5, a1, 1), ...P(0.5, a0, 1));
-    uv.push(i / n, 0.02, (i + 1) / n, 0.02, (i + 1) / n, 0.98, i / n, 0.02, (i + 1) / n, 0.98, i / n, 0.98);
-    col.push(s0, s0, s0, s1, s1, s1, s1, s1, s1, s0, s0, s0, s1, s1, s1, s0, s0, s0);
-    const rings = [0.5, 0.38, 0.27, 0.16, 0.1];
-    for (const y of [0, 1]) for (let k = 0; k < rings.length; k++) {
-      const ra = rings[k], rb = rings[k + 1] ?? 0, s = k === rings.length - 1 ? 0.18 : k === rings.length - 2 ? 0.9 : (k % 2 ? 0.72 : 0.88);
-      const q = [P(ra, a0, y), P(ra, a1, y), P(rb, a1, y), P(rb, a0, y)];
-      for (const t of y ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(...q[t]); uv.push(0.5, k < 2 ? 0.5 : 0.95); col.push(s, s * (k === 3 ? 0.85 : 1), s * (k === 3 ? 0.7 : 1)); }
+  for (let i = 0; i < n; i += 3) { const a = top(id[at(i)]); up[top(id[at(i + 1)])] = a; up[top(id[at(i + 2)])] = a; }
+  const boxes = new Map<number, number[]>();
+  for (let i = 0; i < n; i += 3) { const k = top(id[at(i)]); const b = boxes.get(k); if (b) b.push(i); else boxes.set(k, [i]); }
+  const pos: number[] = [], col: number[] = [];
+  const v = new THREE.Vector3();
+  for (const tris of boxes.values()) {
+    const lo = [9, 9, 9], hi = [-9, -9, -9];
+    for (const i of tris) for (let k = 0; k < 3; k++) { v.fromBufferAttribute(pa, at(i + k)); v.toArray().forEach((q, a) => { lo[a] = Math.min(lo[a], q); hi[a] = Math.max(hi[a], q); }); }
+    const d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    if (tris.length > 14) {
+      if (Math.max(d[0] * d[1], d[1] * d[2], d[0] * d[2]) < min) continue;
+      for (const i of tris) for (let k = 0; k < 3; k++) { const q = at(i + k); pos.push(pa.getX(q), pa.getY(q), pa.getZ(q)); col.push(ca.getX(q), ca.getY(q), ca.getZ(q)); }
+      continue;
+    }
+    const small = stock && Math.max(...d) < 0.3;
+    for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
+      const b = (a + 1) % 3, c = (a + 2) % 3;
+      if (small ? a !== 0 || s !== Math.sign(lo[0] + hi[0]) || d[b] * d[c] < 0.004 : d[b] * d[c] < min || (a === 1 && s < 0 && lo[1] < 0.02)) continue;
+      const rgb = [0, 0, 0]; let m = 0;
+      for (const i of tris) for (let k = 0; k < 3; k++) { const q = at(i + k); if (na.getComponent(q, a) * s > 0.7) { rgb[0] += ca.getX(q); rgb[1] += ca.getY(q); rgb[2] += ca.getZ(q); m++; } }
+      if (!m) continue;                                 // no such face in the model either (undersides)
+      const P = (u: number, w: number): number[] => { const o = [0, 0, 0]; o[a] = s > 0 ? hi[a] : lo[a]; o[b] = u ? hi[b] : lo[b]; o[c] = w ? hi[c] : lo[c]; return o; };
+      const f = [P(0, 0), P(1, 0), P(1, 1), P(0, 1)];
+      for (const t of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(...f[t]); col.push(rgb[0] / m, rgb[1] / m, rgb[2] / m); }
     }
   }
-  const g = geo(pos, uv);
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const o = new THREE.BufferGeometry();
+  o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  o.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return o;
+}
+/** Where on its shelving each corner is (how far out from the back, the height, 1 shelves or 2 shelves under pegboard; 0 for what is no shelf). */
+function shelfIn(g: THREE.BufferGeometry, k: string): THREE.BufferGeometry {
+  if (g.getAttribute('aIn')) return g;
+  const p = g.getAttribute('position'), a = new Int16Array(p.count * 4), end = k === 'pk_end', kind = k === 'pk_gondp' ? 2 : k === 'pk_gond' || end ? 1 : 0;
+  if (kind) for (let i = 0; i < p.count; i++) { a[i * 4] = (end ? p.getZ(i) + 0.325 : p.getX(i)) * 8191; a[i * 4 + 1] = p.getY(i) * 8191; a[i * 4 + 2] = kind * 8191; }
+  g.setAttribute('aIn', new THREE.BufferAttribute(a, 4, true));
   return g;
 }
-/** A hand-lettered card on a short post: card x -0.5..0.5, y 0.35..1 (relative), double-sided, uv full. */
-function signGeo(): THREE.BufferGeometry {
-  return quads([
-    { p: [[-0.5, 0.3, 0.01], [0.5, 0.3, 0.01], [0.5, 1, 0.01], [-0.5, 1, 0.01]], t: FULL },
-    { p: [[0.5, 0.3, -0.01], [-0.5, 0.3, -0.01], [-0.5, 1, -0.01], [0.5, 1, -0.01]], t: FULL },
-    { p: [[-0.02, 0, 0], [0.02, 0, 0], [0.02, 0.3, 0], [-0.02, 0.3, 0]], t: [[0.5, 0.02], [0.5, 0.02], [0.5, 0.02], [0.5, 0.02]] },
-    { p: [[0, 0, -0.02], [0, 0, 0.02], [0, 0.3, 0.02], [0, 0.3, -0.02]], t: [[0.5, 0.02], [0.5, 0.02], [0.5, 0.02], [0.5, 0.02]] },
-  ]);
-}
-/** Hanging department sign: panel x -0.5..0.5, y -0.5..0.5, both faces, two wires up to y = 1.5 (scaled). */
-function hangGeo(): THREE.BufferGeometry {
-  const W = (x: number) => ({ p: [[x - 0.003, 0.5, 0], [x + 0.003, 0.5, 0], [x + 0.003, 3, 0], [x - 0.003, 3, 0]] as V3[], t: [[0.5, 0.97], [0.5, 0.97], [0.5, 0.97], [0.5, 0.97]] as [number, number][] });
-  return quads([
-    { p: [[-0.5, -0.5, 0.02], [0.5, -0.5, 0.02], [0.5, 0.5, 0.02], [-0.5, 0.5, 0.02]], t: FULL },
-    { p: [[0.5, -0.5, -0.02], [-0.5, -0.5, -0.02], [-0.5, 0.5, -0.02], [0.5, 0.5, -0.02]], t: FULL },
-    { p: [[-0.5, 0.5, 0.02], [0.5, 0.5, 0.02], [0.5, 0.5, -0.02], [-0.5, 0.5, -0.02]], t: [[0.5, 0.97], [0.5, 0.97], [0.5, 0.97], [0.5, 0.97]] },
-    W(-0.4), W(0.4),
-  ]);
-}
-
-const GEOS = (): Record<string, THREE.BufferGeometry> => ({
-  box: boxGeo(), bag: boxGeo(0.7),
-  can: latheGeo([[0.5, 0], [0.5, 1]], 6),
-  bottle: latheGeo([[0.5, 0], [0.5, 0.72], [0.17, 1]], 6),
-  card: quads([{ p: [[-0.5, -1, 0], [0.5, -1, 0], [0.5, 0, 0], [-0.5, 0, 0]], t: FULL }]),
-  garment: garmentGeo(true), garmentS: garmentGeo(false), garmentF: garmentGeo(true, 3, 2, 1), garmentSF: garmentGeo(false, 3, 2, 1),
-  roll: rollGeo(12),
-  sign: signGeo(), hang: hangGeo(),
-});
+/** Smallest face kept from across the store, per piece (square metres); 0.04 for the rest. */
+const FAR_MIN: Record<string, number> = { pk_table: 0.012, pk_rround: 0.02, pk_rline: 0.03, pk_reg: 0.02, pk_bags: 0.02, pk_cart: 0.008, pk_rack: 0.1, pk_dress: 0.05 };
 
 type Shopper = {
   p: Person; path: [number, number, number][]; i: number; wait: number; kind: 'aisle' | 'door' | 'still' | 'queue'; ax: number[];
@@ -509,6 +319,8 @@ type Shopper = {
 
 // ── The stocker ───────────────────────────────────────────────────────────────
 interface Batch { m: number[]; cell: number[]; col: number[] }
+type Goods = typeof import('./pardonsGoods');
+type Labels = typeof import('./pardonsLabels');
 const KIT_TINT: Record<string, number[]> = {
   pk_sofa: [0x8a8f96, 0x2f3e5c, 0xb59a78, 0x7d8f74, 0x6e2c33, 0x4a4a4e, 0xc9c1b2],
   pk_recl: [0x5a3d2b, 0x3e3330, 0x7a6a5a, 0x2e2e33],
@@ -529,6 +341,7 @@ export class PardonsStock {
   readonly nearDoors: { x: number; z: number }[] = [];
   /** The fixture layout once loaded (pardonsFinds.ts hides its finds against it). */
   layout: StockFile | null = null;
+  private art!: Goods & Labels;
 
   constructor(private game: Game, private M: THREE.Matrix4, private Y: number, private exterior: THREE.Object3D, private low = false) {
     this.group.name = 'pardons-stock';
@@ -553,6 +366,8 @@ export class PardonsStock {
     const gltf = await new GLTFLoader().parseAsync(kb, '');
     const kit = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) kit.set(o.name, m.geometry); });
+    for (const k of ['pk_reg', 'pk_candy']) liftBlack(kit.get(k));
+    this.art = { ...await import('./pardonsGoods'), ...await import('./pardonsLabels') };
     LM.uWear.value = await inSlices(drawWear(stock.runs));
     await inSlices(this.stockUp(stock, kit));
   }
@@ -595,15 +410,47 @@ export class PardonsStock {
       const tints = KIT_TINT[k], c = new THREE.Color(tints ? tints[Math.floor(this.r() * tints.length)] : 0xffffff);
       b.col.push(c.r, c.g, c.b);
     }
-    const mat = bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj');
+    const mat = bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj', 'shelf');
     this.fxMat = mat; this.cartKit = kit.get('pk_cart') ?? null;
-    for (const [key, b] of by) this.group.add(this.inst(kit.get(key.split(':')[0])!, mat, b, key));
+    // Close by, one draw for each kind in a square; from further off, everything that stands in the square as one plain shape.
+    const far = new Map<string, { p: number[]; c: number[]; a: number[] }>(), v = new THREE.Vector3();
+    for (const [key, b] of by) {
+      const [k, ck] = key.split(':'), im = this.inst(shelfIn(kit.get(k)!, k), mat, b, key);
+      this.group.add(im); this.chunk(ck).fx.push(im);
+      const g = shelfIn(this.farKit(kit, k)!, k), ga = g.getAttribute('aIn').array, gp = g.getAttribute('position'), gc = g.getAttribute('color'), gi = g.index, n = gi ? gi.count : gp.count;
+      let f = far.get(ck); if (!f) far.set(ck, f = { p: [], c: [], a: [] });
+      for (let i = 0; i < b.m.length / 16; i++) {
+        m4.fromArray(b.m, i * 16);
+        for (let j = 0; j < n; j++) {
+          const q = gi ? gi.getX(j) : j;
+          v.fromBufferAttribute(gp, q).applyMatrix4(m4); f.p.push(v.x, v.y, v.z); f.a.push(ga[q * 4], ga[q * 4 + 1], ga[q * 4 + 2], 0);
+          f.c.push(gc.getX(q) * b.col[i * 3], gc.getY(q) * b.col[i * 3 + 1], gc.getZ(q) * b.col[i * 3 + 2]);
+        }
+      }
+    }
+    for (const [ck, f] of far) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(f.p, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(Uint16Array.from(f.c, (c) => Math.round(Math.min(1, c) * 65535)), 3, true));
+      g.setAttribute('aIn', new THREE.BufferAttribute(Int16Array.from(f.a), 4, true));
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.name = 'pk-far:' + ck; m.visible = false;
+      this.group.add(m); this.chunk(ck).fxFar.push(m);
+    }
+  }
+
+  private farOf = new Map<string, THREE.BufferGeometry>();
+  /** The far shape of a kit piece: its own (`<name>_f`) or one made from the near one. */
+  private farKit(kit: Map<string, THREE.BufferGeometry>, k: string): THREE.BufferGeometry | null {
+    let g = kit.get(k + '_f') ?? this.farOf.get(k);
+    if (!g) { const near = kit.get(k); if (!near) return null; this.farOf.set(k, g = farShape(near, FAR_MIN[k] ?? 0.04, k === 'pk_candy')); }
+    return g;
   }
 
   private inst(g: THREE.BufferGeometry, mat: THREE.Material, b: Batch, name: string, atlas = false): THREE.InstancedMesh {
     const n = b.m.length / 16;
     const geom = atlas ? g.clone() : g;
-    if (atlas) geom.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(b.cell), 2));
+    if (atlas) geom.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(b.cell), 4));
     const im = new THREE.InstancedMesh(geom, mat, n);
     im.instanceMatrix.array.set(b.m); im.instanceMatrix.needsUpdate = true;
     if (b.col.length) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(b.col), 3);
@@ -614,209 +461,247 @@ export class PardonsStock {
 
   /** Stock every shelf, rack, table and bay, by department, and hang the signs. */
   private *goods(s: StockFile): Slices<void> {
-    const geos = GEOS();
-    const atlasTex = new THREE.CanvasTexture(yield* drawAtlas(this.low ? 0.5 : 1));
-    atlasTex.colorSpace = THREE.SRGBColorSpace; atlasTex.anisotropy = 8;
-    const mat = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false }), 'obj', true);
-    const matDS = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false, side: THREE.DoubleSide }), 'obj', true);
-    const matCloth = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false, side: THREE.DoubleSide, vertexColors: true }), 'obj', true);
+    const { SHAPES, drawSheets, part, BOX, CAN, WHOLE, SIGN } = this.art;
+    const geos = SHAPES(), art = yield* drawSheets(this.low ? 0.5 : 1), C = art.cells;
+    /** The two sheets: a for grocery and health and beauty, b for the rest of the store and every sign. */
+    const sheet = { a: art.a, b: art.b };
+    const tex = (cv: HTMLCanvasElement): THREE.CanvasTexture => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+    const map = { a: tex(sheet.a), b: tex(sheet.b) };
+    const flat = (m: THREE.Texture, side: THREE.Side = THREE.FrontSide) => bakedLight(new THREE.MeshBasicMaterial({ map: m, fog: false, vertexColors: true, side }), 'obj', true);
+    const mat = { a: flat(map.a), b: flat(map.b) }, cloth = flat(map.b, THREE.DoubleSide);
     const batches = new Map<string, Batch>();
-    const trays = new Map<string, Batch & { rep: number[] }>();
-    const r = this.r;
+    const trays = new Map<string, Batch & { rep: number[]; top: number[] }>();
+    const r = rnd(7753);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    // (The signs are few and light: one draw for all of them in the store.)
     /** Small shelf goods go in the chunk's near set (drawn only close by); everything else is drawn wherever its chunk is in view. */
-    let nearOnly: boolean | 'f' = false;
-    const put = (g: string, _dept: number, x: number, y: number, z: number, rot: number, w: number, h: number, d: number, row: number, i: number, tilt = 0, shade = 1, tx = 0) => {
-      const key = g + ':' + this.chunkOf(x, z) + (nearOnly === 'f' ? ':f' : nearOnly ? ':n' : '');
+    let nearOnly: boolean | 'f' | 'xn' | 'xf' = false;
+    const put = (g: string, sh: 'a' | 'b', cell: Rect, x: number, y: number, z: number, rot: number, w: number, h: number, d: number, tilt = 0, shade = 1, tx = 0) => {
+      const key = g + ':' + (g === 'sign' || g === 'hang' ? 'all' : this.chunkOf(x, z)) + ':' + (typeof nearOnly === 'string' ? nearOnly : nearOnly ? 'n' : '') + ':' + sh;
       let b = batches.get(key); if (!b) batches.set(key, b = { m: [], cell: [], col: [] });
       m4.compose(p.set(x, y, z), q.setFromEuler(e.set(tx, rot, tilt, 'YXZ')), sc.set(w, h, d)).toArray(b.m, b.m.length);
-      b.cell.push(i % N, N - 1 - row - Math.floor(i / N));
-      const k = shade * (0.9 + r() * 0.12); b.col.push(k, k, k);
+      b.cell.push(...cell);
+      const k = shade * (0.94 + r() * 0.1); b.col.push(k, k, k);
     };
-    /** The far stand-in for a group of facings: one flat card at the shelf edge, the product's cell repeated across and up. */
-    const tray = (x: number, y: number, z: number, rot: number, w: number, h: number, nx: number, ny: number, row: number, i: number, u0: number, uw: number) => {
-      const key = 't:' + this.chunkOf(x, z);
-      let b = trays.get(key); if (!b) trays.set(key, b = { m: [], cell: [], col: [], rep: [] });
-      m4.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0, 'YXZ')), sc.set(w, h, 1)).toArray(b.m, b.m.length);
-      b.cell.push(i % N, N - 1 - row - Math.floor(i / N));
-      b.rep.push(nx, ny, u0, uw);
-      const k = 0.86 + r() * 0.1; b.col.push(k, k, k);
+    /** The same thing twice, for close by and for across the store: these change over with the fixtures, on phones too. */
+    const both = (g: string, far: string, cell: Rect, x: number, y: number, z: number, rot: number, w: number, h: number, d: number, tilt: number, tx = 0) => {
+      const seed = 0.94 + r() * 0.1;
+      nearOnly = 'xn'; put(g, 'b', cell, x, y, z, rot, w, h, d, tilt, seed, tx); nearOnly = 'xf'; put(far, 'b', cell, x, y, z, rot, w, h, d, tilt, seed, tx); nearOnly = false;
     };
-    type Fam = { g: string; row: number; n: number; off?: number; w: [number, number]; h: [number, number]; d: number; stack?: number };
+    /**
+     * What goes on shelves. `w`, `h` and `d` in metres (the first two a little different for each design, always the same for one);
+     * `far` is how its far card is drawn: 2 a box, 3 a bag, 4 a lamp, else the height of its shoulder and the width of its neck.
+     */
+    interface Fam { g: string; cells: Rect[]; w: [number, number]; h: [number, number]; d: number; stack?: number; far: [number, number]; run: number; turn?: number }
     const FAM: Record<string, Fam> = {
-      cereal: { g: 'box', row: ROW.box, n: 48, w: [0.19, 0.23], h: [0.27, 0.33], d: 0.3 },
-      crackers: { g: 'box', row: ROW.box, n: 48, w: [0.22, 0.28], h: [0.16, 0.2], d: 0.3, stack: 2 },
-      cans: { g: 'can', row: ROW.can, n: 32, w: [0.085, 0.1], h: [0.11, 0.13], d: 0.09, stack: 2 },
-      bags: { g: 'bag', row: ROW.bag, n: 16, w: [0.22, 0.27], h: [0.28, 0.34], d: 0.12 },
-      jars: { g: 'bottle', row: ROW.bottle, n: 16, w: [0.08, 0.1], h: [0.16, 0.2], d: 0.09 },
-      bottles: { g: 'bottle', row: ROW.bottle, n: 16, w: [0.07, 0.1], h: [0.2, 0.3], d: 0.08 },
-      hbabox: { g: 'box', row: ROW.hbabox, n: 16, w: [0.12, 0.2], h: [0.08, 0.12], d: 0.25, stack: 3 },
-      carton: { g: 'box', row: ROW.carton, n: 16, w: [0.3, 0.45], h: [0.22, 0.34], d: 0.45 },
-      towels: { g: 'box', row: ROW.dept, n: 8, off: 8, w: [0.3, 0.36], h: [0.08, 0.1], d: 0.4, stack: 3 },
-      paint: { g: 'can', row: ROW.hw, n: 8, w: [0.17, 0.17], h: [0.19, 0.19], d: 0.17, stack: 1 },
-      toolbox: { g: 'box', row: ROW.hw, n: 16, w: [0.4, 0.5], h: [0.2, 0.3], d: 0.45 },
+      tall: { g: 'box', cells: C.tall, w: [0.19, 0.215], h: [0.275, 0.31], d: 0.3, far: [2, 0], run: 3 },
+      wide: { g: 'box', cells: C.wide, w: [0.235, 0.265], h: [0.165, 0.182], d: 0.3, stack: 2, far: [2, 0], run: 3 },
+      cans: { g: 'can', cells: C.can, w: [0.088, 0.103], h: [0.112, 0.124], d: 0.092, stack: 2, far: [1, 1], run: 6, turn: 0.3 },
+      bags: { g: 'bag', cells: C.bag, w: [0.22, 0.25], h: [0.28, 0.315], d: 0.13, far: [3, 0], run: 4 },
+      jar: { g: 'jar', cells: C.jar, w: [0.098, 0.116], h: [0.165, 0.195], d: 0.107, far: [0.72, 0.82], run: 5, turn: 0.3 },
+      soda: { g: 'soda', cells: C.soda, w: [0.082, 0.094], h: [0.26, 0.3], d: 0.088, far: [0.6, 0.34], run: 6, turn: 0.3 },
+      wash: { g: 'wash', cells: C.wash, w: [0.075, 0.092], h: [0.19, 0.235], d: 0.055, far: [0.72, 0.5], run: 7, turn: 0.1 },
+      squat: { g: 'squat', cells: C.wash, w: [0.082, 0.1], h: [0.15, 0.185], d: 0.062, far: [0.62, 0.7], run: 6, turn: 0.1 },
+      care: { g: 'box', cells: C.care, w: [0.13, 0.17], h: [0.085, 0.105], d: 0.22, stack: 3, far: [2, 0], run: 5 },
+      carton: { g: 'box', cells: C.carton, w: [0.34, 0.42], h: [0.26, 0.31], d: 0.42, far: [2, 0], run: 2 },
+      kit: { g: 'box', cells: C.kit, w: [0.36, 0.42], h: [0.27, 0.31], d: 0.42, far: [2, 0], run: 2 },
+      towel: { g: 'box', cells: C.towel, w: [0.3, 0.33], h: [0.095, 0.108], d: 0.36, stack: 3, far: [2, 0], run: 2 },
+      pot: { g: 'pot', cells: C.pot, w: [0.24, 0.29], h: [0.2, 0.235], d: 0.26, far: [0.67, 0.2], run: 2, turn: 0.2 },
+      lamp: { g: 'lamp', cells: C.lamp, w: [0.24, 0.26], h: [0.325, 0.345], d: 0.25, far: [4, 0], run: 2 },
+      paint: { g: 'can', cells: C.paint, w: [0.168, 0.168], h: [0.19, 0.19], d: 0.168, far: [1, 1], run: 3, turn: 0.3 },
     };
-    const DEPT_FAMS: string[][] = [
-      ['cereal', 'crackers', 'cans', 'bags', 'jars', 'cans', 'crackers'],
-      ['bottles', 'hbabox', 'bottles', 'hbabox', 'jars'],
-      ['carton', 'towels', 'bottles', 'carton', 'cans'],
-      ['paint', 'toolbox', 'carton'],
+    // What stands together: a bay is three sections of one kind of thing, from the bottom shelf up. `*` is that square's bottle
+    // (one shape of bottle to a 10 m square, so that it stays one draw).
+    const BAYS: string[][][] = [
+      [['*', 'cans', 'cans', '*'], ['tall', 'wide', 'tall', 'wide'], ['bags', 'bags', 'wide', 'bags'], ['cans', 'cans', 'cans', '*'], ['wide', 'tall', 'wide', 'tall'], ['*', '*', 'cans', '*']],
+      [['care', '*', '*', 'care'], ['*', '*', 'care', '*'], ['care', 'care', '*', '*'], ['*', 'care', 'care', '*']],
+      [['carton', 'carton', 'pot', 'lamp'], ['towel', 'towel', 'towel', 'towel'], ['carton', 'pot', 'pot', 'carton'], ['carton', 'carton', 'lamp', 'pot'], ['pot', 'towel', 'carton', 'carton']],
     ];
-    /** One shelf facing: items left to right along the section, fronts at the shelf edge. */
-    const facing = (dept: number, fam: Fam, cx: number, cz: number, rot: number, y: number, len: number, clear: number, edge: number) => {
+    const BOTTLE = [['jar', 'soda'], ['wash', 'squat']];
+    const bay = (dept: number, x: number, z: number, side: number): string[] => {
+      const n = Math.abs(Math.round(x * 7) * 31 + Math.floor(z / 3.6) * 17 + (side > 0 ? 11 : 0));
+      return BAYS[dept][n % BAYS[dept].length];
+    };
+    const famOf = (name: string, dept: number, x: number, z: number): Fam => FAM[name === '*' ? BOTTLE[dept][Math.abs(Math.floor(x / 10) + Math.floor(z / 10)) % 2] : name];
+    /** The far stand-in for a group of facings: a flat card at the shelf edge, the front repeated across and up, and the tops of it behind. */
+    const tray = (sh: 'a' | 'b', fam: Fam, cell: Rect, x: number, y: number, z: number, rot: number, w: number, h: number, nx: number, ny: number, shade: number) => {
+      const key = 't:' + this.chunkOf(x, z) + '::' + sh, box = fam.g === 'box', can = fam.g === 'can';
+      let b = trays.get(key); if (!b) trays.set(key, b = { m: [], cell: [], col: [], rep: [], top: [] });
+      m4.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0, 'YXZ')), sc.set(w, h, box ? fam.d : can ? fam.d * 3 : 0.0005)).toArray(b.m, b.m.length);
+      b.cell.push(...(box ? part(cell, BOX.front) : can ? part(cell, CAN.label) : part(cell, WHOLE)));
+      b.top.push(...(box ? part(cell, BOX.top) : can ? part(cell, CAN.lid, 0.004) : part(cell, [0.4, 0.96, 0.2, 0.03], 0)));
+      b.rep.push(nx, ny, ...fam.far);
+      b.col.push(shade, shade, shade);
+    };
+    /** One shelf's facings, left to right along the section, fronts near the shelf edge. `only`: one thing the whole way. */
+    const facing = (dept: number, fam: Fam, cx: number, cz: number, rot: number, y: number, len: number, clear: number, edge: number, only = -1) => {
       // Local frame: along = (cos rot, -sin rot) (x after rotY), front = (sin rot, cos rot).
-      const fx = Math.sin(rot), fz = Math.cos(rot), ax = Math.cos(rot), az = -Math.sin(rot);
-      let u = -len / 2 + 0.01;
+      const fx = Math.sin(rot), fz = Math.cos(rot), ax = Math.cos(rot), az = -Math.sin(rot), sh = dept <= 1 ? 'a' : 'b';
+      let u = -len / 2 + 0.008 + r() * 0.02;
       while (u < len / 2 - 0.05) {
-        const pickI = (fam.off ?? 0) + Math.floor(r() * fam.n), w = fam.w[0] + r() * (fam.w[1] - fam.w[0]);
-        const h = Math.min(clear - 0.03, fam.h[0] + r() * (fam.h[1] - fam.h[0]));
-        const rep = 1 + Math.floor(r() * 4);
+        const k0 = only >= 0 ? only % fam.cells.length : Math.floor(r() * fam.cells.length), cell = fam.cells[k0], t = ((k0 * 7) % 10) / 9;
+        const w = fam.w[0] + t * (fam.w[1] - fam.w[0]), h = Math.min(clear - 0.03, fam.h[0] + (((k0 * 3) % 10) / 9) * (fam.h[1] - fam.h[0]));
+        const rep = only >= 0 ? 99 : Math.max(1, Math.round(fam.run * (0.35 + r())));
         if (u + w >= len / 2) break;
-        const stack = fam.stack ? Math.max(1, Math.min(fam.stack, Math.floor(clear / (h + 0.005)))) : 1;
-        const u0 = u;
-        let k = 0;
-        nearOnly = true;
-        for (; k < rep && u + w < len / 2; k++) {
-          if (r() < 0.04) { u += w; continue; }      // a gap where something sold
-          const back = r() * 0.03, uc = u + w / 2;
-          for (let sIdx = 0; sIdx < stack; sIdx++) {
+        const full = fam.stack ? Math.max(1, Math.min(fam.stack, Math.floor(clear / (h + 0.005)))) : 1, stack = full > 1 && r() < 0.16 ? full - 1 : full;
+        const sunk = r() < 0.18 ? 0.05 + r() * 0.07 : r() * 0.012, shade = 0.93 + r() * 0.07;       // how far in this lot was pushed
+        let u0 = u, k = 0;
+        const card = () => {
+          if (!k) return;
+          const tc = (u0 + u) / 2, tw = u - u0;
+          tray(sh, fam, cell, cx + ax * tc + fx * (edge - sunk - 0.008), y, cz + az * tc + fz * (edge - sunk - 0.008), rot, tw, stack * (h + 0.003), k, stack, shade);
+          k = 0;
+        };
+        for (let n = 0; n < rep && u + w < len / 2; n++) {
+          if (r() < 0.045) { card(); u += w; u0 = u; continue; }      // a gap where something sold
+          const back = sunk + r() * r() * 0.03, uc = u + w / 2, top = r() < 0.05 ? stack - 1 : stack;
+          nearOnly = true;
+          for (let i = 0; i < Math.max(1, top); i++) {
             const bx = cx + ax * uc + fx * (edge - back), bz = cz + az * uc + fz * (edge - back);
-            put(fam.g, dept, bx, y + sIdx * (h + 0.004), bz, rot + (r() - 0.5) * 0.06, w, h, fam.d, fam.row, pickI);
+            put(fam.g, sh, cell, bx, y + i * (h + 0.003), bz, rot + (r() - 0.5) * (fam.turn ?? 0.05), w, h, fam.d, 0, shade);
           }
-          u += w + 0.005;
+          nearOnly = false;
+          u += w + 0.004; k++;
         }
-        nearOnly = false;
-        const tc = (u0 + u) / 2, tw = u - u0;
-        if (k > 0) tray(cx + ax * tc + fx * (edge - 0.012), y, cz + az * tc + fz * (edge - 0.012), rot, tw, stack * (h + 0.004), k, stack, fam.row, pickI,
-          fam.g === 'can' ? 0.33 : 0, fam.g === 'can' ? 0.34 : 1);
+        card();
+        if (r() < 0.12) u += 0.03 + r() * 0.08;
       }
     };
-    const famFor = (dept: number, seed: number) => FAM[DEPT_FAMS[dept][seed % DEPT_FAMS[dept].length]];
+    const sign = (i: number, x: number, y: number, z: number, rot: number, w: number, h: number) => put('sign', 'b', C.sign[i], x, y, z, rot, w, h, 1);
+    const one = (a: readonly number[]): number => a[Math.floor(r() * a.length)];
     let sec = 0;
+    const LEVELS: [number, number][] = [[0.15, 0.38], [0.55, 0.38], [0.95, 0.38], [1.35, 0.45]];
     for (const [k, x, z, rot, dept] of s.fx) {
       if (sec++ % 4 === 3) yield;
       if (k === 'pk_gond' || k === 'pk_gondp') {
         for (const side of [-1, 1]) {
           const rr = side * Math.PI / 2;
           if (k === 'pk_gond') {
-            const levels: [number, number][] = [[0.15, 0.38], [0.55, 0.38], [0.95, 0.38], [1.35, 0.45]];
-            levels.forEach(([y, cl], li) => facing(dept, famFor(dept, Math.floor(sec / 3) + li * 3 + (side > 0 ? 1 : 0)), x, z, rr, y, 1.2, cl, 0.575));
+            const b = bay(dept, x, z, side);
+            // (Here and there a shelf of something else, as it came off the truck.)
+            LEVELS.forEach(([y, cl], li) => facing(dept, famOf(r() < 0.07 ? BAYS[dept][sec % BAYS[dept].length][li] : b[li], dept, x, z), x, z, rr, y, 1.2, cl, 0.575));
           } else {
             facing(dept, FAM.paint, x, z, rr, 0.15, 1.2, 0.38, 0.575);
-            facing(dept, (sec % 2) ? FAM.toolbox : FAM.carton, x, z, rr, 0.55, 1.2, 0.42, 0.575);
+            facing(dept, FAM.kit, x, z, rr, 0.55, 1.2, 0.42, 0.575);
             for (const hy of [1.0, 1.32, 1.64, 1.96]) for (let i = 0; i < 5; i++) {
-              if (r() < 0.12) continue;
-              const hz = z - 0.61 + 0.16 + i * 0.225, ci = Math.floor(r() * 16), n = 2 + Math.floor(r() * 3);
-              const w = 0.13 + r() * 0.04, hh = Math.min(0.28, 0.18 + r() * 0.1);
-              for (let c = 0; c < n; c++) put('card', dept, x + side * (0.27 - c * 0.05), hy + 0.01, hz, rr, w, hh, 1, ROW.card, ci);
+              if (r() < 0.1) continue;
+              const hz = z - 0.61 + 0.16 + i * 0.225, cell = C.card[(Math.floor(i / 2) + Math.floor(r() * 2) + sec * 3 + Math.round(hy * 6)) % C.card.length], n = 2 + Math.floor(r() * 3);
+              const w = 0.155 + r() * 0.012;
+              for (let c = 0; c < n; c++) put('card', 'b', cell, x + side * (0.27 - c * 0.05), hy + 0.01, hz + (r() - 0.5) * 0.008, rr, w, w * 1.5, 1, (r() - 0.5) * 0.05, 1 - c * 0.16);
             }
           }
         }
       } else if (k === 'pk_end') {
-        const fam = famFor(dept, sec + 5);
-        for (const [y, cl] of [[0.15, 0.38], [0.55, 0.38], [0.95, 0.38], [1.35, 0.45]] as [number, number][]) facing(dept, fam, x, z, rot, y, 1.16, cl, 0.25);
-        put('sign', dept, x - Math.sin(rot) * 0.235, 1.84, z - Math.cos(rot) * 0.235, rot, 0.56, 0.52, 1, ROW.sign, Math.floor(r() * 16));
+        // The end of a run: one buy, stacked the whole way up.
+        const name = dept === 3 ? ['paint', 'kit'][sec % 2] : ([['cans', 'tall', '*', 'bags', 'wide'], ['*', 'care'], ['carton', 'towel', 'pot']][dept][sec % (dept === 0 ? 5 : dept === 1 ? 2 : 3)]), only = Math.floor(r() * 40);
+        LEVELS.forEach(([y, cl], li) => facing(dept, famOf(name, dept, x, z), x, z, rot, y, 1.16, cl, 0.25, only + (dept === 0 && li > 1 ? 1 : 0)));
+        sign(one(SIGN.shelf), x - Math.sin(rot) * 0.235, 1.84, z - Math.cos(rot) * 0.235, rot, 0.56, 0.52);
       } else if (k === 'pk_low') {
-        // Fabric bolts stood on end in two rows a side, the fabric's edge to the aisle.
-        for (const side of [-1, 1]) for (const [ox, oy, hh] of [[0.5, 0.75, 0.55], [0.22, 0.75, 0.6]] as [number, number, number][]) {
-          let u = -0.6;
-          while (u < 0.56) {
-            const t = 0.055 + r() * 0.035;
-            put('box', dept, x + side * (ox + 0.1), oy, z + u + t / 2, side * Math.PI / 2, t, hh + r() * 0.04, 0.2, ROW.fabric, Math.floor(r() * 16), (r() - 0.5) * 0.08);
-            u += t + 0.004;
+        // Fabric bolts stood on end in two rows a side, the fold to the aisle, two or three of a print together.
+        for (const side of [-1, 1]) for (const [ox, oy, hh] of [[0.5, 0.75, 0.53], [0.22, 0.75, 0.6]] as [number, number, number][]) {
+          let u = -0.6, left = 0, cell = C.fabric[0];
+          while (u < 0.55) {
+            if (left-- <= 0) { cell = C.fabric[Math.floor(r() * C.fabric.length)]; left = Math.floor(r() * 3); }
+            const t = 0.05 + r() * 0.03, back = r() * 0.02;
+            put('bolt', 'b', cell, x + side * (ox + 0.1 - back), oy, z + u + t / 2, side * Math.PI / 2, t, hh + r() * 0.035, 0.19, (r() - 0.5) * 0.06);
+            u += t + 0.005;
           }
         }
       } else if (k === 'pk_rround' || k === 'pk_rline') {
-        // One kind to a rack, as the real store sorts them: tees, shirts or coats and dresses; colours run in a few
-        // neighbouring cells (a rack of one style in several colours), every garment a little different in tone.
-        const ci = Math.floor(r() * 16), tint = 0.8 + r() * 0.2, kind = r();
-        const g = kind < 0.4 ? 'garmentS' : 'garment', gh = kind < 0.4 ? 0.7 : kind < 0.8 ? 0.8 : 1.02;
-        const cellAt = () => (ci + Math.floor(r() * r() * 3)) % 16;
+        // One kind to a rack, as the real store sorts them: tees, shirts or coats, in two or three neighbouring designs.
+        const kind = Math.floor(r() * 3), [lo, n0] = [[0, 5], [5, 5], [10, 4]][kind], ci = Math.floor(r() * n0), tint = 0.92 + r() * 0.12;
+        const g = kind === 0 ? 'garmentS' : 'garment', gh = [0.7, 0.8, 0.94][kind];
+        // (Alike hang together: the design changes a few times round the rack.)
+        const cellAt = (t: number): Rect => C.cloth[lo + (ci + Math.floor(t * 4 + r() * 0.25) % 3) % n0];
+        const hang = (t: number, gx: number, gy: number, gz: number, ro: number, d: number) => {
+          const h = gh * (0.97 + r() * 0.05), cc = cellAt(t), tl = (r() - 0.5) * 0.04, sh = tint * (0.96 + r() * 0.08);
+          nearOnly = true; put(g, 'b', cc, gx, gy, gz, ro, 0.52, h, d, tl, sh);
+          nearOnly = 'f'; put(g + 'F', 'b', cc, gx, gy, gz, ro, 0.52, h, d, tl, sh); nearOnly = false;
+        };
         if (k === 'pk_rround') {
-          const n = 44;
-          for (let i = 0; i < n; i++) {
-            if (r() < 0.06) continue;
-            const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.03, gx = x + Math.cos(a) * 0.6, gz = z + Math.sin(a) * 0.6;
-            const gg = gh * (0.97 + r() * 0.06), cc = cellAt(), tl = (r() - 0.5) * 0.04;
-            nearOnly = true; put(g, dept, gx, 1.33, gz, -a, 0.5, gg, 0.085, ROW.cloth, cc, tl, tint);
-            nearOnly = 'f'; put(g + 'F', dept, gx, 1.33, gz, -a, 0.5, gg, 0.085, ROW.cloth, cc, tl, tint); nearOnly = false;
-          }
+          const n = 40;
+          for (let i = 0; i < n; i++) { if (r() < 0.06) continue; const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.04; hang(i / n, x + Math.cos(a) * 0.6, 1.33, z + Math.sin(a) * 0.6, -a, 0.105); }
         } else {
           const along = Math.abs(Math.sin(rot)) < 0.5;
-          for (const off of [-0.27, 0.27]) for (let u = -0.7; u <= 0.7; u += 0.06) {
-            if (r() < 0.06) continue;
-            const gx = along ? x + u : x + off, gz = along ? z + off : z + u;
-            const gg = gh * (0.97 + r() * 0.06), cc = cellAt(), tl = (r() - 0.5) * 0.04, ro = (along ? Math.PI / 2 : 0) + (r() - 0.5) * 0.12;
-            nearOnly = true; put(g, dept, gx, 1.37, gz, ro, 0.5, gg, 0.075, ROW.cloth, cc, tl, tint);
-            nearOnly = 'f'; put(g + 'F', dept, gx, 1.37, gz, ro, 0.5, gg, 0.075, ROW.cloth, cc, tl, tint); nearOnly = false;
-          }
+          for (const off of [-0.27, 0.27]) for (let u = -0.7; u <= 0.7; u += 0.064) { if (r() < 0.06) continue; hang((u + 0.7) / 1.41, along ? x + u : x + off, 1.37, along ? z + off : z + u, (along ? Math.PI / 2 : 0) + (r() - 0.5) * 0.14, 0.095); }
         }
       } else if (k === 'pk_rack') {
         for (const ly of [0.15, 0.75, 1.35, 1.95]) for (let i = 0; i < 4; i++) {
           if (ly > 1.9 && r() < 0.5) continue;
           const rad = 0.24 + r() * 0.04;
-          put('roll', dept, x - 0.9 + i * 0.6, ly + rad * 2, z + 0.02, 0, rad * 2, 3.55, rad * 2, ROW.rug, 8 + Math.floor(r() * 8), 0, 1, -Math.PI / 2);
+          both('roll', 'rollF', C.floor[Math.floor(r() * C.floor.length)], x - 0.9 + i * 0.6, ly + rad * 2, z + 0.02 - r() * 0.06, 0, rad * 2, 3.5, rad * 2, 0, -Math.PI / 2);
         }
       } else if (k === 'pk_rugbin') {
         for (let c = 0; c < 4; c++) for (let i = 0; i < 6; i++) {
-          const rad = 0.08 + r() * 0.05, hh = 1.5 + r() * 0.9;
-          const rx = x - 0.9 + c * 0.6 + (r() - 0.5) * 0.3, rz = z + (r() - 0.5) * 0.45;
-          // A standing roll: the unit roll stands on its end; lean a little.
-          put('roll', dept, rx, 0.08, rz + rad, r() * 6, rad * 2, hh, rad * 2, ROW.rug, Math.floor(r() * 8), (r() - 0.5) * 0.12);
+          const rad = 0.075 + r() * 0.045, hh = 1.45 + r() * 0.8;
+          // Standing on end in the bin, inside its walls, a little out of true.
+          const rx = x - 0.9 + c * 0.6 + (r() - 0.5) * 0.28, rz = z + ((i % 3) - 1) * 0.2 + (r() - 0.5) * 0.06, ro = r() * 6.28;
+          both('roll', 'rollF', C.rug[Math.floor(r() * C.rug.length)], rx + Math.sin(ro) * rad, 0.08, rz + Math.cos(ro) * rad, ro, rad * 2, hh, rad * 2, (r() - 0.5) * 0.09);
         }
-      } else if (k === 'pk_sofa' && sec % 2 === 0) {
-        put('sign', dept, x + 0.7, 0.86, z - 0.3, 0, 0.42, 0.4, 1, ROW.sign, 7);
-      } else if (k === 'pk_matt' && sec % 2 === 1) {
-        put('sign', dept, x, 0.64, z + 0.6, 0, 0.42, 0.4, 1, ROW.sign, 13);
-      }
+      } else if (k === 'pk_sofa' && sec % 2 === 0) sign(SIGN.sofa, x + 0.7, 0.86, z - 0.3, 0, 0.42, 0.4);
+      else if (k === 'pk_matt' && sec % 2 === 1) sign(SIGN.bed, x, 0.64, z + 0.6, 0, 0.42, 0.4);
     }
-    // Hanging department signs over the main aisle into each department, and over the middle of the long ones.
-    const DS = [[11, -9.9], [11, -41], [34.5, -9.9], [34.5, -35], [53, -9.9], [70.5, -9.9], [70.5, -31], [71, -50.5]];
-    DS.forEach(([sx, sz], i) => put('hang', -1, sx, 3.35, sz, 0, i === 7 ? 3.2 : 2.8, 0.7, 1, ROW.dept, i));
-    // Floor signs in clothing and rugs; a sign on every fourth run's top.
-    for (const [x, z0, z1, dept, h] of s.runs) if (r() < 0.3) put('sign', dept, x, h + 0.03, (z0 + z1) / 2, Math.PI / 2, 0.56, 0.52, 1, ROW.sign, Math.floor(r() * 16));
-    for (let i = 0; i < 6; i++) put('sign', 4, 51.3 + (i % 2) * 3.3, 0, -14 - i * 7, 0, 0.5, 1.5, 1, ROW.sign, [4, 11, 14, 5, 9, 1][i]);
-    put('sign', 7, 64.5, 0, -50.3, 0, 0.6, 1.4, 1, ROW.sign, 3); put('sign', 7, 75.5, 0, -50.3, 0, 0.6, 1.4, 1, ROW.sign, 3);
+    // The departments' signs, over an aisle and clear of the columns, with nothing before them as you come in.
+    const DS = [[9.6, -13], [9.6, -41], [31.2, -13], [31.2, -35.2], [53, -13], [67.2, -12.4], [66.8, -31], [75.6, -50.4]];
+    DS.forEach(([sx, sz], i) => put('hang', 'a', C.dept[i], sx, 3.3, sz, 0, 2.8, 0.7, 1));
+    // Floor signs in clothing and rugs; a sign on some runs' tops, in the middle, where nothing else is put.
+    for (const [x, z0, z1, dept, h] of s.runs) if (r() < 0.3) sign(dept === 5 ? SIGN.fabric : one(SIGN.shelf), x, h + 0.03, (z0 + z1) / 2, Math.PI / 2, 0.56, 0.52);
+    for (let i = 0; i < 6; i++) sign(i % 3 === 1 ? SIGN.shelf[3] : SIGN.shirts, 51.3 + (i % 2) * 3.3, 0, -14 - i * 7, 0, 0.5, 1.5);
+    for (const x of [64.5, 75.5]) sign(SIGN.rugs, x, 0, -50.3, 0, 0.6, 1.4);
     for (const [key, b] of batches) {
-      const [g, ck, n] = key.split(':');
+      const [g, ck, n, sh] = key.split(':') as [string, string, string, 'a' | 'b'];
       if (this.low && n === 'n') continue;             // phones: the shelves stay their far cards, however near
       yield;
-      const im = this.inst(geos[g], geos[g].getAttribute('color') ? matCloth : g === 'card' ? matDS : mat, b, 'pk-' + key, true);
+      const im = this.inst(geos[g], g === 'card' || g.startsWith('garment') ? cloth : mat[sh], b, 'pk-' + g + ':' + ck + (n ? ':' + n : ''), true);
       this.group.add(im);
-      if (n === 'n') this.chunk(ck).near.push(im);
-      else if (n === 'f') { im.visible = this.low; this.chunk(ck).far.push(im); }
+      // (The square may have changed over already: somebody can be on the floor while it is being stocked.)
+      if (!n) continue;
+      const c = this.chunk(ck);
+      if (n === 'n') { im.visible = c.on; c.near.push(im); }
+      else if (n === 'f') { im.visible = this.low || !c.on; c.far.push(im); }
+      else if (n === 'xn') { im.visible = c.fxOn; c.fx.push(im); }
+      else if (n === 'xf') { im.visible = !c.fxOn; c.fxFar.push(im); }
     }
-    const trayMat = bakedLight(new THREE.MeshBasicMaterial({ map: atlasTex, fog: false }), 'obj', 'tray');
-    const trayGeo = quads([{ p: [[-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, 0], [-0.5, 1, 0]], t: FULL }]);
+    const card = (m: THREE.Texture) => bakedLight(new THREE.MeshBasicMaterial({ map: m, fog: false }), 'obj', 'tray');
+    const trayMat = { a: card(map.a), b: card(map.b) };
+    // The front, the tops behind it (uv y from 2) and the two ends (from 4): the shader tells them apart by it.
+    const trayGeo = new THREE.BufferGeometry();
+    trayGeo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 1, 0, 0.5, 1, -1, -0.5, 1, -1, -0.5, 0, -1, -0.5, 0, 0, -0.5, 1, 0, -0.5, 1, -1, 0.5, 0, 0, 0.5, 0, -1, 0.5, 1, -1, 0.5, 1, 0], 3));
+    trayGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1, 0, 2, 1, 2, 1, 3, 0, 3, 0, 4, 1, 4, 1, 5, 0, 5, 0, 4, 1, 4, 1, 5, 0, 5], 2));
+    trayGeo.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15]);
     for (const [key, b] of trays) {
       yield;
-      const g = trayGeo.clone();
+      const [, ck, , sh] = key.split(':') as [string, string, string, 'a' | 'b'], g = trayGeo.clone();
       g.setAttribute('aRep', new THREE.InstancedBufferAttribute(new Float32Array(b.rep), 4));
-      const im = this.inst(g, trayMat, b, 'pk-' + key, true);
-      im.visible = this.low;
+      g.setAttribute('aTop', new THREE.InstancedBufferAttribute(new Float32Array(b.top), 4));
+      const im = this.inst(g, trayMat[sh], b, 'pk-t:' + ck, true);
+      const c = this.chunk(ck);
+      im.visible = this.low || !c.on;
       this.group.add(im);
-      this.chunk(key.split(':')[1]).far.push(im);
+      c.far.push(im);
     }
   }
 
   // ── Chunks: goods and fixtures are batched per 10 m square so that whole squares out of view are skipped, and the
   // small shelf goods of a square are swapped for its trays beyond NEAR_D. ──
   private static CH = 10;
-  private chunks = new Map<string, { x: number; z: number; near: THREE.Object3D[]; far: THREE.Object3D[]; on: boolean }>();
+  private chunks = new Map<string, { x: number; z: number; near: THREE.Object3D[]; far: THREE.Object3D[]; on: boolean; fx: THREE.Object3D[]; fxFar: THREE.Object3D[]; fxOn: boolean }>();
   private chunkOf(x: number, z: number): string { return Math.floor(x / PardonsStock.CH) + ',' + Math.floor(z / PardonsStock.CH); }
   private chunk(k: string) {
     let c = this.chunks.get(k);
-    if (!c) { const [i, j] = k.split(',').map(Number); this.chunks.set(k, c = { x: (i + 0.5) * PardonsStock.CH, z: (j + 0.5) * PardonsStock.CH, near: [], far: [], on: true }); }
+    if (!c) { const [i, j] = k.split(',').map(Number); this.chunks.set(k, c = { x: (i + 0.5) * PardonsStock.CH, z: (j + 0.5) * PardonsStock.CH, near: [], far: [], on: true, fx: [], fxFar: [], fxOn: true }); }
     return c;
   }
   /** Near goods within this many meters of the camera (to the nearest edge of their square). */
   nearD = 9;
   private lod(cx: number, cz: number): void {
-    if (this.low) return;
-    const H = PardonsStock.CH / 2;
+    const H = PardonsStock.CH / 2, fx2 = (this.low ? 2.5 : this.nearD) ** 2;
     for (const c of this.chunks.values()) {
-      const dx = Math.max(0, Math.abs(cx - c.x) - H), dz = Math.max(0, Math.abs(cz - c.z) - H);
-      const on = dx * dx + dz * dz < this.nearD * this.nearD;
+      const dx = Math.max(0, Math.abs(cx - c.x) - H), dz = Math.max(0, Math.abs(cz - c.z) - H), d2 = dx * dx + dz * dz;
+      // The fixtures have their own changeover: phones, where the shelf goods are always their far cards, do it too, at arm's length.
+      if (d2 < fx2 !== c.fxOn) { c.fxOn = !c.fxOn; for (const o of c.fx) o.visible = c.fxOn; for (const o of c.fxFar) o.visible = !c.fxOn; }
+      if (this.low) continue;
+      const on = d2 < this.nearD * this.nearD;
       if (on === c.on) continue;
       c.on = on;
       for (const o of c.near) o.visible = on;
@@ -835,11 +720,19 @@ export class PardonsStock {
       for (let i = 0; i < 5; i++) ms.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, -2.3 + i * 0.32)).multiply(rot.makeRotationY(-Math.PI / 2)));
     }
     for (const [x, z, a] of [[-628.5, -1186, 0.7], [-657.2, -1242, 2.6], [-611.0, -1168.5, 1.4]]) ms.push(new THREE.Matrix4().makeRotationY(a).setPosition(x, this.Y, z));
-    const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), ms.length);
-    ms.forEach((m, i) => im.setMatrixAt(i, m));
-    im.computeBoundingSphere(); im.name = 'pardons-lot-carts';
-    this.exterior.add(im);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), far = this.farKit(kit, 'pk_cart')!;
+    if (!far.getAttribute('normal')) far.computeVertexNormals();
+    this.lotIm = [g, far].map((q, k) => {
+      const im = new THREE.InstancedMesh(q, mat, ms.length);
+      ms.forEach((m, i) => im.setMatrixAt(i, m));
+      im.computeBoundingSphere(); im.name = 'pardons-lot-carts' + (k ? '-far' : ''); im.visible = !!k;
+      this.exterior.add(im);
+      return im;
+    });
+    this.lotAt = ms.map((m) => [PD.XE - m.elements[12], PD.ZF - m.elements[14]]);
   }
+  private lotIm: THREE.InstancedMesh[] = [];
+  private lotAt: [number, number][] = [];
 
   /** Shoppers on the aisles and at the checkouts, cashiers, and one or two going in and out of the doors. */
   private people(s: StockFile): void {
@@ -851,9 +744,11 @@ export class PardonsStock {
     }
     this.aisles = this.aisles.filter((a) => !PD.COLS_X.some((cx) => Math.abs(cx - a.x) < 0.6));
     this.aisles.push({ x: 51.35, z0: -55, z1: -10.6 }, { x: 54.65, z0: -55, z1: -10.6 }, { x: 59.5, z0: -55, z1: -10.6 }, { x: 70.2, z0: -49, z1: -10.6 });
-    const spawn = (x: number, z: number, h: number): Person => {
-      const [wx, wz] = this.toWorld(x, z);
-      const p = ppl.spawn(wx, wz, h + Math.PI, ppl.randomLook(this.lookRng));
+    // The store's own people wear its red. (Changed after the dice are rolled, or every shopper after them would look different.)
+    const spawn = (x: number, z: number, h: number, staff = false): Person => {
+      const [wx, wz] = this.toWorld(x, z), look: Look & { topKind?: string } = ppl.randomLook(this.lookRng);
+      if (staff) { look.top = 0xa3222a; if (look.topKind !== 'tee') look.topKind = 'shirt'; }
+      const p = ppl.spawn(wx, wz, h + Math.PI, look);
       p.y = this.Y; p.visible = false; return p;
     };
     for (let i = 0; i < (this.low ? 5 : 11); i++) {
@@ -866,7 +761,7 @@ export class PardonsStock {
     // Cashiers at lanes 1, 3, 4 and 6, and a line at each that moves up as each customer pays and goes out.
     for (const li of this.low ? [0, 3] : [0, 2, 3, 5]) {
       const lx = PD.LANES[li];
-      const c = spawn(lx + 1.2, -4.1, 0); this.face(c, -1, 0); c.pose = 'stand';
+      const c = spawn(lx + 1.2, -4.1, 0, true); this.face(c, -1, 0); c.pose = 'stand';
       this.shoppers.push({ p: c, path: [], i: 0, wait: 0, kind: 'still', ax: [], cart: -1 });
       for (let k = 0; k < 2 + (li % 2); k++) {
         const [qx, qz] = this.qPos(li, k);
@@ -896,6 +791,7 @@ export class PardonsStock {
   update(dt: number, shown: boolean, cx = 0, cz = 0, px = 1e9, pz = 1e9): void {
     this.nearDoors.length = 0;
     if (shown) this.lod(cx, cz);
+    if (this.lotIm.length) { const close = this.lotAt.some(([x, z]) => Math.hypot(x - cx, z - cz) < (this.low ? 12 : 20)); this.lotIm[0].visible = close; this.lotIm[1].visible = !close; }
     const r = this.r;
     for (const s of this.shoppers) {
       s.p.visible = (shown || s.kind === 'door') && s.st !== 'away';

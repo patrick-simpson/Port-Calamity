@@ -18,8 +18,9 @@ import type { Game } from './game';
 declare const __BUILD_ID__: string | undefined;
 declare const __BUILD_NEWS__: { title: string; notes: string } | undefined;
 
-const BUILD = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : '';
-const NEWS: { title: string; notes: string } = typeof __BUILD_NEWS__ === 'object' && __BUILD_NEWS__ ? __BUILD_NEWS__ : { title: '', notes: '' };
+export const BUILD = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : '';
+/** This build's own title and notes; the release notes in Settings (ui/notes.ts) show them too. */
+export const NEWS: { title: string; notes: string } = typeof __BUILD_NEWS__ === 'object' && __BUILD_NEWS__ ? __BUILD_NEWS__ : { title: '', notes: '' };
 const POLL_MS = 60_000;
 /** The "what's new" card goes by itself after this long. */
 const NEWS_MS = 20_000;

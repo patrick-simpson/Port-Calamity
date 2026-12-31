@@ -1,7 +1,7 @@
 // Pardon's Finds, the hunt (fun queue 2, item 13; the list is pardonsCatalogue.ts, the models pardonsItems.ts).
 //
-// Each UTC day 3 to 5 finds are hidden in Pardon's: on shelves, up on top of the tall gondolas, in the rug bins, under the
-// furniture tables, at the foot of the clothing racks and on the sofas. Where is a pure function of the date and the
+// Each UTC day 3 to 5 finds are hidden in Pardon's: on shelves, up on top of the tall gondolas, on the floor in front of
+// the rug bins and just outside the round clothing racks, under the furniture tables and on the sofas. Where is a pure function of the date and the
 // store's fixture layout (models/pardons_stock.json), so every player in the town sees the same set in the same places.
 // A faint sparkle shows within a few metres; walk up and press F to file it for $2. Each player's own save keeps what
 // they have filed (pardonsCatalogue.ts), a find already catalogued is not put out again for that player.
@@ -24,7 +24,15 @@ export interface Placed { id: number; spot: Spot }
 interface Layout { runs: number[][]; fx: [string, number, number, number, number][] }
 
 const SHELF_LEVELS = [0.15, 0.55, 0.95, 1.35];
+/** On top of the bolts on a fabric table: how far out from its middle, and how high. */
+const BOLT_X = 0.35, BOLT_Y = 1.32;
+/** The hardware department's number in the layout file. */
+const HARDWARE = 3;
 const KIND_WEIGHT: [SpotKind, number][] = [['shelf', 8], ['top', 4], ['bin', 1.5], ['under', 1.5], ['rack', 1.5], ['sofa', 1.2]];
+/** The back panel of a run, the one thing up there to stand on, comes this far above the height the layout file gives. */
+export const PANEL = 0.03;
+/** The middle of a run's top is kept clear, this far each way: some have a sale sign there. */
+export const clearOfSign = (z: number, run: readonly number[]): number => { const m = (run[1] + run[2]) / 2; return Math.abs(z - m) < 0.6 ? m + (z < m ? -0.6 : 0.6) : z; };
 const MIN_APART = 5;
 export const REACH = 2.1;
 
@@ -37,12 +45,14 @@ function pickSpot(r: () => number, L: Layout): Spot {
   switch (kind) {
     case 'top': {
       const rn = run(), side = r() < 0.5 ? -1 : 1, z = q(rn[1] + 0.5 + r() * (rn[2] - rn[1] - 1));
-      return { kind, x: rn[0] + side * 0.2, y: rn[4], z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
+      const bolts = rn[4] < 1.5;
+      if (!bolts) return { kind, x: rn[0], y: rn[4] + PANEL, z: clearOfSign(z, rn), rot: r() * 6.28, stand: [rn[0] + side * 1.5, clearOfSign(z, rn)] };
+      return { kind, x: rn[0] + side * BOLT_X, y: BOLT_Y, z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
     }
     case 'bin': {
       const f = of('pk_rugbin'); if (!f.length) break;
       const b = f[Math.floor(r() * f.length)];
-      return { kind, x: q(b[1] + (r() - 0.5) * 1.4), y: 1.62, z: b[2], rot: r() * 6.28, stand: [b[1], b[2] + 1.05] };
+      return { kind, x: q(b[1] + (r() - 0.5) * 1.4), y: 0.01, z: b[2] + 0.68, rot: r() * 6.28, stand: [b[1], b[2] + 1.35] };
     }
     case 'under': {
       const f = of('pk_table'); if (!f.length) break;
@@ -51,19 +61,22 @@ function pickSpot(r: () => number, L: Layout): Spot {
     }
     case 'rack': {
       const f = of('pk_rround'); if (!f.length) break;
-      const b = f[Math.floor(r() * f.length)];
-      return { kind, x: q(b[1] + (r() - 0.5) * 0.6), y: 0.02, z: q(b[2] + (r() - 0.5) * 0.6), rot: r() * 6.28, stand: [b[1], b[2] + 1.5] };
+      // Out past the hems (0.86 m from the post), or the clothes hide it.
+      const b = f[Math.floor(r() * f.length)], a = ((r() + r()) % 1) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+      return { kind, x: b[1] + c * 0.95, y: 0.01, z: b[2] + s * 0.95, rot: r() * 6.28, stand: [b[1] + c * 1.5, b[2] + s * 1.5] };
     }
     case 'sofa': {
       const f = of('pk_sofa'); if (!f.length) break;
       const b = f[Math.floor(r() * f.length)], sx = r() < 0.5 ? -1 : 1;
-      return { kind, x: b[1] + sx * 0.5, y: 0.46, z: b[2], rot: b[3], stand: [b[1] + sx * 0.5, b[2] + 1.3] };
+      return { kind, x: b[1] + sx * 0.5, y: 0.55, z: b[2], rot: b[3], stand: [b[1] + sx * 0.5, b[2] + 1.3] };
     }
   }
-  const rn = run(), side = r() < 0.5 ? -1 : 1, lv = SHELF_LEVELS[Math.floor(r() * SHELF_LEVELS.length)];
+  const rn = run(), side = r() < 0.5 ? -1 : 1, roll = Math.floor(r() * SHELF_LEVELS.length);
+  // Hardware has two shelves and then hooks: nothing to stand on above the second.
+  const lv = SHELF_LEVELS[rn[3] === HARDWARE ? roll % 2 : roll];
   const z = q(rn[1] + 0.5 + r() * (rn[2] - rn[1] - 1));
   // The low fabric tables have no shelves to hide on: it sits on top of the bolts.
-  if (rn[4] < 1.5) return { kind: 'top', x: rn[0] + side * 0.25, y: rn[4], z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
+  if (rn[4] < 1.5) return { kind: 'top', x: rn[0] + side * BOLT_X, y: BOLT_Y, z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
   return { kind: 'shelf', x: rn[0] + side * 0.57, y: lv, z, rot: side > 0 ? Math.PI / 2 : -Math.PI / 2, stand: [rn[0] + side * 1.5, z] };
 }
 

@@ -50,6 +50,7 @@ import type { Game } from '../core/game';
 import type { Vehicle } from '../core/api';
 import type { Prop } from '../world/collide';
 import { BRIDGE, WATER_Y, groundAt, islandSD, terrainAt } from '../world/plan';
+import { inStore } from '../world/indoors';
 import { coastSD } from '../world/mainland';
 import { roads } from '../world/roadCond';
 import { clamp, clamp01, noise2 } from '../core/util';
@@ -1222,6 +1223,7 @@ export class Fx {
       this.rainAcc -= 1;
       const a = rnd() * 6.2832, r = Math.sqrt(rnd()) * 17;
       const x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r, y = Math.max(groundAt(x, z), WATER_Y) + 0.03;
+      if (inStore(x, z)) continue;
       let i = A.add(x, y, z, 0, 0, 0, 0.2 + rnd() * 0.1, 0.05, 0.26 + rnd() * 0.14, 0.82, 0.86, 0.9, 0.4);
       A.cell[i] = C_RING; A.flat[i] = 1; A.rotV[i] = 0;
       if (rnd() < 0.5) {

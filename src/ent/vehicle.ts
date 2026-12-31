@@ -34,6 +34,7 @@ import { BRIDGE, groundAt, setGroundHint, terrainAt, WATER_Y } from '../world/pl
 import { waterLevelAt } from '../world/mainland';
 import { AQUA_S, roads } from '../world/roadCond';
 import { heaveAt } from '../world/seasonData';
+import { indoors, inStore } from '../world/indoors';
 import type { Box, Prop } from '../world/collide';
 import { DentTable } from './dentTex';
 import { DENT_N, fold, foldAt, pushAt, ROW_N, WIDE, type CarShape } from './dents';
@@ -3398,6 +3399,8 @@ export class Vehicles implements VehiclesApi {
     }
     for (let j = 0; j < nn; j++) { nc[j]!.nearest = stamp; nc[j] = null; }
     const blink = (this.time * 1.4) % 1 < 0.5;
+    // On Pardon's floor there is no sun and so no shadow to keep the cars behind the camera for; past the glass, no cars at all.
+    const shop = indoors.in, shut = indoors.shut;
     for (let pass = 0; pass < 2; pass++) {
     for (let k = 0; k < all.length; k++) {
       const c = all[k];
@@ -3405,7 +3408,8 @@ export class Vehicles implements VehiclesApi {
       if (near !== (pass === 0)) continue;
       const dx = cam.x - c.x, dz = cam.z - c.z, dy = cam.y - c.y, d2 = dx * dx + dz * dz, d3 = d2 + dy * dy;
       if (d3 > far2) continue;
-      if (!near) {
+      if (shut && !inStore(c.x, c.z)) continue;
+      if (!near || shop) {
         _sphere.center.set(c.x, c.y + 1, c.z); _sphere.radius = c.spec.length * 0.5 + 1.5;
         if (!_frustum.intersectsSphere(_sphere)) continue;
       }
@@ -3515,7 +3519,7 @@ export class Vehicles implements VehiclesApi {
    */
   private readonly farPut: FarPut = (kind, x, y, z, h, pitch, roll, k, color, lamp) => {
     const cam = this.fCam, dx = cam.x - x, dy = cam.y - y, dz = cam.z - z, d3 = dx * dx + dy * dy + dz * dz;
-    if (d3 > this.fFar2 || k < 0.02) return false;
+    if (d3 > this.fFar2 || k < 0.02 || indoors.shut) return false;
     const sp = SPECS[kind];
     _sphere.center.set(x, y + 1, z); _sphere.radius = sp.length * 0.5 + 1.5;
     if (!_frustum.intersectsSphere(_sphere)) return false;

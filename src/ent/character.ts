@@ -38,6 +38,7 @@ import { assets } from '../core/assets';
 import { groundAt } from '../world/plan';
 import { waterLevelAt } from '../world/mainland';
 import { lampHeads } from '../world/lampHeads';
+import { ROOF_GLSL, indoors, inStore } from '../world/indoors';
 import type { Ragdolls } from './ragdoll';
 import { BONES, MORPHS, PARTS, loadPeople, loadPeopleMaps, type BodyKind, type PeopleMaps, type PersonAsset } from './characterAssets';
 
@@ -101,6 +102,8 @@ const NEAR = 8, NEAR_LOW = 2;
 const LOD_DIST = 11, LOD_DIST_LOW = 3.5;
 /** Past this a person is the crowd model: no face, no fingers. */
 const LOD2_DIST = 38, LOD2_DIST_LOW = 9;
+/** The same three inside Pardon's (world/indoors.ts). */
+const NEAR_SHOP = 3, LOD_DIST_SHOP = 4, LOD2_DIST_SHOP = 18;
 const bone = (n: (typeof BONES)[number]): number => BONES.indexOf(n);
 const B_HIPS = bone('hips'), B_SPINE = bone('spine'), B_CHEST = bone('chest'), B_NECK = bone('neck'), B_HEAD = bone('head');
 const B_ARM = [bone('shoulder_l'), bone('shoulder_r')], B_LEG = [bone('thigh_l'), bone('thigh_r')];
@@ -509,6 +512,9 @@ void main() { float r = length(vUv); float a = (0.55 * pow(1.0 - smoothstep(0.0,
 }
 const CM = new THREE.Matrix4(), CQ = new THREE.Quaternion(), CP = new THREE.Vector3(), CS = new THREE.Vector3(), CY = new THREE.Vector3(0, 1, 0);
 
+/** Nobody under the store's roof has snow on them (world/snowCover.ts asks this of each pixel). */
+const PEOPLE_ROOF = ROOF_GLSL + '#define SNOW_ROOF(w) UNDER_ROOF(w)\n';
+
 function skinned(tex: THREE.DataTexture, lit: boolean, morph: boolean, pbr: boolean, maps: PeopleMaps | null = null): (shader: { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) => void {
   return (shader) => {
     shader.uniforms.uPeople = { value: tex };
@@ -587,6 +593,7 @@ vec4 pcP = vec4(pcQ, 1.0);` : 'vec4 pcP = vec4(position, 1.0);';
         .replace('void main() {', 'void main() {\n  if (int(vCls + 0.5) == 4 && texture2D(uPeopleC, vPUv).a < 0.5) discard;');
     }
     if (lit) {
+      shader.fragmentShader = PEOPLE_ROOF + shader.fragmentShader;
       shader.uniforms.uFill = FILL;
       if (V6) shader.uniforms.uNight = NIGHT;
       // The street lamp: sodium-warm, falling off with distance, wrapped a little round the body the way a big
@@ -1607,7 +1614,8 @@ function partGeometry(c: number): THREE.BufferGeometry {
 }
 
 /** Per-instance taper: the bottom end of a part is narrowed by aShape, the top left alone. */
-function taper(shader: { vertexShader: string }): void {
+function taper(shader: { vertexShader: string; fragmentShader: string }): void {
+  shader.fragmentShader = PEOPLE_ROOF + shader.fragmentShader;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec2 aShape;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xz *= mix(aShape, vec2(1.0), position.y + 0.5);');
@@ -1852,12 +1860,15 @@ export class People implements PeopleApi {
 
     const skinned = this.assets.length > 0;
     const low = g.quality.name === 'low';
-    const lod2 = (low ? LOD_DIST_LOW : LOD_DIST) ** 2, lod3 = (low ? LOD2_DIST_LOW : LOD2_DIST) ** 2;
+    // On a shop floor there are thirty people in view at once and never one out in the sun: fewer of them in full, and none kept for a
+    // shadow behind the camera or for standing on the other side of a wall.
+    const shop = indoors.in, shut = indoors.shut, behind = shop ? -2 : -25;
+    const lod2 = (low ? LOD_DIST_LOW : shop ? LOD_DIST_SHOP : LOD_DIST) ** 2, lod3 = (low ? LOD2_DIST_LOW : shop ? LOD2_DIST_SHOP : LOD2_DIST) ** 2;
     let row = 0, nC = 0;
     for (let i = 0; i < this.counts.length; i++) this.counts[i] = 0;
     // The full model carries every garment and haircut, so its vertex cost is several people's. Only the
     // nearest few get it; in a packed crowd the rest are the middle model, which at that range looks the same.
-    const near = this.near, nNear = low ? NEAR_LOW : NEAR;
+    const near = this.near, nNear = low ? NEAR_LOW : shop ? NEAR_SHOP : NEAR;
     near.fill(Infinity);
     if (skinned) {
       for (let i = 0; i < this.bodies.length; i++) {
@@ -1879,7 +1890,7 @@ export class People implements PeopleApi {
       const d2 = dx * dx + dy * dy + dz * dz;
       // Behind the camera still counts for 25 m: their shadows fall into view, and the
       // camera read here is a frame old.
-      const seen = b.visible && d2 < far2 && dx * FWD.x + dy * FWD.y + dz * FWD.z > -25 && OUT_N <= room && row < MAX_PEOPLE;
+      const seen = b.visible && d2 < far2 && dx * FWD.x + dy * FWD.y + dz * FWD.z > behind && OUT_N <= room && row < MAX_PEOPLE && (!shut || inStore(b.x, b.z));
       if (!seen) {
         // Whatever happened off screen has finished happening by the time they are seen again.
         if (b.shown !== b.pose) { b.shown = b.pose; b.blend = 1; b.poseT = 10; }

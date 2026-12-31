@@ -31,6 +31,10 @@ if ( uSnow.x > 0.003 ) {
     // A material's own say per pixel (vehicle.ts: none on a burnt-out car).
     c *= SNOW_SCALE;
   #endif
+  #ifdef SNOW_ROOF
+    // Under a roof (character.ts: people in a store).
+    if ( SNOW_ROOF( sW ) ) c = 0.0;
+  #endif
   // Too steep to hold any, whatever the noise says (most of a town is walls): the noise is not worked out there.
   // (Not as urbanDetail.ts's one-pass loop: written so, the road lost its broken edges and the lawns their hollows.)
   #ifdef SNOW_ROAD

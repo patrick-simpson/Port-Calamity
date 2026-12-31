@@ -412,26 +412,33 @@ export class Game {
     return !this.frozen && this.lastT > 0 && n - this.lastT < 100 ? this.lastT : n;
   }
 
+  /** Called with true just before the frame is drawn and false right after: a building with the camera inside takes away what its walls hide. */
+  cover: ((on: boolean) => void) | null = null;
+
   render(): void {
     if (this.view) {
       this.camera.position.copy(this.view.pos);
       this.camera.lookAt(this.view.target);
     }
     this.renderer.info.reset();
-    this.warmup?.frame(true);
-    // The wheels' smoke, sorted for this camera (fx/smoke.ts), then drawn small on its own before the scene.
-    const cloud = this.fx?.cloud ?? null;
-    cloud?.pack(this.camera);
-    // Buffers that changed this frame move to the copy the GPU is not still reading (core/flip.ts).
-    flip.swap();
-    cloud?.draw(this.renderer);
-    if (this.post?.enabled) this.post.render();
-    else {
-      carSsr.uSsrOn.value = carSsr.uRevOn.value = 0; // the car reflections' copy of the last frame is not being kept
-      this.renderer.setRenderTarget(null);
-      this.renderer.render(this.scene, this.camera);
-    }
-    this.warmup?.frame(false);
+    this.cover?.(true);
+    // (Put back whatever happens: a frame that fails must not leave the town hidden.)
+    try {
+      this.warmup?.frame(true);
+      // The wheels' smoke, sorted for this camera (fx/smoke.ts), then drawn small on its own before the scene.
+      const cloud = this.fx?.cloud ?? null;
+      cloud?.pack(this.camera);
+      // Buffers that changed this frame move to the copy the GPU is not still reading (core/flip.ts).
+      flip.swap();
+      cloud?.draw(this.renderer);
+      if (this.post?.enabled) this.post.render();
+      else {
+        carSsr.uSsrOn.value = carSsr.uRevOn.value = 0; // the car reflections' copy of the last frame is not being kept
+        this.renderer.setRenderTarget(null);
+        this.renderer.render(this.scene, this.camera);
+      }
+      this.warmup?.frame(false);
+    } finally { this.cover?.(false); }
   }
 
   /** Start the real-time loop. */
