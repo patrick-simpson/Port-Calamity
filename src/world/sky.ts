@@ -27,6 +27,7 @@ import { Snowfall } from '../fx/snow';
 installSnowCover(true);
 import { RNG, clamp01, lerp, smooth } from '../core/util';
 import { WATER_Y } from './plan';
+import { ROOF_GLSL } from './indoors';
 import { TownReflections, reflAt } from './townRefl';
 
 // ── Time-of-day palette ──────────────────────────────────────────────────────
@@ -390,7 +391,7 @@ void main() {
 
 // Rain is one mesh of thin quads living in a box that wraps around the camera
 // in the vertex shader. Nothing is moved on the CPU.
-const RAIN_VERT = /* glsl */ `
+const RAIN_VERT = ROOF_GLSL + /* glsl */ `
 attribute vec3 seed;
 uniform vec3 uOff, uBox, uFall;
 uniform float uAmount;
@@ -409,6 +410,7 @@ void main() {
   vec3 p = cameraPosition + rel - axis * len * uv.y + side * wid * (uv.x - 0.5) * 2.0;
   vA = step(seed.z, uAmount) * smoothstep(0.5 * uBox.x, 0.3 * uBox.x, dist) * smoothstep(1.6, 4.5, dist)
      * (1.0 - abs(uv.y - 0.5) * 1.4);
+  if (UNDER_ROOF(p)) vA = 0.0;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 

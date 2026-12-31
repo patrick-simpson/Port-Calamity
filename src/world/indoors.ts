@@ -10,5 +10,9 @@ export const indoors = {
   shut: false,
 };
 
+const f = (v: number): string => v.toFixed(1);
+/** UNDER_ROOF(w): whether world position w is inside the store, for shaders (snow, rain and leaves stop at the roof). Its floor is at 5 m. */
+export const ROOF_GLSL = `#define UNDER_ROOF(w) (w.x < ${f(PD.XE)} && w.x > ${f(PD.XE - PD.SW)} && w.z < ${f(PD.ZF + PD.SD)} && w.y < ${f(5 + PD.SH)} && w.z > (w.x > ${f(PD.XE - PD.SEW)} ? ${f(PD.ZF - PD.SBZ)} : ${f(PD.ZF)}))\n`;
+
 /** Inside the store's walls (world x, z). */
 export const inStore = (x: number, z: number): boolean => x < PD.XE && x > PD.XE - PD.SW && z > PD.ZF - PD.SBZ && z < PD.ZF + PD.SD;
