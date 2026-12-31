@@ -154,9 +154,16 @@ export class NotesPages {
     } finally {
       clearTimeout(cut);
       this.busy = false;
-      // The section is the last on a long page: what has come under the button would be below the edge.
-      if (this.on) this.show.parentElement?.scrollIntoView({ block: 'start' });
+      // The section is the last on a long page: what has come under the button would be below the edge. (Not if she has
+      // gone elsewhere on the page since.)
+      if (this.on && this.near()) this.show.parentElement?.scrollIntoView({ block: 'start' });
     }
+  }
+
+  /** Is the button she pressed still in sight? */
+  private near(): boolean {
+    const b = this.show.getBoundingClientRect(), p = this.el.closest('.mn-pane')?.getBoundingClientRect();
+    return b.height > 0 && b.bottom > (p?.top ?? 0) && b.top < (p?.bottom ?? innerHeight);
   }
 
   private fill(all: Release[]): void {

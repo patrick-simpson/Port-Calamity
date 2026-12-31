@@ -956,6 +956,7 @@ export class Menu {
     const vol = (label: string, key: VolKey): string => `<div class="mn-row"><span class="mn-lbl">${label}</span><span><input type="range" min="0" max="1" step="0.05" value="${s[key]}" data-set="${key}"><b class="mn-val">${Math.round(s[key] * 100)}</b></span></div>`;
     return `
 <div class="mn-form mn-two">
+  <div class="mn-row mn-wide" id="mn-jump"><span class="mn-lbl">Further down</span><span><button type="button" class="mn-link" data-set="jump" data-v="mn-trailers">Trailers</button> <button type="button" class="mn-link" data-set="jump" data-v="mn-notes">Release notes</button></span></div>
   <div class="mn-sec mn-wide" id="mn-gfx">
     <h3>Form C-1 &middot; Graphics</h3>
     <div class="mn-row"><span class="mn-lbl">Look</span><span class="mn-segs">${presets}</span></div>
@@ -1154,6 +1155,13 @@ export class Menu {
     if (key === 'newname') { const b = el.querySelector('b'); const nm = this.game.net.reroll(); if (b) b.textContent = nm; return; }
     if (key === 'tour') { this.todo.tutorial.start(); this.resume(); return; }
     if (key === 'tourend') { this.todo.tutorial.end(); this.drawSettings(); return; }
+    if (key === 'jump') {
+      // The end of a long page (ui/notes.ts); its place holder while that has not come.
+      const to = this.panes[3].querySelector(`#${el.dataset.v}`) ?? this.panes[3].querySelector('#mn-more');
+      to?.scrollIntoView({ block: 'start' });
+      to?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+      return;
+    }
     if (key === 'reload') { this.todo.saveNow(); location.reload(); return; }
     if (key && key.startsWith('g') && this.gfxSetting(el, key)) return;
     if (key && key.startsWith('acc')) { this.accSetting(el, key); return; }

@@ -199,7 +199,7 @@ export class Promo {
     this.duck(true);
     this.pad();
     v.muted = false;
-    requestAnimationFrame(() => show.root.classList.add('on'));
+    requestAnimationFrame(() => { if (this.open && this.show === show) show.root.classList.add('on'); });
     const go = (): void => {
       if (!this.open || this.show !== show || tape.started) return;
       tape.started = true;
@@ -209,7 +209,8 @@ export class Promo {
     };
     if (ready) { go(); return; }
     show.timer = window.setTimeout(() => { this.stats.passed = `not loaded in time (readyState ${v.readyState})`; this.close(false, true); }, first ? WAIT_MS : WAIT_MS * 3);
-    v.addEventListener('canplay', () => { if (this.show !== show) return; clearTimeout(show.timer); go(); });
+    // (Skipped before it came, it is still `show` while it fades, and the timer is then the one that takes it off the page.)
+    v.addEventListener('canplay', () => { if (!this.open || this.show !== show) return; clearTimeout(show.timer); go(); });
     // Asked for inside the press itself: some phones fetch nothing until then. (A refusal is go's to deal with.)
     v.play().catch(() => { /* tried again when it can play */ });
   }
@@ -273,6 +274,8 @@ export class Promo {
     if (seen && show.marks) { try { localStorage.setItem(KEY, TRAILERS[0].id); } catch { /* private window */ } }
     this.open = false;
     clearTimeout(show.timer);
+    // Also when it has not begun: the play() asked for in the press would start it as soon as the file is here.
+    show.tape.v.pause();
     if (this.game) this.game.frozen = this.wasFrozen;
     this.duck(false);
     show.root.classList.remove('on');
