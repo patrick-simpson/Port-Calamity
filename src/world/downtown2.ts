@@ -1,13 +1,17 @@
-// Main St's two landmark buildings as Blender models (tools/blender/downtown2.py; its header is the contract).
+// Main St's four big buildings as Blender models (tools/blender/downtown2.py; its header is the contract).
 //
 //   The old post office at the top of the street: pale limestone, a round porch of six columns facing the junction, a low copper
 //     dome with an eagle on it. The mail has moved out; Brewed Under Protest keeps the rear wing, on the Main St side.
 //   The Stillwood Hotel: four storeys of smooth pale panels, tall dark windows, a steel canopy lined with boards, and the Side
 //     Door's glass front.
+//   The Fair to Middling Art Center: thin red brick over a street level of glass and a long pale canopy, a wall of glass toward
+//     Quorum Square. The Second Feature Picture House and the Hall of Minor Grievances have their doors in it.
+//   Undeclared Hall: Dithers' dorm downtown. Five storeys, orange-red brick, a grey metal top floor and a taller corner of metal
+//     and glass; Tepid Savings & Trust keeps the shopfront on the corner.
 //
 // As civicAssets.ts: fetched once the mainland is wanted. High and medium get downtown2.glb (three levels of detail), phones
-// downtown2_far.glb (the middle and far levels) with the half-size sheet. One material draws both: the sheet (downtown2_c, its
-// relief downtown2_n), and an atlas (downtown2_o; phones downtown2_l) whose red is occlusion and whose green is the light the
+// downtown2_far.glb (the middle and far levels) with the half-size sheet. One kind of material draws all: the sheet (downtown2_c, its
+// relief downtown2_n), and an atlas to each pair (downtown2_o and _p; phones downtown2_l and _k) whose red is occlusion and whose green is the light the
 // building's own lamps throw on its stone after dark, worked out in Blender. Level 2 is a closed shell, and casts the shadow.
 // Collision comes from the numbers below, so it stands before the model arrives. `?town2=0` puts the old brick rows back.
 
@@ -25,12 +29,15 @@ import { STREETS_NEW } from './streets';
 
 export const TOWN2_ON = STREETS_NEW && (typeof location === 'undefined' || new URLSearchParams(location.search).get('town2') !== '0');
 
-/** The middle of the post office's front wall (it faces north, up the street), and the hotel's front corner at its north end (it faces west). */
+/** The middle of the post office's front wall (it faces north, up the street), the front corners at the north end of the hotel and the arts center (they face west), and at the south end of the dorm (it faces east). */
 const PO = { x: 43.5, y: 5, z: -2027 }, HO = { x: 80.5, y: 5.16, z: -1717.7 };
+const AR = { x: 80.5, y: 5.16, z: -1820.2 }, DM = { x: 59.5, y: 5.16, z: -1885 };
 /** Main St frontages these take over: the brick row is not built between these two z. What is left of a lot is still filled. */
 const TAKEN: { side: 'w' | 'e'; z0: number; z1: number }[] = [
   { side: 'w', z0: -2048.5, z1: -1990.5 },
   { side: 'e', z0: -1717.9, z1: -1679.1 },
+  { side: 'e', z0: -1820.6, z1: -1776.6 },
+  { side: 'w', z0: -1936.5, z1: -1884.5 },
 ];
 
 /** What is left of a lot on Main St once the landmarks have their ground; null: nothing. The same rectangle when they do not touch it. */
@@ -50,11 +57,13 @@ export const NEW_DOORS = new Map<string, { x: number; z: number; wx: number; wz:
   ['Brewed Under Protest', { x: 58.8, z: -2001.7, wx: 56.3, wz: -2004.4 }],
   ['Stillwood Hotel', { x: 78, z: -1702.9, wx: 80.5, wz: -1698.9 }],
   ['Side Door Restaurant', { x: 78, z: -1691.1, wx: 80.5, wz: -1693.15 }],
+  ['Second Feature Picture House', { x: 78, z: AR.z + 37.5, wx: 80.5, wz: AR.z + 35 }],
+  ['Tepid Falls Hall of Minor Grievances', { x: 78, z: AR.z + 8, wx: 80.5, wz: AR.z + 5.5 }],
 ] : []);
 
 const NIGHT = { value: 0 };
 const FL = 1.55, RISE = FL / 9, TREAD = 0.34, CZ = -1.6;      // the porch, in step with downtown2.py
-const NEAR: Record<string, [number, number]> = { po: [62, 190], ho: [55, 180] };
+const NEAR: Record<string, [number, number]> = { po: [62, 190], ho: [55, 180], ar: [55, 180], dm: [60, 185] };
 
 function material(level: number, low: boolean, c: THREE.Texture | null, n: THREE.Texture | null, ao: THREE.Texture | null): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, map: c });
@@ -106,8 +115,10 @@ export class Downtown2 {
     this.at = {
       po: new THREE.Matrix4().makeBasis(V(-1, 0, 0), up, V(0, 0, -1)).setPosition(PO.x, PO.y, PO.z),
       ho: new THREE.Matrix4().makeBasis(V(0, 0, 1), up, V(-1, 0, 0)).setPosition(HO.x, HO.y, HO.z),
+      ar: new THREE.Matrix4().makeBasis(V(0, 0, 1), up, V(-1, 0, 0)).setPosition(AR.x, AR.y, AR.z),
+      dm: new THREE.Matrix4().makeBasis(V(0, 0, -1), up, V(1, 0, 0)).setPosition(DM.x, DM.y, DM.z),
     };
-    this.postOffice(); this.hotel();
+    this.postOffice(); this.hotel(); this.artsCenter(); this.dorm();
   }
 
   /** Walls, columns and steps of the post office, and what grows round it. */
@@ -168,6 +179,21 @@ export class Downtown2 {
     }
   }
 
+  private artsCenter(): void {
+    const y = AR.y, box = (x0: number, x1: number, z0: number, z1: number, top: number, foot = -1): void => { this.game.col.addBox(AR.x - z0, AR.z + x0, AR.x - z1, AR.z + x1, y + top, y + foot); };
+    box(0, 43.2, -22, 0, 12.44);
+    box(0, 44.55, 0, 1.75, 4.53, 4.25); box(43.2, 44.55, -8.8, 0, 4.53, 4.25);      // the canopy, and the one toward the square
+    box(29.1, 36.3, -23.6, -22, 2.92, 2.78);
+  }
+
+  private dorm(): void {
+    const y = DM.y, box = (x0: number, x1: number, z0: number, z1: number, top: number, foot = -1): void => { this.game.col.addBox(DM.x + z0, DM.z - x0, DM.x + z1, DM.z - x1, y + top, y + foot); };
+    box(0, 51, -11, 0, 17.7);
+    box(-0.45, 7.2, -7.2, 0.45, 18.88, 4.2);                                          // the metal corner, the bays, the brick stair at the back
+    box(25.9, 29.3, 0, 0.85, 17.65, 4.6); box(45.2, 48.6, 0, 0.5, 17.65, 4.6); box(31.4, 36, -11.35, -8.4, 18.7);
+    box(-0.95, 51.95, 0, 0.95, 4.44, 4.15); box(-0.95, 0, -11, 0, 4.44, 4.15); box(51, 51.95, -11, 0, 4.44, 4.15);
+  }
+
   update(): void {
     const cam = this.game.camera.getWorldPosition(this.cam);
     if (this.state === 'idle' && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; void this.load(); }
@@ -181,11 +207,13 @@ export class Downtown2 {
 
   private async load(): Promise<void> {
     const low = this.low;
-    const [buf, col, nrm, ao] = await Promise.all([
+    const half = low || this.game.quality.lean;
+    const [buf, col, nrm, ao, ao2] = await Promise.all([
       assets.bytes(low ? 'models/downtown2_far.glb' : 'models/downtown2.glb'),
       loadTexture(low ? 'models/downtown2_s.webp' : 'models/downtown2_c.webp', false, true),
       low ? null : loadTexture('models/downtown2_n.webp', false, false),
-      loadTexture(low || this.game.quality.lean ? 'models/downtown2_l.webp' : 'models/downtown2_o.webp', false, false),
+      loadTexture(half ? 'models/downtown2_l.webp' : 'models/downtown2_o.webp', false, false),
+      loadTexture(half ? 'models/downtown2_k.webp' : 'models/downtown2_p.webp', false, false),
     ]);
     if (!buf || buf.byteLength < 20 || new DataView(buf).getUint32(0, true) !== 0x46546c67) { this.state = 'done'; return; }
     const gltf = await new GLTFLoader().parseAsync(buf, ''), geo = new Map<string, THREE.BufferGeometry>();
@@ -196,10 +224,10 @@ export class Downtown2 {
       mesh.geometry.computeBoundingSphere();
       geo.set(o.name, mesh.geometry);
     });
-    const mat = [0, 1, 2].map((l) => { const m = material(l, low, col, nrm, ao); this.mats.push(m); return m; });
+    const [first, second] = [ao, ao2].map((a) => [0, 1, 2].map((l) => { const m = material(l, low, col, nrm, a); this.mats.push(m); return m; }));
     const shade = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     for (const [name, at] of Object.entries(this.at)) {
-      const lod = new THREE.LOD();
+      const lod = new THREE.LOD(), mat = name === 'ar' || name === 'dm' ? second : first;
       lod.name = 'downtown2-' + name;
       lod.matrixAutoUpdate = false; lod.matrix.copy(at); lod.matrixWorldNeedsUpdate = true;
       for (const l of low ? [1, 2] : [0, 1, 2]) {

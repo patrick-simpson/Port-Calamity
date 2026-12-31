@@ -967,7 +967,7 @@ class Builder {
     const f = frameOf(r, face);
     const side = special ? null : this.ms?.side(f) ?? null;
     if (side) {
-      // The post office and the hotel (downtown2.ts) have some of this ground. Their old shopfronts still use up their names, so that
+      // The big buildings of downtown2.ts have some of this ground. Their old shopfronts still use up their names, so that
       // every shop further along keeps the one it had.
       const left = leftOf(r, side);
       if (left !== r) {
@@ -989,6 +989,8 @@ class Builder {
       segs.push({ s0: s, s1: s + w, kind: special && s === 0 ? special : gap ? 'gap' : 'shop', floors, depth: Math.min(f.depth, rng.range(13, 20)), top: 0 });
       s += w;
     }
+    // The dorm (downtown2.ts) has the bank's lot, and the bank its corner shopfront: here too the old shops only use up their names.
+    if (special === 'bank' && !leftOf(r, 'w')) { for (const g of segs) if (g.kind === 'shop') this.shopName(blockId); return; }
     segs.forEach((g, j) => {
       if (g.kind === 'gap') { this.parking(cut(r, face, g.s0, g.s1, 0, f.depth), y, rng); return; }
       const openL = j === 0 || segs[j - 1].kind === 'gap', openR = j === segs.length - 1 || segs[j + 1].kind === 'gap';
@@ -2542,7 +2544,7 @@ export function buildMainlandBuildings(game: Game, mats: CityMaterials, parent: 
       cv.place('chb', l.x0, groundAt(l.x0 + l.W / 2, l.z - l.D / 2), l.z, 1, 0, 0, 1);
     }
   }
-  // The old post office and the hotel on Main St (downtown2.ts).
+  // The old post office, the hotel, the arts center and the dorm on Main St (downtown2.ts).
   const d2 = TOWN2_ON && b.ms ? new Downtown2(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null) : null;
   makeCivicHero(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
   const lots = mainlandLots(plan);
