@@ -487,7 +487,7 @@ export class PardonsStore {
     const lot = await import('./pardonsLot');
     if (this.paving && !this.heaps) {
       this.paving.material = lot.lotMaterial(this.low);
-      if (this.islands) this.islands.material = lot.islandMaterial(this.Y);
+      if (this.islands) this.islands.material = lot.islandMaterial(this.Y, this.low);
       const h = lot.snowHeaps(this.Y, this.low); this.group.add(h.mesh); this.heaps = h.show;
     }
     if (!full) {

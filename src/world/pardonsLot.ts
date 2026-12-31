@@ -87,7 +87,7 @@ if ( uSnowAt.x > 0.003 ) {
 }
 
 /** The islands: a cast kerb and rough grass, told apart by which way is up and how high. */
-export function islandMaterial(Y: number): THREE.MeshStandardMaterial {
+export function islandMaterial(Y: number, lite: boolean): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSheet = URB.tex;
@@ -97,7 +97,7 @@ export function islandMaterial(Y: number): THREE.MeshStandardMaterial {
 vec4 i1 = texture2D( uSheet, vH.xz / 1.1 ), i2 = texture2D( uSheet, vH.xz / 4.7 );
 if ( vH.y > ${(Y + 0.165).toFixed(3)} ) {
   // Lawn that nobody waters: thin where people cut across, clover here and there.
-  diffuseColor.rgb = mix( vec3( 0.085, 0.125, 0.038 ), vec3( 0.2, 0.18, 0.085 ), smoothstep( 0.4, 0.75, i2.a ) ) * ( 0.45 + 1.1 * i1.b ) * ( 0.8 + 0.4 * i1.a );
+  diffuseColor.rgb = mix( vec3( 0.085, 0.125, 0.038 ), vec3( 0.2, 0.18, 0.085 ), smoothstep( 0.4, 0.75, i2.a ) ) * ( 0.45 + 1.1 * i1.b ) * ( 0.8 + 0.4 * i1.a ) * ${lite ? '1.9' : '1.15'};
 } else {
   float j = abs( fract( ( vH.x + vH.z ) / 3.0 ) - 0.5 ) * 3.0, f = fwidth( vH.x + vH.z );
   diffuseColor.rgb = vec3( 0.46, 0.44, 0.4 ) * ( 0.75 + 0.4 * i1.b ) * ( 0.8 + 0.35 * i2.a ) * ( 1.0 - 0.5 * ( 1.0 - smoothstep( 0.01, 0.01 + f, j ) ) * min( 1.0, 0.02 / f ) ) * mix( 0.6, 1.0, smoothstep( ${(Y + 0.02).toFixed(3)}, ${(Y + 0.12).toFixed(3)}, vH.y ) );

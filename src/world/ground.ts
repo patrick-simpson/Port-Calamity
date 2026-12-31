@@ -2543,25 +2543,33 @@ class Ground implements WorldPart {
     if (this.floraWait) { const geo = this.floraWait; this.floraWait = null; this.plantFlora(geo); }
   }
 
+  /** Where Pardon's wants no tree: in front of its road sign, in its lot and where the trucks turn. */
+  private pardons(x: number, z: number): boolean {
+    return (Math.abs(x - ROAD_SIGN.x) < 8 && Math.abs(z - ROAD_SIGN.z) < 12)
+      || (x > PD.LOT.x0 - 7 && x < PD.YARD.x1 + 4 && z > PD.LOT.z0 && z < PD.YARD.z1 + 4);
+  }
+
   /** Under the mainland's trees from `from` on: ferns in the shade of the woods, and what the hardwoods have dropped. */
   private litter(cover: Cover, rc: RNG, from: number): void {
     const gy = (x: number, z: number): number => groundAt(x, z) - 0.05, G = this.plan.streets;
     for (let i = from; i < this.stood.length; i++) {
       const [sp, x, z] = this.stood[i];
       if (z > MAIN_SPLIT_Z) continue;
-      const wild = G ? G.clearOfRoads(x, z, 25) : !inTown(x, z, 3);
+      const wild = G ? G.clearOfRoads(x, z, 25) : !inTown(x, z, 3), none = this.pardons(x, z);
       // Ferns in the shade of the woods.
       if (wild) for (let k = rc.int(1, 4); k > 0; k--) {
         const a = rc.range(0, TAU), r = rc.range(1.2, 4.2), px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
         if (waterDist(px, pz) < 3) continue;
-        cover.tuft(px, gy(px, pz), pz, CELL.fern, rc.range(0.9, 1.4), rc.range(0.55, 0.85), rc.range(0, TAU), rc.range(0.8, 1.05), 3);
+        const w = rc.range(0.9, 1.4), h = rc.range(0.55, 0.85), a2 = rc.range(0, TAU), c = rc.range(0.8, 1.05);
+        if (!none) cover.tuft(px, gy(px, pz), pz, CELL.fern, w, h, a2, c, 3);
       }
       // It is October under the hardwoods: what they have dropped lies where it fell, on grass, sidewalk and gutter alike.
       if (sp === 'sugarmaple' || sp === 'birch' || sp === 'redoak' || sp === 'elm') {
         for (let k = rc.int(4, 8); k > 0; k--) {
           const a = rc.range(0, TAU), r = rc.range(0.4, 4.6), px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
           if (waterDist(px, pz) < 2) continue;
-          cover.flat(px, groundAt(px, pz) + 0.035, pz, CELL.fallen, rc.range(0.9, 1.7), rc.range(0, TAU), rc.range(0.8, 1.05));
+          const w = rc.range(0.9, 1.7), a2 = rc.range(0, TAU), c = rc.range(0.8, 1.05);
+          if (!none) cover.flat(px, groundAt(px, pz) + 0.035, pz, CELL.fallen, w, a2, c);
         }
       }
     }
@@ -2573,8 +2581,7 @@ class Ground implements WorldPart {
     const fall = FALL[sp], turned = (): number => (fall && rng.chance(FALL_SHARE) ? rng.pick(fall) : rng.pick(leaf));
     this.stood.push([sp, x, z]);
     // (Its dice are still rolled, or every tree after it would change.)
-    const inTheWay = (Math.abs(x - ROAD_SIGN.x) < 8 && Math.abs(z - ROAD_SIGN.z) < 12)
-      || (x > PD.LOT.x0 - 7 && x < PD.YARD.x1 + 4 && z > PD.LOT.z0 && z < PD.YARD.z1 + 4);
+    const inTheWay = this.pardons(x, z);
     let tint = -1;
     // What reaches out over the ground, and the height of its middle: the patch of shade.
     let wide = 0, mid = 0, low = 1e9;

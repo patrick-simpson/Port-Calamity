@@ -381,7 +381,14 @@ def walls(ext, cmu):
     zb = -SD - A['d']
     q([(A['x0'], 0, zb), (A['x1'], 0, zb), (A['x1'], A['h'], zb), (A['x0'], A['h'], zb)], (0, 0, -1), 0.5)
     for x, n in ((A['x0'], -1), (A['x1'], 1)): q([(x, 0, zb), (x, 0, -SD), (x, A['h'], -SD), (x, A['h'], zb)], (n, 0, 0), 0.5)
+    n0 = len(ext.f)
     coping(ext, (0, SW, -SD, 0), SH)
+    # It stops where the entrance block starts: the run up the east side at the block's back, the run along the front inside it.
+    for i in range(n0, len(ext.f)):
+        pts, *rest = ext.f[i]
+        if min(p[2] for p in pts) < -SD + 1: pts = [(x, y, -2.0) if x < 1 and z > -1 else (x, y, z) for x, y, z in pts]
+        else: pts = [(W - 1.0, y, z) if x < 1 else (x, y, z) for x, y, z in pts]
+        ext.f[i] = (pts, *rest)
     coping(ext, (W, W + 10, -0.6, 0), 8.0, 0.28)
     # The roof and what stands on it.
     top = lambda x, z: (x, 6.6, z)

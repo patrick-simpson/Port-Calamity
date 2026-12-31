@@ -783,7 +783,7 @@ export class PardonsStock {
     if (this.lotIm.length) {
       // Each cart in the lot by itself: the full one within a few steps, the plain one from there on.
       let near = 0;
-      this.lotAt.forEach(([x, z], i) => { if (Math.hypot(x - cx, z - cz) < (this.low ? 12 : 20)) near |= 1 << i; });
+      this.lotAt.forEach(([x, z], i) => { if (Math.hypot(x - cx, z - cz) < 20) near |= 1 << i; });
       if (near !== this.lotNear) {
         this.lotNear = near;
         this.lotIm.forEach((im, k) => { let n = 0; this.lotMs.forEach((m, i) => { if ((near >> i & 1) === 1 - k) im.setMatrixAt(n++, m); }); im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; });
