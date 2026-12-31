@@ -217,8 +217,8 @@ export class MainStreet {
     return null;
   }
 
-  /** Cut one frontage into designs, stretched to fill it, and remember where each goes. `y` is the sidewalk. */
-  row(f: MSFrame, side: 'w' | 'e', y: number): MSPiece[] {
+  /** Cut one frontage into designs, stretched to fill it, and remember where each goes (`dry`: only say what would stand there). `y` is the sidewalk. */
+  row(f: MSFrame, side: 'w' | 'e', y: number, dry = false): MSPiece[] {
     const order = ORDER[side];
     // Where along the order to start: by distance up the street, so neighbouring lots carry on from each other.
     const zs = Math.max(f.oz, f.oz + f.tz * f.len);
@@ -246,7 +246,7 @@ export class MainStreet {
         new THREE.Vector3(0, 1, 0),
         new THREE.Vector3(f.nx * depth / d.D, 0, f.nz * depth / d.D),
       ).setPosition(f.ox + f.tx * o0, y, f.oz + f.tz * o0);
-      this.placed.push({ name, m });
+      if (!dry) this.placed.push({ name, m });
       s += w;
     }
     return out;

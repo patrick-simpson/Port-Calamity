@@ -1,6 +1,8 @@
 {
   "about": "What is meant to differ from the town at b28603c (same.mjs). gone: buildings taken down. moved: businesses given another building, and where their door is now. sites: where walls, trees and doors may differ (metres round a point).",
   "gone": [{ "x": 407.5, "z": -1452.6, "why": "a block of flats that stood round the blockhouse" }],
-  "moved": [{ "name": "Maybe Auto Parts", "x": 438, "z": -1407 }],
-  "sites": [{ "x": 407.5, "z": -1452.6, "r": 16 }]
+  "moved": [{ "name": "Maybe Auto Parts", "x": 438, "z": -1407 },
+    { "name": "Brewed Under Protest", "x": 58.8, "z": -2001.7 }, { "name": "Stillwood Hotel", "x": 78, "z": -1702.9 }, { "name": "Side Door Restaurant", "x": 78, "z": -1691.1 }],
+  "sites": [{ "x": 407.5, "z": -1452.6, "r": 16 },
+    { "x": 45, "z": -2012, "r": 46, "why": "the old post office and what is left of the brick row beside it" }, { "x": 91, "z": -1698.5, "r": 24, "why": "the hotel" }]
 }
