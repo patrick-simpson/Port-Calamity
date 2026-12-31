@@ -131,15 +131,18 @@
     },
     "pardons.glb": {
       "maxBytes": 819979,
-      "maxTriangles": 14375
+      "maxTriangles": 14375,
+      "parts": ["pd_ceil", "pd_cmu", "pd_corral", "pd_dock", "pd_ext", "pd_floor", "pd_glass", "pd_int", "pd_lamp", "pd_lens", "pd_lights", "pd_sign"]
     },
     "pardons_far.glb": {
       "maxBytes": 42696,
-      "maxTriangles": 577
+      "maxTriangles": 577,
+      "parts": ["pd_corral_f", "pd_far", "pd_lamp_f", "pd_sign_f"]
     },
     "pardons_kit.glb": {
       "maxBytes": 510184,
-      "maxTriangles": 7107
+      "maxTriangles": 7107,
+      "parts": ["pk_bags", "pk_candy", "pk_cart", "pk_dress", "pk_end", "pk_gond", "pk_gondp", "pk_low", "pk_matt", "pk_rack", "pk_recl", "pk_reg", "pk_rline", "pk_rround", "pk_rugbin", "pk_sofa", "pk_table"]
     },
     "person_f.glb": {
       "maxBytes": 2534369,

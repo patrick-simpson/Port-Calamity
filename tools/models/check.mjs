@@ -13,6 +13,8 @@
 // nothing is shipped to players). Its ERRORS fail a file; warnings and infos do not. If that package is missing the
 // script says so and falls back to its own check of the GLB container, JSON, buffer views, accessor bounds and index
 // ranges (less thorough). The own container/bounds check always runs first, so a truncated file fails fast.
+// Names: a file with a "parts" list in budgets.json must hold a mesh under each of those names, at the origin, with one
+// primitive (the game looks them up by name, and one that is missing is simply not drawn). Extra names are allowed.
 // Triangles: mode 4 primitives (indices/3, or vertices/3 without indices), plus strips and fans, every mesh counted once.
 
 import fs from 'node:fs';
@@ -93,12 +95,25 @@ function ownCheck(buf) {
   return { json, tris, errors };
 }
 
+/** What is wrong with the named parts of a file, against the list the game goes by. */
+function partErrors(json, parts) {
+  const out = [], nodes = json?.nodes || [];
+  for (const name of parts) {
+    const own = nodes.filter((n) => n.name === name && n.mesh !== undefined);
+    if (own.length !== 1) { out.push(own.length ? `${own.length} parts are called ${name}` : `no part called ${name}`); continue; }
+    const n = own[0], prims = json.meshes?.[n.mesh]?.primitives?.length ?? 0;
+    if (prims !== 1) out.push(`${name} has ${prims} primitives, not 1`);
+    if ([...(n.translation || []), ...(n.rotation || []).slice(0, 3)].some((v) => Math.abs(v) > 1e-5) || (n.scale || []).some((v) => Math.abs(v - 1) > 1e-5) || n.matrix) out.push(`${name} is moved from the origin`);
+  }
+  return out;
+}
+
 let V = null, validatorNote = '';
 try { V = (await import('gltf-validator')).default; } catch { validatorNote = 'gltf-validator not installed: using the own check only'; }
 
 async function validate(file, buf) {
   const own = ownCheck(buf);
-  const errors = [...own.errors];
+  const errors = [...own.errors, ...partErrors(own.json, (budgets[path.basename(file)] || {}).parts || [])];
   if (V && !own.errors.length) {
     const rep = await V.validateBytes(new Uint8Array(buf), {
       uri: file, maxIssues: 0, // 0 = no cap: with a cap, harmless infos can fill it and hide the errors (flora2, Dec 7)
@@ -131,14 +146,15 @@ for (const f of files) {
   if (!fs.existsSync(f)) { results.push({ name, kb: 0, bytes: 0, tris: 0, fails: ['file not found'] }); continue; }
   const buf = fs.readFileSync(f);
   const { errors, tris } = await validate(f, buf);
-  const fails = errors.slice(0, 3).map((e) => 'invalid glTF: ' + e);
+  const fails = errors.slice(0, 3).map((e) => (/^(no part|\d+ parts|pd_|pk_)/.test(e) ? '' : 'invalid glTF: ') + e);
   if (errors.length > 3) fails.push(`and ${errors.length - 3} more glTF errors`);
   results.push({ name, bytes: buf.length, kb: buf.length / 1024, tris, fails });
 }
 
 if (seed) {
+  let was = {}; try { was = JSON.parse(fs.readFileSync(budgetFile, 'utf8')).files || {}; } catch { /* none yet */ }
   const b = {};
-  for (const r of results) if (!r.fails.length) b[r.name] = { maxBytes: Math.ceil(r.bytes * 1.03), maxTriangles: Math.ceil(r.tris * 1.03) };
+  for (const r of results) if (!r.fails.length) b[r.name] = { maxBytes: Math.ceil(r.bytes * 1.03), maxTriangles: Math.ceil(r.tris * 1.03), ...(was[r.name]?.allowErrors ? { allowErrors: was[r.name].allowErrors } : {}), ...(was[r.name]?.parts ? { parts: was[r.name].parts } : {}) };
   fs.writeFileSync(budgetFile, JSON.stringify({ _about: 'Per-file ceilings for tools/models/check.mjs. Seeded from measured values + 3%; tighten after each shrink unit.', files: b }, null, 1) + '\n');
   console.log(`seeded ${Object.keys(b).length} budgets into ${path.relative(ROOT, budgetFile)}`);
 }
