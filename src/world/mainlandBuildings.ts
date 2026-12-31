@@ -1278,7 +1278,11 @@ class Builder {
     }
     const uc = hasDrive ? -ds * (o.w / 2 - W / 2 - 0.5) : rng.range(-0.4, 0.4) * Math.max(0, o.w - W - 1) / 2;
     const leafy = west && (D.kind === 'cape' || D.kind === 'gf' || D.kind === 'vic');
-    const set = Math.min(Math.max(D.set + (leafy ? rng.range(-0.5, 1.8) : rng.range(-0.3, 0.4)), D.minSet), o.d - 0.4 - D.D);
+    const S = streetSurface();
+    /** How far the sidewalk reaches in over an added lot's front edge at u (0 on the lots that stood before): nothing of the yard may stand on it. */
+    const over = (u: number): number => { let a = 0; if (S && lot.added) for (let q = 0.1; q < 2.5; q += 0.1) { const [x, z] = loc(u, q); if (S.probe(x, z).kind) a = q; } return a; };
+    const front = Math.max(over(-o.w / 2 + 0.2), over(uc - W / 2), over(uc + W / 2), over(o.w / 2 - 0.2));
+    const set = Math.min(Math.max(D.set + (leafy ? rng.range(-0.5, 1.8) : rng.range(-0.3, 0.4)), D.minSet) + front, o.d - 0.4 - D.D);
     const u0 = uc - W / 2, [ox, oz] = loc(u0, set);
     const y = (Math.max(gy(u0, set), gy(u0 + W, set), gy(u0, set + D.D), gy(u0 + W, set + D.D)) + groundAt(ox, oz)) / 2;
     k.at(ox, oz);
@@ -1289,15 +1293,14 @@ class Builder {
     // Front walk from the door to the street's sidewalk, and the drive (with its garage if there is one) out across the sidewalk to the kerb.
     const doorU = u0 + (mir ? W - D.door : D.door), lean = k.lean;
     lot.wall = { x: loc(doorU, set)[0], z: loc(doorU, set)[1], nx, nz };
-    const S = streetSurface();
-    /** Out from the lot's front edge at u: where the sidewalk begins, where the roadway does, and the sidewalk's height. Null when no street passes in front. */
+    /** Out from the lot's front edge at u (less than 0: inside it): where the sidewalk begins, where the roadway does, and the sidewalk's height. Null when no street passes in front. */
     const reach = (u: number): [number, number, number] | null => {
       if (!S) return null;
       let a = -1, h = 0;
       for (let q = 0; q <= 24; q += 0.6) {
         const [x, z] = loc(u, -q), pr = S.probe(x, z);
         if (pr.kind === 'walk') { if (a < 0) { a = q; h = pr.h; } }
-        else if (pr.kind === 'road') return [a < 0 ? q : a, q, a < 0 ? pr.h : h];
+        else if (pr.kind === 'road') return [a < 0 ? q : a || -over(u), q, a < 0 ? pr.h : h];
       }
       return null;
     };
@@ -1311,7 +1314,8 @@ class Builder {
         k.F.quad(A[0], ya, A[1], B[0], ya, B[1], Cc[0], yb, Cc[1], Dd[0], yb, Dd[1], hex, 0, 0, 1, 1, 1);
       }
     };
-    const qEnd = set - D.front - 1.0, rw = reach(doorU);
+    // (In under the steps: the far models' are shorter.)
+    const qEnd = set - D.front - 0.4, rw = reach(doorU);
     if (qEnd > 0.5) strip(doorU - 0.6, doorU + 0.6, -(rw ? rw[0] + 0.15 : 0.6), qEnd, 0xb9b5ab);
     const ud = ds * (o.w / 2 - 1.9);
     let qGar = -1;
@@ -1343,7 +1347,7 @@ class Builder {
       if (q >= set + D.D + 0.3) { const [sx, sz] = loc(us - 1.35, q); H.place('shed_a', false, sx, groundAt(sx, sz), sz, tx, tz, nx, nz); }
     }
     if (rng.chance(0.6)) {
-      const um = Math.max(-o.w / 2 + 0.4, Math.min(o.w / 2 - 0.4, hasDrive ? ud - ds * 2.0 : uc + (W / 2 + 1.0) * (rng.chance(0.5) ? 1 : -1))), [mx, mz] = loc(um, 0.5);
+      const um = Math.max(-o.w / 2 + 0.4, Math.min(o.w / 2 - 0.4, hasDrive ? ud - ds * 2.0 : uc + (W / 2 + 1.0) * (rng.chance(0.5) ? 1 : -1))), [mx, mz] = loc(um, 0.5 + over(um));
       H.place('mailbox', false, mx, groundAt(mx, mz), mz, tx, tz, nx, nz, false);
     }
     // Fences: chain-link down the sides and across the back, a low picket along the front in the leafy streets. Not solid (they may run at an angle).
@@ -1367,11 +1371,11 @@ class Builder {
       if (hasDrive) gaps.push([ud - 1.9, ud + 1.9]);
       gaps.sort((a, b) => a[0] - b[0]);
       let at = -hw;
-      const seg = (a: number, b: number): void => { if (b - a > 1.2) { const A = loc(a, 0.4), B = loc(b, 0.4); this.bound(kind, A[0], A[1], B[0], B[1]); } };
+      const seg = (a: number, b: number): void => { if (b - a > 1.2) { const A = loc(a, 0.4 + front), B = loc(b, 0.4 + front); this.bound(kind, A[0], A[1], B[0], B[1]); } };
       for (const [a, b] of gaps) { seg(at, a); at = Math.max(at, b); }
       seg(at, hw);
       // A hedge often turns the corner and runs back to the house on the side away from the drive.
-      if (kind === 'hedge' && rng.chance(0.5)) { const sd = hasDrive ? -ds : 1, A = loc(sd * hw, 1.4), B = loc(sd * hw, Math.max(2.5, set)); this.bound(kind, A[0], A[1], B[0], B[1]); }
+      if (kind === 'hedge' && rng.chance(0.5)) { const sd = hasDrive ? -ds : 1, A = loc(sd * hw, 1.4 + front), B = loc(sd * hw, Math.max(2.5 + front, set)); this.bound(kind, A[0], A[1], B[0], B[1]); }
     }
     // A small tree in the front yard, shrubs by the foundation (the town's one tree field draws them, ground.ts).
     const GREEN = [0x5e8b4b, 0x4f7d45, 0x6a9550];
