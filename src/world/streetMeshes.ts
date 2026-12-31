@@ -19,6 +19,7 @@ import { CURB_H, StreetSurface, WALK_W, inRiver } from './streetGround';
 import type { Junction } from './streetGround';
 import { mainlandTerrain } from './mainland';
 import type { RoadEdge } from './plan';
+import { DRESS, GRANITE, PAVED, PAVER_M, dressed } from './mainStreetDress';
 
 const PAINT = 0xefe9da, YEL = 0xe0b13a, STONE = 0xd6cfbe, CONC = 0xc4bdab, DARK = 0x16181a, STEEL = 0xa7acb0, APRON = 0xc9a892;
 type V = [number, number, number];
@@ -29,6 +30,8 @@ interface Smp { e?: RoadEdge; j?: Junction; s: number; x: number; z: number; rx:
 /** Batches the caller turns into meshes: one per material. */
 export interface StreetBatches {
   street: Batch; avenue: Batch; asphalt: Batch; marks: Batch; sidewalk: Batch; grass: Batch; curb: Batch; concrete: Batch;
+  /** The strip of small pavers along Main Street's kerbs (mainStreetDress.ts). */
+  pavers: Batch;
   /** Lamp spots along the streets: x, z and the heading the arm points (toward the road). */
   lamps: [number, number, number][];
   /** The river bridge's lantern posts: x, y of the foot, z and the heading of the road from there. */
@@ -54,7 +57,7 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
   const g = S.g;
   const B: StreetBatches = {
     street: new Batch(), avenue: new Batch(), asphalt: new Batch(), marks: new Batch(), sidewalk: new Batch(),
-    grass: new Batch(), curb: new Batch(), concrete: new Batch(), lamps: [], lanterns: [],
+    grass: new Batch(), curb: new Batch(), concrete: new Batch(), pavers: new Batch(), lamps: [], lanterns: [],
   };
   const tm = MARKS.tileM;
   /** Phones (the governor's lean preset) get the plain versions: no rail posts or backs, no signs, coarser rings. */
@@ -68,6 +71,16 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
   const R = {
     line: mats.tex.marks.rect('line'), solid: mats.tex.marks.rect('solid'), cross: mats.tex.marks.rect('crosswalk'),
     stop: mats.tex.marks.rect('stopline'), arrow: mats.tex.marks.rect('arrow'), manhole: mats.tex.marks.rect('manhole'),
+  };
+
+  /** Main Street's downtown blocks, and a junction on them: paved, painted and kerbed the town's own way. */
+  const dressy = (e: RoadEdge): boolean => e.name === 'Main St' && dressed(DRESS.x, (g.nodes[e.a].z + g.nodes[e.b].z) / 2);
+  const dressyAt = (j: Junction): boolean => j.arms.some((a) => dressy(a.e));
+  /** One granite kerbstone from a to b (points on the walk's edge at road height), its face toward the road and its top `w` metres deep along (ox, oz). Every stone its own grey. */
+  const stone = (a: V, b: V, ox: number, oz: number, a1: V, b1: V): void => {
+    const k = Math.abs(Math.sin(a[0] * 12.99 + a[2] * 78.23) * 43758.5) % 1, hex = k < 0.4 ? 0xb9b5ad : k < 0.75 ? 0xaaa69f : 0xc6c1b7;
+    quad(B.curb, [a[0], a[1] - 0.05, a[2]], [b[0], b[1] - 0.05, b[2]], [b[0], b[1] + CURB_H, b[2]], [a[0], a[1] + CURB_H, a[2]], hex, 0, 0, 1, 1, [-ox, 0, -oz], 0.8);
+    quad(B.curb, [a[0], a[1] + CURB_H, a[2]], [b[0], b[1] + CURB_H, b[2]], b1, a1, hex, 0, 0, 1, 1, UP);
   };
 
   /** Where a road over the river stands clear of the bank: it is a bridge there. */
@@ -233,7 +246,8 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
   for (const e of S.edges) {
     const t0 = S.mouth(e, false), t1 = S.end(e) < e.len ? S.end(e) : e.len - S.mouth(e, true);
     if (t1 - t0 < 0.5) continue;
-    const sm = samples(e, t0, t1, 6);
+    // (Main Street's asphalt goes a hand under the junctions': seen from low down, the grass showed through the seam.)
+    const tuck = dressy(e) ? 0.1 : 0, sm = samples(e, t0 - tuck, t1 + tuck, 6);
     // Where the road runs straight on through a node (a join, the Thruway past a ramp) its paint and median carry through.
     // Elsewhere it runs to the junction's rim as the crosswalks and stop lines expect, not just to the kerb returns' ends.
     const whole = S.end(e) >= e.len;
@@ -323,8 +337,14 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
         let run: Smp[] = [];
         const flushW = (): void => {
           if (run.length >= 2) {
-            for (let i = 0; i + 1 < run.length; i++) wquad(B.sidewalk, P(run[i], a, CURB_H), P(run[i], c, CURB_H), P(run[i + 1], c, CURB_H), P(run[i + 1], a, CURB_H), T);
-            wall(B.curb, run, a, (_m, p) => p[1] - 0.05, (_m, p) => p[1] + CURB_H, -sg, STONE, 0.78);
+            const fancy = dressy(e), a1 = fancy ? sg * (hw + PAVED) : a;
+            for (let i = 0; i + 1 < run.length; i++) wquad(B.sidewalk, P(run[i], a1, CURB_H), P(run[i], c, CURB_H), P(run[i + 1], c, CURB_H), P(run[i + 1], a1, CURB_H), T);
+            if (fancy) {
+              // Granite, stone by stone, and the pavers behind it.
+              const g1 = sg * (hw + GRANITE), s0 = run[0].s, L = run[run.length - 1].s - s0, k = Math.max(1, Math.round(L / 2.1));
+              for (let i = 0; i + 1 < run.length; i++) wquad(B.pavers, P(run[i], g1, CURB_H), P(run[i], a1, CURB_H), P(run[i + 1], a1, CURB_H), P(run[i + 1], g1, CURB_H), PAVER_M);
+              for (let i = 0; i < k; i++) { const m = sampleAt(e, s0 + (L * i) / k), n = sampleAt(e, s0 + (L * (i + 1)) / k); stone(P(m, a, 0), P(n, a, 0), m.rx * sg, m.rz * sg, P(m, g1, CURB_H), P(n, g1, CURB_H)); }
+            } else wall(B.curb, run, a, (_m, p) => p[1] - 0.05, (_m, p) => p[1] + CURB_H, -sg, STONE, 0.78);
             // Not down to the river bed under a bridge: that is open underneath. Deeper on the steep banks, where the grass between two points lies lower.
             wall(B.curb, run, c, (m, p) => (overWater(m.x, m.z) ? p[1] - 0.25 : Math.min(p[1] - 0.25, mainlandTerrain(p[0], p[2]) - (inRiver(p[0], p[2], 40) ? 2 : 0.1))), (_m, p) => p[1] + CURB_H, sg, STONE, 0.7);
           }
@@ -347,6 +367,67 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
 
   const JP = (j: Junction, x: number, z: number, dy: number): V => [x, S.flat(x, z) + S.juncH(j, x, z) + dy, z];
   const TA = TILE_M.asphalt, TW = TILE_M.sidewalk;
+  /** On Main Street a crossing is two plain white lines from kerb to kerb, and across Main Street itself a rust-red iron plate in the walk at each end. */
+  const crossing = (a: Junction['arms'][0]): number => {
+    const e = a.e, dir = a.atB ? -1 : 1, W = 0.3, wide = 2.9;
+    let s0 = a.atB ? e.len - a.t : a.t;
+    const road = (s: number, t: number): boolean => { const m = sampleAt(e, s); return S.probe(m.x + m.rx * t, m.z + m.rz * t).kind === 'road'; };
+    /** How far the road reaches to one side at s: past the kerb line where the corner's curve has opened out. */
+    const reach = (s: number, sg: number): number => { let t = e.hw - 0.3; while (t < e.hw + 5 && road(s, sg * (t + 0.1))) t += 0.1; return sg * Math.max(e.hw - 0.05, t); };
+    // A street that comes in at a slant has its kerbs further back: the crossing goes there with them.
+    const open = (s: number): boolean => Math.max(-reach(s, -1), reach(s, 1)) > e.hw + 3.2;
+    for (let k = 0; k < 14 && open(s0 + dir * 0.15); k++) s0 += dir * 0.5;
+    for (const d of [0.15, wide - 0.15]) {
+      const s = s0 + dir * d, m = sampleAt(e, s - W / 2), n = sampleAt(e, s + W / 2), lo = reach(s, -1), hi = reach(s, 1);
+      quad(B.marks, P(m, lo, 0.04), P(m, hi, 0.04), P(n, hi, 0.04), P(n, lo, 0.04), PAINT, lo / tm, R.stop.v0, hi / tm, R.stop.v1, UP);
+    }
+    // (On the sides that cross Main Street: a corner has room for one.)
+    if (!simple && dressy(e)) for (const sg of [-1, 1]) {
+      const s = s0 + dir * wide * 0.5, t = Math.max(Math.abs(reach(s - 0.6, sg)), Math.abs(reach(s + 0.6, sg))) + GRANITE + 0.05, m = sampleAt(e, s - 0.6), n = sampleAt(e, s + 0.6);
+      quad(B.curb, P(m, sg * t, CURB_H + 0.015), P(m, sg * (t + 0.62), CURB_H + 0.015), P(n, sg * (t + 0.62), CURB_H + 0.015), P(n, sg * t, CURB_H + 0.015), 0x7d4a3a, 0, 0, 1, 1, UP);
+    }
+    return s0;
+  };
+  /**
+   * The kerb lane of a Main Street block: white ends to the parking places (the cars stand every 6.6 m, streets.ts
+   * buildParking), and yellow hatching from the last of them to the corner, where nobody may stand.
+   */
+  const kerbLane = (e: RoadEdge): void => {
+    const A = g.nodes[e.a], C = g.nodes[e.b], tl = e.hw * 0.583 + 0.12, tk = e.hw - 0.12, first = A.hx + 14 - 3.3, stopAt = e.len - C.hx - 14;
+    let last = first;
+    for (let s = first; s <= stopAt + 3.31; s += 6.6) {
+      const m = sampleAt(e, s - 0.05), n = sampleAt(e, s + 0.05); last = s;
+      for (const sg of [-1, 1]) quad(B.marks, P(m, sg * (tl - 0.1), 0.03), P(m, sg * tk, 0.03), P(n, sg * tk, 0.03), P(n, sg * (tl - 0.1), 0.03), PAINT, 0, R.solid.v0, 0.25, R.solid.v1, UP);
+    }
+    const ja = S.juncs.get(e.a), jc = S.juncs.get(e.b);
+    for (const [j, box, dir] of [[ja, first, 1], [jc, last, -1]] as [Junction | undefined, number, number][]) {
+      if (!j) continue;
+      // From the parking (0) to the corner (L), clear of the crossing and its stop line.
+      const from = box - dir * 0.35, to = dir > 0 ? Math.max(S.mouth(e, false) + 0.4, S.trim(e, false) + 4.6) : e.len - Math.max(S.mouth(e, true) + 0.4, S.trim(e, true) + 4.6), L = (from - to) * dir;
+      if (L < 2.2) continue;
+      for (const sg of [-1, 1]) {
+        // The outline leaves the white line near the corner and bends in to the kerb.
+        const bend = Math.min(3.2, L * 0.5), edge = (d: number): number => { const f = clamp((d - (L - bend)) / bend, 0, 1); return tl + 0.12 + (tk - tl - 0.12) * f * f; };
+        const at = (d: number, t: number): V => P(sampleAt(e, from - dir * d), sg * t, 0.032);
+        const bar = (d0: number, t0: number, d1: number, t1: number, w: number): void => {
+          const l = Math.hypot(d1 - d0, t1 - t0) || 1, nd = (-(t1 - t0) / l) * w * 0.5, nt = ((d1 - d0) / l) * w * 0.5;
+          quad(B.marks, at(d0 + nd, t0 + nt), at(d1 + nd, t1 + nt), at(d1 - nd, t1 - nt), at(d0 - nd, t0 - nt), YEL, 0, R.solid.v0, l / tm, R.solid.v1, UP);
+        };
+        const N = simple ? 6 : 10;
+        for (let i = 0; i < N; i++) bar((L * i) / N, edge((L * i) / N), (L * (i + 1)) / N, edge((L * (i + 1)) / N), 0.12);
+        bar(0, edge(0), 0, tk, 0.12);
+        // The bars lean away from the traffic beside them, a metre and a quarter apart.
+        for (let d = 0.6; d < L + 1; d += 1.25) {
+          let d1 = d - 1.5, t1 = tk, d0 = d;
+          if (d1 < 0) { t1 = tk - ((0 - d1) / 1.5) * (tk - edge(d0)); d1 = 0; }
+          if (d0 > L) continue;
+          if (t1 - edge(d0) > 0.12) bar(d0, edge(d0), d1, t1, 0.11);
+        }
+      }
+    }
+  };
+  for (const e of S.edges) if (dressy(e)) kerbLane(e);
+
   for (const n of S.nodes) {
     if (n.edges.length === 0) continue;
     const r = S.padR(n), j = S.juncs.get(n.id);
@@ -390,6 +471,7 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
         }
       }
     }
+    const fancy = dressyAt(j);
     // The corners: the sidewalk wraps round each kerb return, with its kerb face and the wall at its back.
     for (const co of j.strips) {
       const K = co.kerb, Bk = co.back;
@@ -397,10 +479,17 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
         const k0 = JP(j, K[i], K[i + 1], CURB_H), k1 = JP(j, K[i + 2], K[i + 3], CURB_H), b0 = JP(j, Bk[i], Bk[i + 1], CURB_H), b1 = JP(j, Bk[i + 2], Bk[i + 3], CURB_H);
         const kl = Math.hypot(k1[0] - k0[0], k1[2] - k0[2]), bl = Math.hypot(b1[0] - b0[0], b1[2] - b0[2]);
         if (kl < 0.02 && bl < 0.02) continue;
-        triUV(B.sidewalk, k0, b0, b1, 0xffffff, wu(k0, TW), wu(b0, TW), wu(b1, TW));
-        triUV(B.sidewalk, k0, b1, k1, 0xffffff, wu(k0, TW), wu(b1, TW), wu(k1, TW));
+        if (fancy) {
+          const at = (a: V, b: V, d: number): V => { const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, f = Math.min(1, d / l); return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; };
+          const g0 = at(k0, b0, GRANITE), g1 = at(k1, b1, GRANITE), p0 = at(k0, b0, PAVED), p1 = at(k1, b1, PAVED);
+          wquad(B.sidewalk, p0, b0, b1, p1, TW); wquad(B.pavers, g0, p0, p1, g1, PAVER_M);
+          stone([k0[0], k0[1] - CURB_H, k0[2]], [k1[0], k1[1] - CURB_H, k1[2]], b0[0] - k0[0], b0[2] - k0[2], g0, g1);
+        } else {
+          triUV(B.sidewalk, k0, b0, b1, 0xffffff, wu(k0, TW), wu(b0, TW), wu(b1, TW));
+          triUV(B.sidewalk, k0, b1, k1, 0xffffff, wu(k0, TW), wu(b1, TW), wu(k1, TW));
+        }
         const mx = (k0[0] + k1[0]) / 2, mz = (k0[2] + k1[2]) / 2, ox = (b0[0] + b1[0]) / 2 - mx, oz = (b0[2] + b1[2]) / 2 - mz;
-        if (kl > 0.02) quad(B.curb, [k0[0], k0[1] - CURB_H - 0.05, k0[2]], [k1[0], k1[1] - CURB_H - 0.05, k1[2]], k1, k0, STONE, 0, 0, 1, 1, [-ox, 0, -oz], 0.78);
+        if (kl > 0.02 && !fancy) quad(B.curb, [k0[0], k0[1] - CURB_H - 0.05, k0[2]], [k1[0], k1[1] - CURB_H - 0.05, k1[2]], k1, k0, STONE, 0, 0, 1, 1, [-ox, 0, -oz], 0.78);
         if (bl > 0.02) {
           const lo0 = Math.min(b0[1] - CURB_H - 0.25, mainlandTerrain(b0[0], b0[2]) - 0.1), lo1 = Math.min(b1[1] - CURB_H - 0.25, mainlandTerrain(b1[0], b1[2]) - 0.1);
           quad(B.curb, [b0[0], lo0, b0[2]], [b1[0], lo1, b1[2]], b1, b0, STONE, 0, 0, 1, 1, [ox, 0, oz], 0.7);
@@ -457,13 +546,17 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
     for (const a of j.arms) {
       const e = a.e, atB = a.atB, dir = atB ? -1 : 1, hw = e.hw, s = atB ? e.len - a.t : a.t;
       if (!a.wk || e.len - a.t - S.trim(e, !atB) < 9) continue;
-      if (n.control === 'signal') {
+      let s1 = s;
+      if (fancy) {
+        s1 = crossing(a);
+      } else if (n.control === 'signal') {
         const m = sampleAt(e, Math.min(s, s + dir * 3)), k = sampleAt(e, Math.max(s, s + dir * 3)), w = hw + 0.5;
         quad(B.marks, P(m, -w, 0.04), P(m, w, 0.04), P(k, w, 0.04), P(k, -w, 0.04), PAINT, -w / tm, R.cross.v0, w / tm, R.cross.v1, UP);
-      } else if (minor && partner(a)) continue;
+      }
+      if (n.control !== 'signal' && minor && partner(a)) continue;
       // Inbound traffic: on the left of a -> b near a, on the right near b. A one-way street only arrives at b.
       if (e.oneWay && !atB) continue;
-      const sl = s + dir * (n.control === 'signal' ? 3.6 : 0.8), m = sampleAt(e, Math.min(sl, sl + dir * 0.5)), k = sampleAt(e, Math.max(sl, sl + dir * 0.5));
+      const sl = s1 + dir * (fancy ? 4.1 : n.control === 'signal' ? 3.6 : 0.8), m = sampleAt(e, Math.min(sl, sl + dir * 0.5)), k = sampleAt(e, Math.max(sl, sl + dir * 0.5));
       const lo = e.oneWay ? -hw + 0.3 : atB ? (e.divided ? 1.1 : 0.2) : -hw + 0.3, hi = e.oneWay ? hw - 0.3 : atB ? hw - 0.3 : e.divided ? -1.1 : -0.2;
       quad(B.marks, P(m, lo, 0.04), P(k, lo, 0.04), P(k, hi, 0.04), P(m, hi, 0.04), PAINT, 0, R.stop.v0, (hi - lo) / tm, R.stop.v1, UP);
     }

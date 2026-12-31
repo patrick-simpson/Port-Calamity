@@ -254,6 +254,15 @@ export class CityMaterials {
   /** Unit 8's close-up detail is on (medium and high; `?urb=0` for the before picture). */
   readonly urb: boolean;
 
+  /** One more paving in the town's own terms (mainStreetDress.ts): lit, worn, soaked and snowed on as the sidewalks are. */
+  paving(map: THREE.Texture): Surface {
+    const m = this.mat(map, { rough: 0.9 });
+    this.soaks(m, 0.42, 0.3);
+    if (this.urb) m.onBeforeCompile = (sh) => urbanHook(sh, 'walk', { fine: 0.3, macro: 0.3, relief: 0.3, hi: this.quality.name === 'high' });
+    else if (!this.pbr && URB.lite) m.onBeforeCompile = (sh) => urbanLowHook(sh, 'walk', { macro: 0.3 });
+    return m;
+  }
+
   private mat(map: THREE.Texture | null, look: Look = {}): Surface {
     const { rough = 0.85, metal = 0, env = 1, bump = 1, ...common } = look;
     if (!this.pbr) return new THREE.MeshLambertMaterial({ map, vertexColors: true, fog: true, ...common });

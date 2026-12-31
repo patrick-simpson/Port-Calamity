@@ -45,6 +45,7 @@ import { campusFree } from './dithersPlan';
 import { PD, ROAD_SIGN } from './pardonsSite';
 import { ADDED_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
+import { BUS_Z, DRESS, GLOBE_H, PostDress, RACKS, acornGeo, barrelGeo, dressed, grateTo, hoopTo, offDoors, paverMaterial, type Post } from './mainStreetDress';
 
 // Palette (see PLAN.md).
 const INK = 0x1e2b44, BONE = 0xf2e8cf, VERM = 0xe4572e, MUST = 0xf0a202, TEAL = 0x2a9d8f;
@@ -87,7 +88,7 @@ const CHAR = [0.07, 0.062, 0.055];
 // Scratch for laying a sheared pole down.
 const FELL_P = new THREE.Vector3(), FELL_S = new THREE.Vector3(), FELL_A = new THREE.Vector3(), FELL_Q = new THREE.Quaternion();
 /** What a lamp or signal needs to be shown fallen: its instance, the model axis its arm runs along, its halo and its signal heads. */
-interface Felled { inst: Inst; i: number; axis: 0 | 2; halo: number; sig: number }
+interface Felled { inst: Inst; i: number; axis: 0 | 2; halo: number; sig: number; post?: Post }
 
 /** Fill the shared matrix M: position, heading, scale, and an optional forward lean. */
 function xf(x: number, y: number, z: number, h: number, sx = 1, sy = sx, sz = sx, lean = 0): void {
@@ -291,6 +292,9 @@ class Parts {
 }
 const PM = new THREE.Matrix4(), PN = new THREE.Matrix3(), PV = new THREE.Vector3(), PQ = new THREE.Quaternion(), PE = new THREE.Euler(), PS = new THREE.Vector3();
 
+/** How far the street lamps are up, for the lit globes among the props (a roughness over 1 marks one). */
+const propNight = { value: 0 };
+
 /**
  * What the furniture is drawn with. On the physically based shelf it reads roughness and metalness
  * per vertex; on the cheap shelf (phones, `?pbr=0`) it is the plain two-sided paint and `aPbr` is ignored.
@@ -305,8 +309,10 @@ function propMaterial(mats: CityMaterials, cut: { value: THREE.Vector2 } | null 
       sh.uniforms.uCut = cut;
       sh.vertexShader = 'uniform vec2 uCut;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + CUT_VERTEX);
     }
-    sh.fragmentShader = 'varying vec2 vPbr;\n' + sh.fragmentShader
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = vPbr.x;')
+    sh.uniforms.uLamps = propNight;
+    sh.fragmentShader = 'varying vec2 vPbr;\nuniform float uLamps;\n' + sh.fragmentShader
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = vPbr.x > 1.05 ? 0.3 : vPbr.x;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  if (vPbr.x > 1.05) totalEmissiveRadiance += vColor.rgb * vec3(1.0, 0.8, 0.52) * (uLamps * 2.6);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = vPbr.y;');
   };
   m.customProgramCacheKey = () => (cut ? 'prop-cut' : 'prop');
@@ -933,11 +939,11 @@ const spot = (x: number, z: number): number => { const v = Math.sin(x * 12.9898 
 const LEAF_GAIN = 1.2;
 
 // Furniture kinds, in the order of their instanced meshes.
-const HYDRANT = 0, BIN = 1, MAILBOX = 2, BENCH = 3, POST = 4, NEWS = 5;
+const HYDRANT = 0, BIN = 1, MAILBOX = 2, BENCH = 3, POST = 4, NEWS = 5, BARREL = 6;
 /** Collision for each: kind, radius, height, breakable. A newspaper box collides (and breaks) like a mailbox. */
 const FURN: [PropKind, number, number, boolean][] = [
   ['hydrant', 0.28, 0.75, true], ['bin', 0.38, 1.0, true], ['mailbox', 0.4, 1.15, true],
-  ['bench', 0.5, 0.9, false], ['post', 0.14, 2.7, true], ['mailbox', 0.34, 1.05, true],
+  ['bench', 0.5, 0.9, false], ['post', 0.14, 2.7, true], ['mailbox', 0.34, 1.05, true], ['bin', 0.38, 1.0, true],
 ];
 /** Relative odds of each kind, then how full the curb is. */
 const FURN_MIX: Record<District, [number[], number]> = {
@@ -983,6 +989,15 @@ class Ground implements WorldPart {
   /** Every tree planted, for what grows and falls under it. */
   private stood: [Species, number, number][] = [];
   private lamps: Inst;
+  /** Main Street's own lamp posts, what hangs on them, and the iron in its walks (mainStreetDress.ts). */
+  private acorns: Inst;
+  private posts: Post[] = [];
+  private dress: PostDress | null = null;
+  private grates: [number, number][] = [];
+  /** Lamps whose light is not the others' height and colour: how much lower the light hangs, by its place in `halos`. */
+  private lower = new Map<number, number>();
+  /** How wide the next tree is for its height: under 1 for the young ones on Main Street. */
+  private slim = 1;
   private propMat!: THREE.Material;
   /** The same paint for props that have a modelled version: beyond its reach, and (propNear) within it. */
   private propFar!: THREE.Material; private propNear!: THREE.Material;
@@ -1061,6 +1076,8 @@ class Ground implements WorldPart {
     this.lamps = new Inst(lampGeo(), this.propFar, WIDE_REGION, true);
     // Bucketed by region like the lamps: the models have real triangle counts now, and far ones should be culled.
     this.furn = [hydrantGeo(), binGeo(), mailboxGeo(), benchGeo(), postGeo(), newsGeo()].map((g) => new Inst(g, this.propFar, REGION));
+    this.acorns = new Inst(acornGeo(new Parts(), false), this.propFar);
+    this.furn.push(new Inst(barrelGeo(new Parts(), mats.pbr), this.propMat));
 
     if (game.quality.name !== 'low') this.toneGrass();
     this.terrain();
@@ -1078,16 +1095,18 @@ class Ground implements WorldPart {
     primeBuildingMask(this.game.plan); // the footprint buildings (mainlandBuildings.ts) are decided now so no tree stands in one
     this.primeLots();
     this.trees();
+    this.dressMain();
     this.finish();
 
     this.lamps.build(this.root, true);
+    this.acorns.build(this.root, true);
     this.trunks.build(this.root, true);
     this.blobs.build(this.root, true);
     if (this.leafy) lumps(...this.blobs.meshes);
     this.palms.build(this.root, true);
     this.shades?.build(this.root, false);
     // The far shore's lamps and stand-in trees are bucketed by region like the island's; out of sight, they are not drawn at all.
-    for (const inst of [this.lamps, this.trunks, this.blobs, ...(this.shades ? [this.shades] : [])]) {
+    for (const inst of [this.lamps, this.acorns, this.trunks, this.blobs, ...(this.shades ? [this.shades] : [])]) {
       for (const m of inst.meshes) { m.computeBoundingSphere(); if (m.boundingSphere!.center.z < MAIN_SPLIT_Z - 120) this.mainOnly.push(m); }
     }
     // Knee-high props are not worth a place in the shadow pass.
@@ -1095,7 +1114,7 @@ class Ground implements WorldPart {
     this.lights();
     this.claims.clear();
 
-    const fuels: (Fuel | null)[] = [null, 'bin', null, 'bench', null, 'news'], was = new Map<Prop, number[]>();
+    const fuels: (Fuel | null)[] = [null, 'bin', null, 'bench', null, 'news', 'bin'], was = new Map<Prop, number[]>();
     furniture.fuelOf = (p) => (p.slot >= 0 && this.slotProp[p.slot] === p ? fuels[this.slotKind[p.slot]] : null);
     furniture.char = (p, on) => {
       if (!furniture.fuelOf(p)) return;
@@ -1136,6 +1155,7 @@ class Ground implements WorldPart {
         const want: [string, Inst][] = [['lamp', this.lamps], ...(['hydrant', 'bin', 'mailbox', 'bench', 'post', 'news'] as const).map((n, i): [string, Inst] => [n, this.furn[i]])];
         this.masts.forEach((inst, i) => want.push([i ? 'signal-long' : 'signal', inst]));
         for (const [name, inst] of want) { const g = geo.get(name); if (g) kinds.push({ geo: g, src: inst.meshes }); }
+        kinds.push({ geo: acornGeo(new Parts(), true), src: this.acorns.meshes });
         this.props = new PropField(this.root, this.propNear, kinds);
       }), 'props');
     }
@@ -1197,8 +1217,11 @@ class Ground implements WorldPart {
       Q.premultiply(FELL_Q.setFromAxisAngle(a, 1.5));
       FELL_P.x -= a.z * 0.5; FELL_P.z += a.x * 0.5; FELL_P.y += 0.12;
       mesh.setMatrixAt(f.i, M.compose(FELL_P, Q, FELL_S));
-      rewrote(mesh);
+      // A globe on the ground is out.
+      if (f.post) mesh.setColorAt(f.i, COL.setScalar(0.1));
+      rewrote(mesh, !!f.post);
     }
+    if (f.post) this.dress?.drop(this.posts.indexOf(f.post));
     if (f.halo >= 0) lampHeads.out(f.halo);
     if (f.halo >= 0 && this.haloPos) { this.haloPos.setY(f.halo, -900); this.haloPos.needsUpdate = true; }
     if (f.halo >= 0 && this.streakPos) { for (let k = 0; k < 4; k++) this.streakPos.setY(f.halo * 4 + k, -900); this.streakPos.needsUpdate = true; }
@@ -1604,7 +1627,58 @@ class Ground implements WorldPart {
     }
   }
 
+  /** One of Main Street's posts: a globe on top of it, so the light stands over the walk and falls all round. */
+  private acorn(x: number, z: number): void {
+    const y = groundAt(x, z), road = x < DRESS.x ? 1 : -1, h = road * Math.PI / 2, n = this.halos.length / 3, R = 10.5, hx = 0xffd9a6, k = this.mats.pbr ? 0.55 : 0.75;
+    xf(x, y, z, h);
+    const li = this.acorns.add(x, z), lp = this.game.col.addProp(x, z, 0.18, y + 6.5, 'lamp', false);
+    lp.hard = true;
+    const post: Post = { x, y, z, road, bus: Math.abs(z - BUS_Z) < 9 };
+    this.posts.push(post);
+    this.felled.set(lp, { inst: this.acorns, i: li, axis: 2, halo: n, sig: -1, post });
+    this.halos.push(x, y + GLOBE_H, z);
+    this.lower.set(n, LAMP_H - GLOBE_H);
+    lampHeads.put(n, x, y + GLOBE_H, z);
+    // On the road from the kerb out, on the walk back to the shopfronts.
+    gqh(this.pools, x, z, h, -R, R, STRIP, R, 0.03, hx, 0, 0.5 + STRIP / (2 * R), 1, 1, k);
+    gqh(this.pools, x, z, h, -R, R, STRIP - WALK_W, STRIP, CURB + 0.02, hx, 0, 0.5 + (STRIP - WALK_W) / (2 * R), 1, 0.5 + STRIP / (2 * R), k);
+  }
+
+  /**
+   * The rest of Main Street's dress, once every lamp, bin and tree has its place: a post across from each of the old
+   * ones, bike hoops in the kerb strip, an iron grate round every tree, and what hangs on the posts.
+   */
+  private dressMain(): void {
+    if (!this.posts.length) return;
+    const surf = streetSurface()!, y0 = (x: number, z: number): number => groundAt(x, z);
+    const place = (x: number, z: number, r: number, clear: number, reach: number): number | null => {
+      for (let k = 0; k <= reach; k++) for (const s of k ? [1, -1] : [1]) {
+        const q = z + s * k;
+        if (offDoors(x, q, clear) && surf.probe(x, q).kind === 'walk' && this.claim(x, q, r)) return q;
+      }
+      return null;
+    };
+    for (const p of this.posts.slice()) {
+      const x = 2 * DRESS.x - p.x, z = place(x, p.z, 0.45, 1.9, 7);
+      if (z !== null) this.acorn(x, z);
+    }
+    this.posts.sort((a, b) => a.z - b.z || a.x - b.x);
+    const iron = new Parts(), fine = this.mats.pbr;
+    for (const [sg, z0] of RACKS) {
+      const x = DRESS.x + sg * (7 + 0.74), z = Math.abs(z0 - BUS_Z) < 14 ? null : place(x, z0, 1.35, 2.6, 9);
+      if (z === null) continue;
+      for (const d of [-0.85, 0, 0.85]) {
+        hoopTo(iron, x, y0(x, z + d), z + d, Math.PI / 2, fine);
+        this.game.col.addProp(x, z + d, 0.24, y0(x, z + d) + 0.86, 'mailbox', false);
+      }
+    }
+    for (const [x, z] of this.grates) grateTo(iron, x, y0(x, z), z, fine);
+    this.dress = new PostDress(this.posts, iron.build(), this.mats);
+    this.root.add(this.dress.mesh);
+  }
+
   private lamp(x: number, z: number, h: number): void {
+    if (dressed(x, z)) { this.acorn(x, z); return; }
     const y = groundAt(x, z);
     xf(x, y, z, h);
     const li = this.lamps.add(x, z);
@@ -1618,8 +1692,9 @@ class Ground implements WorldPart {
     // road lies on the road, the part behind lies on the sidewalk, and the UVs keep it one disc.
     const R = 9, n0 = LAMP_REACH - R, n1 = LAMP_REACH + R, cut = (STRIP - n0) / (n1 - n0);
     if (z < MAIN_SPLIT_Z) {
-      // On the mainland the road is at the plateau's height, and on the hill it slopes: lifted a finger so it never dips under.
-      const lift = hillAt(x, z) > 0 ? 0.04 : 0;
+      // On the mainland the road is at the plateau's height (its asphalt a little over it: a pool laid flush was lost under it
+      // close by), and on the hill it slopes: lifted a finger so it never dips under.
+      const lift = hillAt(x, z) > 0 ? 0.04 : this.newPlan ? 0.03 : 0;
       gqh(this.pools, x, z, h, -R, R, STRIP, n1, lift, LAMPLIGHT, 0, cut, 1, 1, 0.5);
       gqh(this.pools, x, z, h, -R, R, n0, STRIP, CURB + lift, LAMPLIGHT, 0, 0, 1, cut, 0.5);
       return;
@@ -1669,11 +1744,13 @@ class Ground implements WorldPart {
     // True billboards for the price of one draw call. Not fogged: far lamps prick through the haze.
     this.haloMat = new THREE.PointsMaterial({
       map: this.mats.tex.glow, color: SODIUM, size: 7.5, sizeAttenuation: true, transparent: true,
-      blending: THREE.AdditiveBlending, depthWrite: false, fog: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: true, opacity: 0, vertexColors: true,
     });
     // Additive light must not mix toward a bright fog colour (that adds white); it just dims, slower than geometry does.
     if (hdr) this.haloMat.color.multiplyScalar(HALO_GAIN);
     this.haloMat.onBeforeCompile = (sh) => {
+      // Drawn as if a little nearer than its lamp, or a globe hides the middle of its own glow.
+      sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  { vec4 nearer = projectionMatrix * vec4( mvPosition.xyz * ( 1.0 - 0.4 / max( 1.0, -mvPosition.z ) ), 1.0 ); gl_Position.z = nearer.z / nearer.w * gl_Position.w; }');
       sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
         #ifdef FOG_EXP2
           float fa = exp(-fogDensity * vFogDepth * 0.35);
@@ -1686,6 +1763,10 @@ class Ground implements WorldPart {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.halos, 3));
     this.haloPos = g.getAttribute('position') as THREE.BufferAttribute;
+    // The sodium lamps' colour is the material's; Main Street's globes are a warm white, and softer.
+    const tint = new Float32Array(this.halos.length).fill(1), sod = new THREE.Color(SODIUM), warm = new THREE.Color(0xffd9a0).multiplyScalar(hdr ? 0.42 : 0.9);
+    for (const i of this.lower.keys()) { tint[i * 3] = warm.r / sod.r; tint[i * 3 + 1] = warm.g / sod.g; tint[i * 3 + 2] = warm.b / sod.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
     const pts = new THREE.Points(g, this.haloMat);
     pts.matrixAutoUpdate = false;
     pts.frustumCulled = false;
@@ -1708,7 +1789,7 @@ class Ground implements WorldPart {
     const pos = new Float32Array(n * 12), corner = new Float32Array(n * 8), index = new Uint32Array(n * 6);
     for (let i = 0; i < n; i++) {
       for (let k = 0; k < 4; k++) {
-        pos[i * 12 + k * 3] = this.halos[i * 3]; pos[i * 12 + k * 3 + 1] = this.halos[i * 3 + 1]; pos[i * 12 + k * 3 + 2] = this.halos[i * 3 + 2];
+        pos[i * 12 + k * 3] = this.halos[i * 3]; pos[i * 12 + k * 3 + 1] = this.halos[i * 3 + 1] + (this.lower.get(i) ?? 0); pos[i * 12 + k * 3 + 2] = this.halos[i * 3 + 2];
         corner[i * 8 + k * 2] = k & 1 ? 1 : -1; corner[i * 8 + k * 2 + 1] = k >> 1;
       }
       index.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6);
@@ -1798,6 +1879,7 @@ class Ground implements WorldPart {
           if (kind === POST && (busStop || e.kind !== 'arterial')) kind = BIN;
           if (keepOutLamp(x, z) || !G.clearOfRoads(x, z, 0.4) || surf.covered(x, z, e) || !this.claim(x, z, (kind === BENCH ? 0.75 : FURN[kind][1]) + 0.5)) continue;
           if (kind === POST) busStop = true;
+          if (kind === BIN && dressed(x, z)) kind = BARREL;
           this.putFurn(kind, x, z, Math.atan2(nx, nz) + turn, tint);
         }
       }
@@ -2182,6 +2264,7 @@ class Ground implements WorldPart {
     wf(b.grass, q.x0, q.z0, q.x1, q.z1, groundAt((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2) + 0.03, 0xffffff, TILE_M.grass);
     this.meshM(b.grass, mats.grass);
     this.meshM(b.sidewalk, mats.sidewalk);
+    this.meshM(b.pavers, paverMaterial(mats));
     this.meshM(b.curb, mats.flat);
     this.meshM(b.concrete, this.concrete(), 0, this.game.quality.shadows);
     this.roadWear(b.marks, true);
@@ -2447,7 +2530,14 @@ class Ground implements WorldPart {
           // Where shopfronts stand at the back of the walk the trees are young ones, and every other spot is left open:
           // a full crown would stand in the windows and signs.
           const shops = (e.name === 'Main St' && z > -2070 && z < -1635) || buildingNear(p.x - p.dz * sg * (e.hw + WALK_W + 2.5), p.z + p.dx * sg * (e.hw + WALK_W + 2.5), 2.5);
-          if (shops) { if (alt < 0.45) this.tree(alt < 0.1 ? 'birch' : 'sugarmaple', x, z, rs, 0.58); continue; }
+          if (shops) {
+            if (alt >= 0.45) continue;
+            const main = dressed(x, z);
+            if (main) { this.grates.push([x, z]); this.slim = 0.64; }
+            this.tree(alt < 0.1 ? 'birch' : 'sugarmaple', x, z, rs, 0.58);
+            this.slim = 1;
+            continue;
+          }
           this.tree(main ? (alt < 0.5 ? 'elm' : alt < 0.9 ? 'sugarmaple' : 'redoak') : alt < 0.12 ? 'birch' : alt > 0.88 ? 'redoak' : 'sugarmaple', x, z, rs);
         }
       }
@@ -2616,6 +2706,7 @@ class Ground implements WorldPart {
     const blob = (dx: number, dy: number, dz: number, r: number, ry: number, hex: number): void => {
       if (tint < 0) tint = hex;
       if (hidesSign) { rng.range(0, TAU); rng.range(0.9, 1.08); return; }
+      dx *= this.slim; dz *= this.slim; r *= this.slim;
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
       const lit = rng.range(0.9, 1.08);
       if (dry) return;
@@ -2680,7 +2771,7 @@ class Ground implements WorldPart {
       this.piece(this.trunks, x, z, this.trunks.add(x, z, this.leafy && bark !== 0xe6e2d6 ? 0x574b40 : bark));
       // The models are their species' own size; each stands a little off plumb, by where it is and not by the dice.
       const upright = shape === 'pine' || shape === 'spruce' || sp === 'cypress', sc = k0 * (sp === 'plane' ? 0.88 : 1);
-      xf(x, y, z, a, sc, sc * (0.94 + 0.12 * spot(z, x)), sc, (upright ? 0.012 : 0.05) * spot(x + 3, z));
+      xf(x, y, z, a, sc * this.slim, sc * (0.94 + 0.12 * spot(z, x)), sc * this.slim, (upright ? 0.012 : 0.05) * spot(x + 3, z));
       this.plant(sp, tint, LEAF_GAIN);
     }
     if (this.shades) {
@@ -2990,6 +3081,7 @@ class Ground implements WorldPart {
       floraEnv(env);
     }
     this.live?.update(this.game.camera, env);
+    this.dress?.update(this.mainShown, env);
     this.sprays?.update(this.game.camera.position);
     this.props?.update(this.game.camera);
     const u = this.seaU;
@@ -3028,6 +3120,7 @@ class Ground implements WorldPart {
     (u.uGlint.value as THREE.Color).copy(this.glintDay).lerp(this.glintNight, n).multiplyScalar(0.95 - 0.5 * n);
     const glow = smooth(n * 1.2), on = n > 0.01;
     this.nightGlow = glow;
+    propNight.value = glow;
     this.poolMat.opacity = glow; this.poolMat.visible = on;
     this.haloMat.opacity = glow; this.haloMat.visible = on;
   }
