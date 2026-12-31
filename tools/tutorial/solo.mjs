@@ -11,6 +11,8 @@
 // 4. Skip step (the comma key and the card's button) and End tour (hold, and the button) work at any time.
 // 5. The reward is paid once (the $250 and the stamp); a replay pays nothing.
 // 6. Progress resumes after a reload; a mission-free player is not blocked; with the bridge built the cross step points at the square.
+// 7. An ordinary player, whose bridge is whole from the start: the way over is the road, not the ferry.
+// (1 to 6 are run with ?bridge=0, the bridge as it was before it was finished: the ferry's side of steps 6 and 7 is still there.)
 
 import { boot } from '../pw.mjs';
 
@@ -48,7 +50,7 @@ const SETUP = async () => {
   };
 };
 
-async function open(query = 'net=0') {
+async function open(query = 'net=0&bridge=0') {
   const t = await boot({ query, width: 1100, height: 620 });
   t.page.on('console', (m) => { if (m.type() === 'error') console.log('NOTE  console error: ' + m.text().slice(0, 200)); });
   await t.game((g) => { g.setTime(10); g.setWeather('clear'); g.step(10); });
@@ -251,5 +253,23 @@ check(off, 'a new game makes it offerable again');
 
 check(t.errors.length === 0, 'no console errors', t.errors.slice(0, 3).join(' | ').slice(0, 300));
 await t.close();
+
+// ── 7. An ordinary player: the bridge stands ──
+{
+  const u = await open('net=0');
+  await u.game((g) => { const T = window.__tu.T; T.start(); g.step(2); T.goTo(5); g.step(2); });
+  i = await I(u);
+  const shop = (await cardText(u)).replace(/\s+/g, ' ');
+  check(i.step === 'shop' && Math.abs(i.target.z - 652) < 5 && /Pardon's, over the bridge/.test(shop), 'with the bridge whole, step 6 starts at the pier and says where Pardon\'s is', `${JSON.stringify(i.target)} ${shop.slice(0, 160)}`);
+  await u.game((g) => { window.__tu.T.goTo(6); g.step(2); });
+  i = await I(u);
+  const cross = (await cardText(u)).replace(/\s+/g, ' ');
+  check(i.step === 'cross' && Math.abs(i.target.x - 131) < 1 && Math.abs(i.target.z + 1808) < 1, 'and step 7 points at Quorum Square', `${JSON.stringify(i.target)} ${cross.slice(0, 160)}`);
+  await u.game((g) => { const G = window.__tu.G; if (G.player.vehicle) G.player.exit(); G.player.teleport(300, -1722, 0); window.__tu.T.goTo(5); g.step(2); });
+  i = await I(u);
+  check(i.step === 'shop' && i.target.z < -1000, 'on the far shore step 6 points at Pardon\'s itself', JSON.stringify(i.target));
+  check(u.errors.length === 0, 'no console errors', u.errors.slice(0, 3).join(' | ').slice(0, 300));
+  await u.close();
+}
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED');
 process.exit(failed ? 1 : 0);

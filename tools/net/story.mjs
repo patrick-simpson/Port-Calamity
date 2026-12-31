@@ -183,12 +183,13 @@ const backup = startHome(BACKUP, 'backup');
 try {
   if (!(await up(MAIN)) || !(await up(BACKUP))) throw new Error('the local services did not start (run `npm install` in server/ once)');
   const size = SHOTS ? [960, 540] : [480, 270];
-  const A = await visitor('A', viaMain, size);
+  // (?bridge=0: a town that still has its bridge and its streets to finish, as part 5 needs; an ordinary player has them all.)
+  const A = await visitor('A', `${viaMain}&bridge=0`, size);
   let n = await A.until((x) => x.status === 'online');
   check(!!n && n.home === 'main', 'A is online on main', n ? `${n.status} on ${n.home}` : 'timed out');
-  const B = await visitor('B', viaMain, size);
+  const B = await visitor('B', `${viaMain}&bridge=0`, size);
   await B.pin(true);
-  const C = await visitor('C', viaMain);
+  const C = await visitor('C', `${viaMain}&bridge=0`);
   await C.pin(true);
   n = await C.until((x) => x.status === 'online' && x.count === 3, 60000);
   const roles = await wait(async () => { const [a, b, c] = await three(A, B, C); return a.traffic.mode === 'host' && b.traffic.mode === 'guest' && c.traffic.mode === 'guest' ? [a, b, c] : null; }, 60000);

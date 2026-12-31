@@ -13,13 +13,13 @@
 // changes nobody; a guest's points reach the town (one Give) and its own progress; the host finishes a span and the
 // guest sees it; a late joiner with MORE bridge of its own brings the town up to it and sees the town's hour and
 // weather at once (two pictures); the host leaves and the next host carries hour, weather and bridge on without
-// writing anything; a joiner after that sees them too, earns points, and its saved progress is its own; the service
+// writing anything; a joiner after that sees them too, earns points, and keeps its own apart; the service
 // is stopped (the bridge on the screen stays) and started again (the facts are still there); the same browser loaded
 // without the town shows its own bridge. On a backup style connection: the same hour and weather with nothing sent,
 // the bridge each player's own.
 // The test makes its own situations and says where it does:
-//  - Each browser's own bridge is set with `?bridge=N` (which also stops that page saving it), except the one whose
-//    saved progress is read, which starts fresh.
+//  - Each browser's own bridge is set with `?bridge=N` (which also stops that page saving it, and is the only way to have
+//    less than the whole bridge now). What an ordinary player sees, claims and saves in town is tools/net/floor.mjs.
 //  - WHO IS HOST is pinned as in police.mjs when it matters (a browser says it cannot host, as a hidden tab does).
 //  - Points are earned with the game's own progress.add(), hour and weather set with the test hooks the cheats share.
 // The pages run in real time at a fraction of full speed (no video card here); the town's clock is real time, so the
@@ -245,7 +245,7 @@ try {
   }
 
   // ── 8. A joiner after the host change, with nothing of its own; what is saved is its own ──
-  const D = await visitor('D', `${viaMain}&netprobe=3`, size);
+  const D = await visitor('D', `${viaMain}&bridge=0&netprobe=3`, size);
   {
     await D.pin(true);
     n = await D.until((x) => x.status === 'online' && x.count === 3 && x.town.led && !!x.town.bridge, 60000);
@@ -258,7 +258,7 @@ try {
     n = await B.until((x) => same(x.town.shown, [6, 0, 50]), 20000);
     const saved = await D.page.evaluate(() => { window.__game.progress.save(); return localStorage.getItem('portcalamity.progress.v1'); });
     d = await D.town();
-    check(!!n && same(d.own, [0, 0, 40]) && same(d.shown, [6, 0, 50]) && same(JSON.parse(saved ?? '{}'), { spans: 0, stage: 0, bank: 40, total: 40 }), 'D earns 40: the town has 50 in the bank, D\'s own progress has 40, and what its browser saves is its own', `${say(D, d)}; saved: ${saved}`);
+    check(!!n && same(d.own, [0, 0, 40]) && same(d.shown, [6, 0, 50]) && saved === null, 'D earns 40: the town has 50 in the bank, D\'s own progress has 40, and a page with ?bridge saves nothing', `${say(D, d)}; saved: ${saved}`);
     n = await C.until((x) => same(x.town.bridge, [6, 0, 50]), 20000);
     check(!!n, 'the fact with the 50 reaches the other guest', await all(C));
     const errs = [...B.errors, ...C.errors].filter((e) => !NOISE.test(e));
@@ -297,12 +297,12 @@ try {
     const errs = D.errors.filter((e) => !NOISE.test(e));
     check(errs.length === 0, 'no errors from the game on D', errs.slice(0, 2).join(' | ').slice(0, 300) || '"errors": []');
     D.errors.length = 0;
-    await D.page.goto(`${new URL(D.url).origin}/?q=low&net=0`, { waitUntil: 'load' });
+    await D.page.goto(`${new URL(D.url).origin}/?q=low&net=0&bridge=0`, { waitUntil: 'load' });
     await D.page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.error), null, { timeout: 90000 });
     await D.page.evaluate(() => window.__game.start());
     await sleep(3000);
     const [d, id] = await Promise.all([D.town(), D.info()]);
-    check(same(d.shown, [0, 0, 40]) && id.spans === 0 && !d.apart && !d.led, 'loaded again without the town, D has its own bridge: no new spans, its own 40 points', `${say(D, d)}; the game says ${id.spans} spans`);
+    check(same(d.shown, [0, 0, 0]) && id.spans === 0 && !d.apart && !d.led, 'loaded again without the town, D has its own bridge and none of the town\'s', `${say(D, d)}; the game says ${id.spans} spans`);
     const h0 = d.hour;
     await D.setTime(12);
     await sleep(1500);
