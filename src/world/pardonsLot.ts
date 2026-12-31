@@ -17,8 +17,10 @@ import { URB } from './urbanDetail';
  * where cars stand, worn yellow paint ruled to a pixel's width at least so that it holds together far off. In snow the
  * lanes are ploughed to wet asphalt and the stalls keep theirs, but for the ones somebody has just left.
  */
-export function lotMaterial(lite: boolean): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+export function lotMaterial(lite: boolean): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+  // (It fills half the screen: phones get the plain matt light, which is a good deal cheaper and looks the same on asphalt.)
+  const off = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 };
+  const m = lite ? new THREE.MeshLambertMaterial(off) : new THREE.MeshStandardMaterial({ roughness: 0.95, ...off });
   const n = Math.floor((STALL.z1 - STALL.z0) / STALL.w), x0 = PD.LOT.x0, f = (v: number) => v.toFixed(2);
   if (lite) m.defines = { ...(m.defines ?? {}), LITE: '' };
   m.userData.noSnow = true;
@@ -36,7 +38,7 @@ vec4 g = texture2D( uSheet, vLot / 20.0 ); float tone = g.r, soil = g.a, grit = 
 #else
 vec4 g = texture2D( uSheet, vLot / 1.7 ); float tone = texture2D( uSheet, vLot / 27.0 ).a, soil = texture2D( uSheet, vLot / 6.1 ).a, grit = g.b; vec2 lean = g.rg - 0.5;
 #endif
-vec3 tar = vec3( 0.142, 0.14, 0.134 ) * ( 0.72 + 0.56 * tone ) * ( 0.62 + 0.76 * grit );
+vec3 tar = vec3( 0.142, 0.14, 0.134 ) * ${lite ? '1.5' : '1.0'} * ( 0.72 + 0.56 * tone ) * ( 0.62 + 0.76 * grit );
 vec2 cell = floor( vLot / vec2( 13.0, 17.0 ) ), in2 = vLot / vec2( 13.0, 17.0 ) - cell; float h = lHash( cell );
 float patched = h > 0.8 ? step( 0.22, in2.x ) * step( in2.x, 0.62 ) * step( 0.3, in2.y ) * step( in2.y, 0.55 + 0.3 * fract( h * 9.0 ) ) : 0.0;
 tar *= 1.0 - 0.3 * patched;
