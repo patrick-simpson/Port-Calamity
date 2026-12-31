@@ -509,6 +509,8 @@ function fort(k: MainKit): void {
     k.band(a, 0, a.len, y + 0.3, y1, TIMB, R.timber, y + 0.3, s & 1 ? 0.92 : 1);
     k.band(b, 0, b.len, y1, y2, TIMB, R.timber, y1, s & 1 ? 0.92 : 1);
     k.hq(k.F, b, 0, b.len, -0.8, 0, y1, false, dim(TIMB, 0.5));
+    // Under the eaves, or the sky shows between the wall and the roof.
+    const e = frameOf(grow(up, 0.5), s); k.hq(k.F, e, 0, e.len, -0.55, 0, y2, false, dim(TIMB, 0.4));
     for (const t of [0.25, 0.5, 0.75]) k.vq(k.F, b, b.len * t - 0.09, b.len * t + 0.09, y1 + 1.2, y1 + 1.9, 0.02, 0x1c1a18);
     if (s !== 2) for (const t of [0.3, 0.7]) k.vq(k.F, a, a.len * t - 0.3, a.len * t + 0.3, y + 1.7, y + 1.88, 0.02, 0x1c1a18);
   }
