@@ -4,7 +4,7 @@
 //
 // notes     nothing fetched before it is asked for; a line that fails and one that works; the newest open, the rest under
 //           their months; keyboard and gamepad; markup in the file stays text; the running build's own news on top
-// trailers  two in the list (the second is the first's files under another name, here only): the right file and end card each
+// trailers  two in the list (the newest's end card moved to 2 s, here only): the right file and end card each
 //           time, sound and pause put back, skipped by key, tap and pad, a file that fails, two presses at once, nothing seen
 // early     skipped by key, click or tap before its file can play, on a line of several speeds: nothing is left over the game
 // start     ?promo=1 still plays the newest at the start and marks it; none of it for an automated browser otherwise
@@ -43,7 +43,7 @@ const others = (t) => t.errors.filter((e) => !/notes\.json|promo\//.test(e));
 if (want('notes')) {
   const t = await open('promo=0');
   let mode = 'block';
-  const nasty = { releases: [{ date: '2026-12-30', title: 'Test <img src=x onerror="window.__bad=1"> title', items: ['<b>bold</b> & <script>window.__bad=1</script>'] }, { date: 'soon', title: 'No date', items: ['x'] }, null, ...FILE.slice(1)] };
+  const nasty = { releases: [{ date: '2026-12-30', title: 'Test <img src=x onerror="window.__bad=1"> title', items: ['<b>bold</b> & <script>window.__bad=1</script>'], covers: [FILE[0].title, ...(FILE[0].covers ?? [])] }, { date: 'soon', title: 'No date', items: ['x'] }, null, ...FILE.slice(1)] };
   await t.page.route(/notes\.json/, (r) => mode === 'block' ? r.abort() : mode === 'nasty' ? r.fulfill({ json: nasty }) : mode === 'slow' ? sleep(900).then(() => r.continue()) : r.continue());
   await t.settings();
   await sleep(300);
@@ -134,10 +134,10 @@ if (want('trailers')) {
   await t.page.route(/\/promo\//, (r) => {
     const u = r.request().url();
     if (mode === 'none' || (mode === 'webm' && /\.webm/.test(u))) return r.abort();
-    // The test browser has no H.264: the mp4 of the made-up one is the other file under that name.
-    return /\/cars_/.test(u) ? r.continue({ url: u.replace('/cars_', '/promo_').replace('.mp4', '.webm') }) : r.continue();
+    // The test browser has no H.264: the mp4 is the webm under that name.
+    return /\.mp4/.test(u) ? r.continue({ url: u.replace('.mp4', '.webm') }) : r.continue();
   });
-  await t.page.evaluate(async () => { (await import('/src/ui/promo.ts')).TRAILERS.unshift({ id: 'promo-4', name: 'The cars', date: '2026-12-31', files: 'cars_*', hit: 2 }); });
+  await t.page.evaluate(async () => { (await import('/src/ui/promo.ts')).TRAILERS[0].hit = 2; });
   await t.page.mouse.click(640, 360); await t.game((g) => g.step(20));
   await t.settings();
   await sleep(300);
@@ -283,14 +283,18 @@ if (want('start')) {
   /** What the title card has a video for. */
   const early = (t) => t.page.evaluate(() => window.__game.promo.ready?.v.currentSrc.replace(/.*\//, '') ?? '');
   await lifted(t);
-  check(/^promo_720/.test(await early(t)), 'start: with ?promo=1 the newest is fetched under the title card', await early(t));
+  check(/^cars_720/.test(await early(t)), 'start: with ?promo=1 the newest is fetched under the title card', await early(t));
   await t.page.keyboard.press('Space');
   let s = await until(t, (s) => s.at > 0.2);
-  check(s.open && /^promo_720\.webm/.test(s.src) && s.frozen, 'start: the key that starts the game starts it');
+  check(s.open && /^cars_720\.webm/.test(s.src) && s.frozen, 'start: the key that starts the game starts it');
+  await t.page.evaluate(() => { document.querySelector('.pr-root video').currentTime = 48.4; });
+  s = await until(t, (s) => s.card);
+  check(s.card && s.at >= 48.9 && s.at < 50, 'start: the name comes up over the town at dusk, at 48.9', s.at.toFixed(2));
+  await sleep(900); await t.pic('start-card');
   await t.page.keyboard.press('Space'); await sleep(500);
   s = await on(t);
   check(!s.open && !s.frozen && s.n === 0 && await t.game((g) => g.game.state) === 'play', 'start: a key ends it and the game is on');
-  check(await t.page.evaluate(() => localStorage.getItem('pc-promo-seen')) === 'promo-3', 'start: and it has been seen');
+  check(await t.page.evaluate(() => localStorage.getItem('pc-promo-seen')) === 'promo-4', 'start: and it has been seen');
   check(others(t).length === 0, 'start: no page errors', others(t).slice(0, 3).join(' | '));
   await t.close();
   const u = await open('', { start: false });
@@ -327,9 +331,9 @@ for (const [name, w, h] of [['phone', 844, 390], ['upright', 390, 844]]) if (wan
   check(r.low.length === 0, `${name}: every button is big enough for a thumb`, r.low.slice(0, 3).join(' '));
   check(await t.page.evaluate(() => document.querySelectorAll('.nt-one .nt-items li').length > 0), `${name}: a tap opens a month and an entry`);
   await t.see('#mn-trailers', 'center');
-  await t.page.tap('[data-trailer="promo-3"]');
+  await t.page.tap('[data-trailer="promo-4"]');
   let s = await until(t, (s) => s.at > 0.2);
-  check(s.open && /^promo_720/.test(s.src), `${name}: Watch plays the lighter file`);
+  check(s.open && /^cars_720/.test(s.src), `${name}: Watch plays the lighter file`);
   await t.page.touchscreen.tap(w / 2, h / 2); await sleep(500);
   s = await on(t);
   check(!s.open && s.n === 0 && await t.game((g) => g.game.state) === 'paused', `${name}: a tap ends it, back in Settings`);

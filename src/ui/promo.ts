@@ -8,8 +8,9 @@
 // has not loaded enough by the time the game starts, or fails, or the browser refuses to play it, the game simply
 // starts (and it is offered again next visit). Phones and small screens get the lighter file.
 //
-// Files: public/promo/promo_1080.* (the desktop slot, 1920x1080) and promo_720.* (the phone slot, 1280x720). Edition 3
-// (Dec 16 2026) is the trailer re-rendered in Blender at 1080p from the game as it is now (tools/trailer/, brief
+// Files: public/promo/*_1080.* (the desktop slot, 1920x1080) and *_720.* (the phone slot, 1280x720). Edition 4 (cars_*,
+// Dec 30 2026) is the real cars around town, rendered in Blender from their full models, 52.5 s. Edition 3 (promo_*,
+// Dec 16 2026) is the trailer re-rendered in Blender at 1080p from the game as it is now (tools/trailer/, brief
 // tools/briefs/trailer-dec15.md). Edition 2 was the first Blender trailer at 720p; edition 1 the game capture (tools/promo/).
 // `?promo=FILE` plays another file on this site (testing a cut; any URL in a dev build only, see promoParam),`?promo=0` never plays it, `?promo=1` plays it even if seen.
 
@@ -29,7 +30,8 @@ export interface Trailer {
 }
 /** Every trailer, newest first: the first plays at the start and from the menu's footer, Settings lists them all. */
 export const TRAILERS: Trailer[] = [
-  // The next one goes on top:  { id: 'promo-4', name: 'The cars', date: '2026-12-31', files: 'cars_*', hit: 48.9 },
+  // The next one goes on top, under an id of its own, with files of its own in public/promo.
+  { id: 'promo-4', name: 'The cars', date: '2026-12-30', files: 'cars_*', hit: 48.9 },
   { id: 'promo-3', name: 'Around town', date: '2026-12-16', files: 'promo_*', hit: 54.75 },
 ];
 const KEY = 'pc-promo-seen';
