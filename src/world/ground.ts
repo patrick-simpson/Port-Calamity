@@ -43,6 +43,7 @@ import { CUT_FAR, CUT_NEAR, CUT_VERTEX, PropField, loadProps } from './propAsset
 import { RIVER_ON } from './riverfrontAssets';
 import { campusFree } from './dithersPlan';
 import { PD, ROAD_SIGN } from './pardonsSite';
+import { SQUARE_TREES } from './downtown3';
 import { ADDED_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
 
@@ -2451,6 +2452,9 @@ class Ground implements WorldPart {
           this.tree(main ? (alt < 0.5 ? 'elm' : alt < 0.9 ? 'sugarmaple' : 'redoak') : alt < 0.12 ? 'birch' : alt > 0.88 ? 'redoak' : 'sugarmaple', x, z, rs);
         }
       }
+      // Quorum Square's own (their dice are theirs, so no other tree changes).
+      const sq = new RNG(9151);
+      for (const [sp, x, z, size] of SQUARE_TREES) if (this.claim(x, z, 1.7)) this.tree(sp, x, z, sq, size);
       return;
     }
     for (let x = -950; x < 1000; x += 24) for (let z = this.newPlan ? -2950 : -2510; z < -1000; z += 24) {

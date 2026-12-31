@@ -65,7 +65,11 @@ const NIGHT = { value: 0 };
 const FL = 1.55, RISE = FL / 9, TREAD = 0.34, CZ = -1.6;      // the porch, in step with downtown2.py
 const NEAR: Record<string, [number, number]> = { po: [62, 190], ho: [55, 180], ar: [55, 180], dm: [60, 185] };
 
-function material(level: number, low: boolean, c: THREE.Texture | null, n: THREE.Texture | null, ao: THREE.Texture | null): THREE.MeshStandardMaterial {
+/** The night level for the hall and the square (downtown3.ts), which wear the same material. */
+export function setTown2Night(n: number): void { NIGHT.value = n; }
+
+/** walls: a building, with weather on it and rooms behind its panes; false for paving and planting (downtown3.ts). */
+export function material(level: number, low: boolean, c: THREE.Texture | null, n: THREE.Texture | null, ao: THREE.Texture | null, walls = true): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, map: c });
   if (n && level < 2) { m.normalMap = n; m.normalScale.set(1, 1); }
   if (ao) { ao.wrapS = ao.wrapT = THREE.ClampToEdgeWrapping; ao.channel = 1; m.aoMap = ao; }
@@ -81,6 +85,7 @@ function material(level: number, low: boolean, c: THREE.Texture | null, n: THREE
         float a = vColor.a;
         // Lit rooms, as the rest of Main St lights them (urbanModelHook puts the room in the light).
         float lit = a < 0.89 ? smoothstep( 0.42, 0.5, a ) : 0.0;
+        if ( a > 0.55 && a < 0.65 ) lit *= 0.22;      // clock dials (alpha 0.6): lit from behind, not a lamp
         totalEmissiveRadiance += uNight * lit * vec3( 1.0, 0.72, 0.42 ) * ( 0.06 + diffuseColor.rgb * 1.3 );
         // Globe lamps, lit letters and the lamps in the canopy.
         float bulb = step( 0.89, a ) * step( a, 0.96 );
@@ -91,9 +96,9 @@ function material(level: number, low: boolean, c: THREE.Texture | null, n: THREE
         totalEmissiveRadiance += uNight * glow * glow * vec3( 1.0, 0.76, 0.5 ) * diffuseColor.rgb * 1.5;
         #endif
       }`);
-    if (URBM_ON) urbanModelHook(sh, { lite: modelLite(low ? 2 : level), hi: modelHi(), glow: 12, macro: 0.3, streak: 0.22 });
+    if (URBM_ON && walls) urbanModelHook(sh, { lite: modelLite(low ? 2 : level), hi: modelHi(), glow: 12, macro: 0.3, streak: 0.22 });
   };
-  m.customProgramCacheKey = () => 'downtown2' + (low ? 'l' : level);
+  m.customProgramCacheKey = () => 'downtown2' + (walls ? '' : 'g') + (low ? 'l' : level);
   return m;
 }
 

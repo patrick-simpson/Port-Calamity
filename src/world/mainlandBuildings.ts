@@ -38,6 +38,7 @@ import { FASCIA_OUT, MS_XE, MS_XW, MainStreet } from './mainStreetAssets';
 import { LACKWOOL, RIVER_ON, Riverfront } from './riverfrontAssets';
 import { PardonsStore } from './pardonsStore';
 import { CIVIC, civic, makeCivic } from './civicAssets';
+import { makeDowntown3 } from './downtown3';
 import { civicHero, heroFit, heroSolids, makeCivicHero, type HeroSpec } from './civicHero';
 import { BY_KIND, DESIGN, HOUSES_ON, houses, makeHouses, type Kind } from './houseAssets';
 
@@ -2550,6 +2551,7 @@ export function buildMainlandBuildings(game: Game, mats: CityMaterials, parent: 
   }
   // The old post office, the hotel, the arts center and the dorm on Main St (downtown2.ts).
   const d2 = TOWN2_ON && b.ms ? new Downtown2(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null) : null;
+  const d3 = makeDowntown3(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);      // the hall and the square: mainlandPlaces.ts places them
   makeCivicHero(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
   const lots = mainlandLots(plan);
   makeHouses(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
@@ -2562,8 +2564,8 @@ export function buildMainlandBuildings(game: Game, mats: CityMaterials, parent: 
   // No kit.finish() here: mainlandPlaces.ts draws the landmarks into the same batches and builds the meshes.
   const pd = new PardonsStore(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
   return {
-    update: () => { kit.update(); ms.update(); rf.update(); pd.update(); d2?.update(); cv?.update(); civicHero?.update(); houses?.update(); },
-    setNight: (n: number) => { TOWN_NIGHT.value = n; kit.setNight(); ms.setNight(n); rf.setNight(n); pd.setNight(n); d2?.setNight(n); cv?.setNight(n); civicHero?.setNight(n); houses?.setNight(n); },
+    update: () => { kit.update(); ms.update(); rf.update(); pd.update(); d2?.update(); d3?.update(); cv?.update(); civicHero?.update(); houses?.update(); },
+    setNight: (n: number) => { TOWN_NIGHT.value = n; kit.setNight(); ms.setNight(n); rf.setNight(n); pd.setNight(n); d2?.setNight(n); d3?.setNight(n); cv?.setNight(n); civicHero?.setNight(n); houses?.setNight(n); },
   };
 }
 

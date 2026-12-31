@@ -50,12 +50,12 @@
       "maxTriangles": 10725
     },
     "civic.glb": {
-      "maxBytes": 6286749,
-      "maxTriangles": 76119
+      "maxBytes": 3614208,
+      "maxTriangles": 44858
     },
     "civic_far.glb": {
-      "maxBytes": 689268,
-      "maxTriangles": 8900
+      "maxBytes": 412206,
+      "maxTriangles": 5420
     },
     "civic_hero.glb": {
       "maxBytes": 4639277,
@@ -84,6 +84,14 @@
     "downtown2_far.glb": {
       "maxBytes": 2983473,
       "maxTriangles": 34742
+    },
+    "downtown3.glb": {
+      "maxBytes": 6470122,
+      "maxTriangles": 80500
+    },
+    "downtown3_far.glb": {
+      "maxBytes": 2707593,
+      "maxTriangles": 31500
     },
     "engine.glb": {
       "maxBytes": 941865,

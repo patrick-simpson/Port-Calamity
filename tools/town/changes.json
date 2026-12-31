@@ -6,5 +6,6 @@
     { "name": "Second Feature Picture House", "x": 78, "z": -1782.7 }, { "name": "Tepid Falls Hall of Minor Grievances", "x": 78, "z": -1812.2 }],
   "sites": [{ "x": 407.5, "z": -1452.6, "r": 16 }, { "x": -727, "z": -1295, "r": 30, "why": "the side walls of the Thruway bridge" }, { "x": -129, "z": -2844, "r": 30, "why": "the side walls of the Thruway bridge" },
     { "x": 45, "z": -2012, "r": 46, "why": "the old post office and what is left of the brick row beside it" }, { "x": 91, "z": -1698.5, "r": 24, "why": "the hotel" },
-    { "x": 91, "z": -1798.6, "r": 26, "why": "the arts center" }, { "x": 53, "z": -1910.5, "r": 32, "why": "the dorm, and the bicycle rack that stood by the bank, now round the corner from it" }]
+    { "x": 91, "z": -1798.6, "r": 26, "why": "the arts center" }, { "x": 53, "z": -1910.5, "r": 32, "why": "the dorm, and the bicycle rack that stood by the bank, now round the corner from it" },
+    { "x": 131, "z": -1821, "r": 58, "why": "Postponement Hall and Quorum Square laid out again" }]
 }
