@@ -22,7 +22,7 @@ import { assets } from '../core/assets';
 import { progress } from './progress';
 import { BRIDGE_SPANS, groundAt } from './plan';
 import { CORRALS, DRIVES_N, LOT_COLS, LOT_LAMPS, PD, POSTS, ROAD_SIGN, STALL, pdRect } from './pardonsSite';
-import { PardonsStock, bakedLight, liftBlack } from './pardonsStock';
+import { PardonsStock, bakedLight } from './pardonsStock';
 import { PardonsFinds } from './pardonsFinds';
 import type { Box } from './collide';
 import { nightBloom } from '../core/post';
@@ -77,13 +77,16 @@ function vctTex(n = 1024): THREE.CanvasTexture {
 /** Drop ceiling: two 0.6 x 1.2 m tiles per 1.2 m repeat, white T-bar grid, fissured tile. */
 const CEIL_M = 1.2;
 function ceilTex(): THREE.CanvasTexture {
-  return canvasTex(256, (c, n) => {
-    const r = rnd(5);
+  const t = canvasTex(512, (c) => {
+    const r = rnd(5), n = 256; c.scale(2, 2);
     c.fillStyle = '#e6e5e0'; c.fillRect(0, 0, n, n);
-    for (let i = 0; i < 1600; i++) { const v = 196 + r() * 40; c.fillStyle = `rgba(${v},${v},${v - 4},0.6)`; c.fillRect(r() * n, r() * n, 1 + r() * 3, 1); }
-    c.fillStyle = '#c9c8c3';
-    c.fillRect(0, 0, n, 4); c.fillRect(0, 0, 4, n); c.fillRect(n / 2 - 2, 0, 4, n);
+    for (let i = 0; i < 2600; i++) { const v = 196 + r() * 40; c.fillStyle = `rgba(${v},${v},${v - 4},0.6)`; c.fillRect(r() * n, r() * n, 0.5 + r() * 3, 0.5 + r() * 0.5); }
+    // The grid, white, and the shadow down either side of it where the tiles sit back.
+    for (const [w, k] of [[7.4, 'rgba(120,118,112,0.35)'], [5, '#8f8e89'], [4, '#efeeea']] as const) { c.fillStyle = k; for (const o of [0, n]) c.fillRect(0, o - w / 2, n, w); for (const o of [0, n / 2, n]) c.fillRect(o - w / 2, 0, w, n); }
   });
+  // (So that the lamps fill whole tiles.)
+  t.offset.set(1 / 12, 0.5);
+  return t;
 }
 /** World-space coordinates in units of `m` meters, from position and normal (the meshes are placed by matrix, so give it). */
 function planarUV(g: THREE.BufferGeometry, m: number, mat: THREE.Matrix4): void {
@@ -515,14 +518,14 @@ export class PardonsStore {
     const gm = put('pd_glass', this.glass, this.root);
     if (gm) gm.renderOrder = 2;
     // Interior: unlit, its light in the vertex colours.
-    liftBlack(geo.get('pd_int'));
-    put('pd_int', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj'), this.interior);
+    const fix = await import('./pardonsFinish'), { lens } = await import('./pardonsFront');
+    put('pd_int', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj', 'shelf', fix, true, this.low, 'room'), this.interior);
     const fg = geo.get('pd_floor'), ceg = geo.get('pd_ceil');
     if (fg) planarUV(fg, VCT_M, this.M);
     if (ceg) planarUV(ceg, CEIL_M, this.M);
     put('pd_floor', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, map: vctTex(this.low ? 512 : 1024), color: 0xeeeeee, fog: false }), 'floor'), this.interior, new THREE.Matrix4().makeTranslation(0, 0.04, 0).multiply(this.M));
     put('pd_ceil', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, map: ceilTex(), color: 0xc2c4c6, fog: false }), 'ceil'), this.interior);
-    put('pd_lights', new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.88, 1.8), fog: false }), this.interior);
+    put('pd_lights', lens(), this.interior);
     this.root.add(this.interior);
     this.stock = new PardonsStock(this.game, this.M, this.Y, this.root, this.low);
     this.stock.group.matrixWorldNeedsUpdate = true;

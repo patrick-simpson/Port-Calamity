@@ -94,7 +94,7 @@ export function put(dept: number, L: Layout, r: () => number): Place {
   if (dept === 4) {
     // On the arms where they cross at the post. (A straight rack has two rails and nothing between them to stand on.)
     const f = pick(of('pk_rround'), r);
-    return { x: f[1], y: 1.3, z: f[2], rot: r() * 6.28, near: 'on top of a round rack' };
+    return { x: f[1], y: 1.36, z: f[2], rot: r() * 6.28, near: 'on top of a round rack' };
   }
   if (dept === 6) {
     const f = pick(of('pk_sofa', 'pk_table', 'pk_dress', 'pk_matt', 'pk_sofa', 'pk_table'), r);

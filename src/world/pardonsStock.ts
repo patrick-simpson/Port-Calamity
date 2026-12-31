@@ -2,7 +2,7 @@
 //
 // The layout and the fixture kit come from tools/blender/buildings.py `-- --stock` (its header has the contract):
 //   models/pardons_stock.json  fixtures [kit, x, z, rot, dept] and gondola runs [x, z0, z1, dept, height], store frame
-//   models/pardons_kit.glb     one mesh per fixture (gondolas, endcaps, racks, furniture, roll racks, carts, registers)
+//   models/pardons_kit.glb     one mesh per fixture (gondolas, endcaps, racks, furniture, roll racks, carts, registers) and one for across the store (<name>_f)
 //   models/pardons_lm.webp     the floor light baked in Cycles: R the floor with its contact shadows, G the open room
 // The goods on the shelves are put out here: a few unit shapes (pardonsGoods.ts) instanced by department, each instance
 // wearing one cell of a sheet of labels drawn in the browser (pardonsLabels.ts, invented brands only); both files are
@@ -47,9 +47,12 @@ LM.uWear.value = NO_WEAR;
 /**
  * Make an unlit material read the baked light: 'floor' (R, a pool under each troffer, the worn paths and scuffs, and the
  * troffers' reflection), 'obj' (G, darker low down: fixtures, goods, the walls) or 'ceil' (B, the ceiling's own light).
+ *
+ * With `fix` (pardonsFinish.ts) the pieces are drawn in what they are made of; `what`: 'cart' (its wires are cut out) or 'room' (the
+ * walls and counters: another list of finishes, and no aIn, only the colour's alpha).
  */
-export function bakedLight<T extends THREE.MeshBasicMaterial>(mat: T, kind: 'floor' | 'obj' | 'ceil', atlas: boolean | 'tray' | 'shelf' = false, fix: typeof import('./pardonsFinish') | null = null, close = false, lite = false): T {
-  mat.defines = { ...(mat.defines ?? {}), ...(kind === 'floor' ? { LM_FLOOR: '' } : {}), ...(kind === 'ceil' ? { LM_CEIL: '' } : {}), ...(atlas === true ? { USE_ATLAS: '' } : {}), ...(atlas === 'tray' ? { USE_TRAY: '' } : {}), ...(atlas === 'shelf' ? { USE_SHELF: '' } : {}), ...(close ? { FX_NEAR: '' } : {}), ...(lite ? { FX_LITE: '' } : {}) };
+export function bakedLight<T extends THREE.MeshBasicMaterial>(mat: T, kind: 'floor' | 'obj' | 'ceil', atlas: boolean | 'tray' | 'shelf' = false, fix: typeof import('./pardonsFinish') | null = null, close = false, lite = false, what: '' | 'cart' | 'room' = ''): T {
+  mat.defines = { ...(mat.defines ?? {}), ...(kind === 'floor' ? { LM_FLOOR: '' } : {}), ...(kind === 'ceil' ? { LM_CEIL: '' } : {}), ...(atlas === true ? { USE_ATLAS: '' } : {}), ...(atlas === 'tray' ? { USE_TRAY: '' } : {}), ...(atlas === 'shelf' ? { USE_SHELF: '' } : {}), ...(close ? { FX_NEAR: '' } : {}), ...(lite ? { FX_LITE: '' } : {}), ...(what ? { ['FX_' + what.toUpperCase()]: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, LM); if (fix) sh.uniforms.uSheet = fix.SHEET;
     sh.vertexShader = sh.vertexShader
@@ -62,13 +65,20 @@ attribute vec4 aCell;
 attribute vec4 aCell; attribute vec4 aTop; attribute vec4 aRep; varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;
 #endif
 #ifdef USE_SHELF
-attribute vec4 aIn; varying vec3 vIn; varying vec2 vKd;
+#ifndef FX_ROOM
+attribute vec4 aIn;
+#endif
+varying vec3 vIn; varying vec2 vKd;
 #ifdef FX_NEAR
 varying vec3 vNw;
 #endif
 #endif`)
       .replace('#include <color_vertex>', atlas !== 'shelf' ? '#include <color_vertex>' : `#include <color_vertex>
+#ifdef FX_ROOM
+vIn = position; vKd = vec2(0.0, floor(color.a * 16.0 + 0.5));
+#else
 vIn = aIn.xyz * 4.0; { float k = floor(aIn.w * 32767.0 + 0.5); vKd = vec2(floor(k / 16.0), mod(k, 16.0)); }
+#endif
 #ifdef USE_INSTANCING_COLOR
 // Only cloth, hide and oak come in the colour this one was given (TINTED in pardonsFinish.ts).
 if (vKd.y != 6.0 && (vKd.y < 8.0 || vKd.y > 10.0)) vColor.rgb = color.rgb;
@@ -93,7 +103,11 @@ vMapUv = (aCell.xy + uv * aCell.zw) / 16.0;
 lw = instanceMatrix * lw;
 #endif
 #ifdef FX_NEAR
-vNw = mat3(modelMatrix) * (mat3(instanceMatrix) * normal);
+vNw = normal;
+#ifdef USE_INSTANCING
+vNw = mat3(instanceMatrix) * vNw;
+#endif
+vNw = mat3(modelMatrix) * vNw;
 #endif
 lw = modelMatrix * lw; vLmW = lw.xyz; vLmUv = vec2((uLmT.x - lw.x) * uLmT.z, (uLmT.y - lw.z + 62.0) * uLmT.w); }`);
     if (atlas === 'tray') sh.fragmentShader = sh.fragmentShader
@@ -133,12 +147,12 @@ varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;`)
 uniform sampler2D uLm; uniform sampler2D uWear; uniform vec4 uLmT; uniform float uLmY; uniform float uLmK; uniform float uGloss; varying vec2 vLmUv; varying vec3 vLmW;
 #ifdef USE_SHELF
 varying vec3 vIn; varying vec2 vKd;${fix ? fix.HEAD : ''}
-float tagHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float tagHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }${what === 'cart' && fix ? fix.WIRE : ''}
 #endif`)
       // What each piece is made of (pardonsFinish.ts), then the price tags along the edges of the shelves (vIn: how far out from the back,
       // the height, how far along; vKd: 1 shelves, 2 shelves under pegboard, 3 the end of a run).
       .replace('#include <color_fragment>', `#include <color_fragment>
-#ifdef USE_SHELF${fix ? fix.BODY : ''}
+#ifdef USE_SHELF${fix ? (what === 'room' ? fix.ROOM : fix.BODY) : ''}
 if (vKd.x > 0.5 && vKd.y == 1.0 && abs(vIn.x) > 0.6 && vIn.y > 0.08 && vIn.y < 1.4) {
   float v = mod(vIn.y - 0.0905, 0.4) / 0.071, along = vLmW.x + vLmW.z, px = fwidth(along), far = smoothstep(0.004, 0.012, px);
   along *= dFdx(along) < 0.0 ? -1.0 : 1.0;                       // it reads from left to right on either side
@@ -171,6 +185,9 @@ if (vKd.x > 0.5 && vKd.y == 1.0 && abs(vIn.x) > 0.6 && vIn.y > 0.08 && vIn.y < 1
   vec2 gp = vec2(mod(sp.x - 0.6, 3.6) - 1.8, mod(sp.y + 12.0, 2.4) - 1.2);
   float pool = exp(-dot(gp, gp) / 2.2) * step(sp.y, -9.6);
   vec3 wear = texture2D(uWear, vLmUv).rgb;
+  // The mats inside the doors: ribbed, dark, and nothing shines on them.
+  float mt = step(vColor.r, 0.3), rib = 0.5 + 0.5 * sin(sp.y * 420.0) * smoothstep(0.008, 0.003, fwidth(sp.y));
+  if (mt > 0.5) { outgoingLight = vec3(0.12, 0.117, 0.112) * (0.6 + 0.8 * rib); wear = vec3(0.3 * wear.r, 0.0, 0.0); }
   float lit = pow(lm.r * 2.0, 1.45) * (0.8 + 0.38 * pool);
   outgoingLight *= lit * uLmK * (1.0 - 0.16 * wear.r) * (1.0 - 0.5 * wear.g);
   outgoingLight *= mix(vec3(1.0), vec3(0.97, 0.95, 0.9), wear.r);
@@ -183,8 +200,24 @@ if (vKd.x > 0.5 && vKd.y == 1.0 && abs(vIn.x) > 0.6 && vIn.y > 0.08 && vIn.y < 1
   float tro = (1.0 - smoothstep(0.3 - b, 0.3 + b, abs(g.x))) * (1.0 - smoothstep(0.6 - b, 0.6 + b, abs(g.y)));
   tro *= step(s.y, -10.0) * step(-61.0, s.y) * step(1.8, s.x) * step(s.x, 80.6);
   float fr = 0.025 + 0.5 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 5.0);
-  outgoingLight += (vec3(0.92, 0.94, 0.97) * tro * 1.5 + 0.08) * fr * uGloss * smoothstep(0.12, 0.42, lm.r) * (1.0 + 0.6 * wear.r);
+  outgoingLight += (vec3(0.92, 0.94, 0.97) * tro * 1.5 + 0.08) * fr * uGloss * smoothstep(0.12, 0.42, lm.r) * (1.0 + 0.6 * wear.r) * (1.0 - 0.85 * mt);
 #elif defined(LM_CEIL)
+  // The tiles, 0.6 x 1.2 (the lamps take the place of some): no two quite the same white, a leak here and there, vents and sprinklers.
+  if (vLmW.y - uLmY > 4.0) {
+    vec2 sp = (vec2(uLmT.x - vLmW.x, uLmT.y - vLmW.z) - vec2(0.3, -10.2)) / vec2(0.6, 1.2), id = floor(sp), f = (fract(sp) - 0.5) * vec2(0.6, 1.2);
+    vec3 h3 = fract(vec3(id.xyx) * 0.1031 + 0.37); h3 += dot(h3, h3.yzx + 33.33); float h = fract((h3.x + h3.y) * h3.z), pw = fwidth(f.x) + fwidth(f.y);
+    outgoingLight *= 0.955 + 0.06 * h;
+    if (h < 0.014) {
+      vec2 o = f - vec2(0.08, 0.2) * (h * 140.0 - 1.0); float a = atan(o.y, o.x), r = length(o * vec2(1.0, 0.7)) / (0.13 + 0.03 * sin(a * 3.0 + h * 900.0) + 0.014 * sin(a * 7.0));
+      outgoingLight *= mix(vec3(1.0), vec3(0.86, 0.74, 0.56), 0.55 * smoothstep(1.05, 0.8, r) + 0.6 * smoothstep(0.12, 0.0, abs(r - 0.96)));
+    }
+    if (mod(id.x, 12.0) == 0.0 && mod(id.y, 8.0) == 2.0) {
+      float e = max(abs(f.x) - 0.27, abs(f.y) - 0.27), s = 0.5 + 0.5 * sin(max(abs(f.x), abs(f.y)) * 170.0) * smoothstep(0.03, 0.01, pw);
+      outgoingLight = mix(outgoingLight, outgoingLight * (0.35 + 0.75 * s), 1.0 - smoothstep(-pw, pw, e));
+    } else if (mod(id.x, 6.0) == 0.0 && mod(id.y, 3.0) == 0.0) {
+      float r = length(f); outgoingLight *= 1.0 - 0.3 * smoothstep(0.075, 0.03, r) - 0.45 * (1.0 - smoothstep(0.012 - pw, 0.012 + pw, r)) - 0.3 * (1.0 - smoothstep(0.0, 0.004 + pw, abs(r - 0.034)));
+    }
+  }
   float cb = (lm.b < 0.04 || vLmW.y - uLmY < 4.0) ? 0.5 : max(lm.b, 0.34);
   outgoingLight *= pow(cb * 2.0, 1.6) * uLmK * 0.97;
 #else
@@ -200,26 +233,16 @@ if (vKd.x > 0.5 && vKd.y == 1.0 && abs(vIn.x) > 0.6 && vIn.y > 0.08 && vIn.y < 1
     outgoingLight *= 1.0 - back * (0.3 + 0.4 * smoothstep(0.2, 1.0, t));
   }
   outgoingLight += fxS * pow(lm.g * 2.0, 1.3) * uLmK;
+#ifdef FX_CART
+  diffuseColor.a = fxA;
+#endif
 #endif
 #endif
 }
 #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'pdlm-' + kind + (atlas ? '-' + atlas : '') + (fix ? '-fx' : '');
+  mat.customProgramCacheKey = () => 'pdlm-' + kind + (atlas ? '-' + atlas : '') + (fix ? '-fx' : '') + what;
   return mat;
-}
-
-/** The black counters and tills were painted so dark that nothing of them showed: near-black, colourless paint is lifted to charcoal, the tops a little more. */
-export function liftBlack(g: THREE.BufferGeometry | undefined): void {
-  const c = g?.getAttribute('color'), n = g?.getAttribute('normal');
-  if (!g || !c || g.userData.lifted) return;
-  g.userData.lifted = true;
-  for (let i = 0; i < c.count; i++) {
-    const v = [c.getX(i), c.getY(i), c.getZ(i)], hi = Math.max(...v);
-    if (hi > 0.05 || hi - Math.min(...v) > 0.016) continue;
-    const k = n && n.getY(i) > 0.7 ? 1.7 : 1;
-    c.setXYZ(i, (0.045 + v[0] * 1.8) * k, (0.043 + v[1] * 1.8) * k, (0.041 + v[2] * 1.5) * k);
-  }
 }
 
 // ── Floor wear: traffic paths and scuffs, 5 px a meter over the store frame ─────────
@@ -265,53 +288,6 @@ export function* drawWear(runs: Run[]): Slices<THREE.CanvasTexture> {
   return t;
 }
 
-/**
- * A fixture as it is drawn from across the store, for the kit's pieces that bring no far shape of their own (`<name>_f`): each of
- * its boxes keeps only the faces big enough to see, `min` square metres and up, in the colour it has there, and rounded parts
- * stay as they are. Small stock standing in a rack (`stock`) keeps just the face it shows the aisle (x).
- */
-function farShape(g: THREE.BufferGeometry, min: number, stock = false): THREE.BufferGeometry {
-  const pa = g.getAttribute('position'), na = g.getAttribute('normal'), ca = g.getAttribute('color'), ix = g.index;
-  const n = ix ? ix.count : pa.count, at = (i: number) => (ix ? ix.getX(i) : i);
-  // The boxes: triangles that share a corner, by position (the kit's faces do not share corners).
-  const ids = new Map<string, number>(), up: number[] = [], id: number[] = [];
-  const top = (a: number): number => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
-  for (let i = 0; i < pa.count; i++) {
-    const k = [pa.getX(i), pa.getY(i), pa.getZ(i)].map((v) => Math.round(v * 5000)).join();
-    let q = ids.get(k); if (q === undefined) { ids.set(k, q = up.length); up.push(q); }
-    id.push(q);
-  }
-  for (let i = 0; i < n; i += 3) { const a = top(id[at(i)]); up[top(id[at(i + 1)])] = a; up[top(id[at(i + 2)])] = a; }
-  const boxes = new Map<number, number[]>();
-  for (let i = 0; i < n; i += 3) { const k = top(id[at(i)]); const b = boxes.get(k); if (b) b.push(i); else boxes.set(k, [i]); }
-  const pos: number[] = [], col: number[] = [];
-  const v = new THREE.Vector3();
-  for (const tris of boxes.values()) {
-    const lo = [9, 9, 9], hi = [-9, -9, -9];
-    for (const i of tris) for (let k = 0; k < 3; k++) { v.fromBufferAttribute(pa, at(i + k)); v.toArray().forEach((q, a) => { lo[a] = Math.min(lo[a], q); hi[a] = Math.max(hi[a], q); }); }
-    const d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-    if (tris.length > 14) {
-      if (Math.max(d[0] * d[1], d[1] * d[2], d[0] * d[2]) < min) continue;
-      for (const i of tris) for (let k = 0; k < 3; k++) { const q = at(i + k); pos.push(pa.getX(q), pa.getY(q), pa.getZ(q)); col.push(ca.getX(q), ca.getY(q), ca.getZ(q)); }
-      continue;
-    }
-    const small = stock && Math.max(...d) < 0.3;
-    for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
-      const b = (a + 1) % 3, c = (a + 2) % 3;
-      if (small ? a !== 0 || s !== Math.sign(lo[0] + hi[0]) || d[b] * d[c] < 0.004 : d[b] * d[c] < min || (a === 1 && s < 0 && lo[1] < 0.02)) continue;
-      const rgb = [0, 0, 0]; let m = 0;
-      for (const i of tris) for (let k = 0; k < 3; k++) { const q = at(i + k); if (na.getComponent(q, a) * s > 0.7) { rgb[0] += ca.getX(q); rgb[1] += ca.getY(q); rgb[2] += ca.getZ(q); m++; } }
-      if (!m) continue;                                 // no such face in the model either (undersides)
-      const P = (u: number, w: number): number[] => { const o = [0, 0, 0]; o[a] = s > 0 ? hi[a] : lo[a]; o[b] = u ? hi[b] : lo[b]; o[c] = w ? hi[c] : lo[c]; return o; };
-      const f = [P(0, 0), P(1, 0), P(1, 1), P(0, 1)];
-      for (const t of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(...f[t]); col.push(rgb[0] / m, rgb[1] / m, rgb[2] / m); }
-    }
-  }
-  const o = new THREE.BufferGeometry();
-  o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  o.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return o;
-}
 /** Where on its piece each corner is, in metres (of shelving: how far out from the back, the height, how far along), and 16 x the kind of shelving (1 shelves, 2 under pegboard, 3 the end of a run, 0 none) + its finish. */
 function shelfIn(g: THREE.BufferGeometry, k: string): THREE.BufferGeometry {
   if (g.getAttribute('aIn')) return g;
@@ -321,9 +297,6 @@ function shelfIn(g: THREE.BufferGeometry, k: string): THREE.BufferGeometry {
   g.setAttribute('aIn', new THREE.BufferAttribute(a, 4, true));
   return g;
 }
-/** Smallest face kept from across the store, per piece (square metres); 0.04 for the rest. */
-const FAR_MIN: Record<string, number> = { pk_table: 0.012, pk_rround: 0.02, pk_rline: 0.03, pk_reg: 0.02, pk_bags: 0.02, pk_cart: 0.008, pk_rack: 0.1, pk_dress: 0.05 };
-
 type Shopper = {
   p: Person; path: [number, number, number][]; i: number; wait: number; kind: 'aisle' | 'door' | 'still' | 'queue'; ax: number[];
   /** Index of the cart this one pushes, or -1. */
@@ -348,8 +321,11 @@ export class PardonsStock {
   private shoppers: Shopper[] = [];
   /** Carts pushed by shoppers: one instance each, placed every frame ahead of whoever pushes it. */
   private carts: THREE.Mesh[] = [];
-  private fxMat: THREE.Material | null = null;
-  private cartKit: THREE.BufferGeometry | null = null;
+  private cartMat: THREE.Material | null = null;
+  /** The cart: whole, plainer (in a row of them, on phones, in the lot), a few cards (from across the store). */
+  private cartKit: THREE.BufferGeometry[] = [];
+  private rows: THREE.Object3D[] = [];
+  private eye = [0, 0];
   private r = rnd(458);
   private lookRng = new RNG(458);
   private aisles: { x: number; z0: number; z1: number }[] = [];
@@ -382,20 +358,22 @@ export class PardonsStock {
     const gltf = await new GLTFLoader().parseAsync(kb, '');
     const kit = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) kit.set(o.name, m.geometry); });
-    for (const k of ['pk_reg', 'pk_candy']) liftBlack(kit.get(k));
+    const { front } = await import('./pardonsFront');
     this.art = { ...await import('./pardonsGoods'), ...await import('./pardonsLabels'), ...await import('./pardonsFinish') };
     LM.uWear.value = await inSlices(drawWear(stock.runs));
-    await inSlices(this.stockUp(stock, kit));
+    await inSlices(this.stockUp(stock, kit, front));
   }
 
-  private *stockUp(stock: StockFile, kit: Map<string, THREE.BufferGeometry>): Slices<void> {
+  private *stockUp(stock: StockFile, kit: Map<string, THREE.BufferGeometry>, front: typeof import('./pardonsFront').front): Slices<void> {
     this.layout = stock;
     this.collide(stock);
     yield;
     this.fixtures(stock, kit);
     yield;
     yield* this.goods(stock);
-    this.lotCarts(kit);
+    this.group.add(front(this.low));
+    yield;
+    this.lotCarts();
     yield;
     this.people(stock);
   }
@@ -427,13 +405,18 @@ export class PardonsStock {
       b.col.push(c.r, c.g, c.b);
     }
     const make = (close: boolean) => bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj', 'shelf', this.art, close, this.low || !close), mat = make(true), matFar = make(false);
-    this.fxMat = mat; this.cartKit = kit.get('pk_cart') ?? null;
+    // The carts by the doors, two rows in one draw, whole wires close by; the ones being pushed and Doreen's: people() and cart().
+    this.cartKit = ['pk_cart', 'pk_cart_m', 'pk_cart_f'].flatMap((k) => { const g = kit.get(k); return g ? [shelfIn(g, k)] : []; });
+    const cm = this.cartMat = this.cartPaint(!this.low), rows: Batch = { m: [], cell: [], col: [] };
+    for (const [key, b] of [...by]) if (key.startsWith('pk_cart:')) { rows.m.push(...b.m); by.delete(key); }
+    if (this.cartKit.length === 3 && rows.m.length) this.rows = [this.inst(this.cartKit[1], cm, rows, 'pk_cart-row'), this.inst(this.cartKit[2], this.cartPaint(false), rows, 'pk_cart-row-far')];
+    this.group.add(...this.rows);
     // Close by, one draw for each kind in a square; from further off, everything that stands in the square as one plain shape.
     const far = new Map<string, { p: number[]; c: number[]; a: number[] }>(), v = new THREE.Vector3();
     for (const [key, b] of by) {
       const [k, ck] = key.split(':'), im = this.inst(shelfIn(kit.get(k)!, k), mat, b, key);
       this.group.add(im); this.chunk(ck).fx.push(im);
-      const g = shelfIn(this.farKit(kit, k)!, k), ga = g.getAttribute('aIn').array as Int16Array, gp = g.getAttribute('position'), gc = g.getAttribute('color'), gi = g.index, n = gi ? gi.count : gp.count;
+      const g = shelfIn(kit.get(k + '_f') ?? kit.get(k)!, k), ga = g.getAttribute('aIn').array as Int16Array, gp = g.getAttribute('position'), gc = g.getAttribute('color'), gi = g.index, n = gi ? gi.count : gp.count;
       let f = far.get(ck); if (!f) far.set(ck, f = { p: [], c: [], a: [] });
       for (let i = 0; i < b.m.length / 16; i++) {
         m4.fromArray(b.m, i * 16);
@@ -456,12 +439,9 @@ export class PardonsStock {
     }
   }
 
-  private farOf = new Map<string, THREE.BufferGeometry>();
-  /** The far shape of a kit piece: its own (`<name>_f`) or one made from the near one. */
-  private farKit(kit: Map<string, THREE.BufferGeometry>, k: string): THREE.BufferGeometry | null {
-    let g = kit.get(k + '_f') ?? this.farOf.get(k);
-    if (!g) { const near = kit.get(k); if (!near) return null; this.farOf.set(k, g = farShape(near, FAR_MIN[k] ?? 0.04, k === 'pk_candy')); }
-    return g;
+  /** What a cart is drawn in, indoors: see-through between its wires. */
+  private cartPaint(close: boolean): THREE.Material {
+    return bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, transparent: true, side: THREE.DoubleSide, forceSinglePass: true }), 'obj', 'shelf', this.art, true, !close, 'cart');
   }
 
   private inst(g: THREE.BufferGeometry, mat: THREE.Material, b: Batch, name: string, atlas = false): THREE.InstancedMesh {
@@ -724,11 +704,14 @@ export class PardonsStock {
       for (const o of c.near) o.visible = on;
       for (const o of c.far) o.visible = !on;
     }
+    this.eye = [cx, cz];
+    const by = Math.hypot(Math.max(0, Math.abs(cx - 11) - 3), cz - 0.6) < (this.low ? 5 : 10);
+    this.rows.forEach((o, k) => { o.visible = by === (k === 0); });
   }
 
   /** Carts nested in the lot corrals and a couple left loose in the stalls (lit like the lot, not the store). */
-  private lotCarts(kit: Map<string, THREE.BufferGeometry>): void {
-    const g = kit.get('pk_cart'); if (!g) return;
+  private lotCarts(): void {
+    const g = this.cartKit[1], far = this.cartKit[2], { WIRE } = this.art; if (!far) return;
     const ms: THREE.Matrix4[] = [];
     const rot = new THREE.Matrix4();
     for (const c of CORRALS) {
@@ -737,8 +720,13 @@ export class PardonsStock {
       for (let i = 0; i < 5; i++) ms.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, -2.3 + i * 0.32)).multiply(rot.makeRotationY(-Math.PI / 2)));
     }
     for (const [x, z, a] of [[-628.5, -1186, 0.7], [-657.2, -1242, 2.6], [-611.0, -1168.5, 1.4]]) ms.push(new THREE.Matrix4().makeRotationY(a).setPosition(x, this.Y, z));
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), far = this.farKit(kit, 'pk_cart')!;
-    if (!far.getAttribute('normal')) far.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aIn; varying vec4 vWire;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWire = vec4(aIn.xyz * 4.0, mod(floor(aIn.w * 32767.0 + 0.5), 16.0));');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vWire;${WIRE}`)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n{ float k = floor(vWire.w + 0.5); diffuseColor.a = k > 10.5 && k < 13.5 ? fxMesh(k, vWire.xyz) : 1.0; if (diffuseColor.a < 0.2) discard; }');
+    };
+    mat.customProgramCacheKey = () => 'pd-lot-cart';
     this.lotIm = [g, far].map((q, k) => {
       const im = new THREE.InstancedMesh(q, mat, ms.length);
       ms.forEach((m, i) => im.setMatrixAt(i, m));
@@ -792,12 +780,10 @@ export class PardonsStock {
     // Number the carts and make their instances (the kit's cart, lit like the fixtures).
     let n = 0;
     for (const s of this.shoppers) if (s.cart >= 0) s.cart = n++;
-    if (this.cartKit && this.fxMat && n) {
+    if (this.cartMat && this.cartKit.length && n) {
       // Separate meshes, not instances: moving an instance means re-uploading its buffer every frame, which stalls the
-      // Iris Xe (about 4 ms); a mesh's matrix is a uniform. Their geometry needs a white colour per instance: none here.
-      const g = this.cartKit.clone(); const cm = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
-      bakedLight(cm, 'obj');
-      for (let i = 0; i < n; i++) { const m = new THREE.Mesh(g, cm); m.matrixAutoUpdate = false; m.name = 'pk-pushed-cart'; this.carts.push(m); this.group.add(m); }
+      // Iris Xe (about 4 ms); a mesh's matrix is a uniform.
+      for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.cartKit[1], this.cartMat); m.matrixAutoUpdate = false; m.name = 'pk-pushed-cart'; this.carts.push(m); this.group.add(m); }
     }
   }
 
@@ -909,8 +895,8 @@ export class PardonsStock {
 
   /** A cart of the player's own (game/fetch.ts), lit like the others; its long side runs along x, the handle at the -x end. Not in the scene yet. */
   cart(): THREE.Mesh | null {
-    if (!this.cartKit) return null;
-    const m = new THREE.Mesh(this.cartKit.clone(), bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj'));
+    if (!this.cartMat || !this.cartKit.length) return null;
+    const m = new THREE.Mesh(this.cartKit[0].clone(), this.cartMat);
     m.matrixAutoUpdate = false; m.name = 'pk-fetch-cart';
     return m;
   }
@@ -922,6 +908,7 @@ export class PardonsStock {
     cm.visible = s.p.visible;
     if (!s.p.visible) return;
     const lx = PD.XE - s.p.x, lz = PD.ZF - s.p.z;
+    if (!this.low) cm.geometry = this.cartKit[Math.hypot(lx - this.eye[0], lz - this.eye[1]) < 6 ? 0 : 1];
     const fx = -Math.sin(s.p.h), fz = -Math.cos(s.p.h);
     cm.matrix.makeRotationY(Math.atan2(fz, -fx)).setPosition(lx + fx * 0.8, 0, lz + fz * 0.8);
     cm.matrixWorldNeedsUpdate = true;

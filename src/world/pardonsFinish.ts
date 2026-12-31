@@ -1,7 +1,7 @@
 // What the fixtures at Pardon's are made of, close up: enamelled steel, pegboard, cloth, hide, oak, quilting. Fetched when the
 // store is stocked (pardonsStock.ts), never before play.
 //
-// The models (tools/blender/pardons_in.py) carry a colour with the light already in it and a finish number (FIN, the same list
+// The models (tools/blender/pardons_in.py, pardons_room.py) carry a colour with the light already in it and a finish number (FIN, the same list
 // there), which reaches the shader in the `aIn` attribute with the place on the piece in metres: aIn.xyz, and in w sixteen
 // times the kind of shelving plus the finish. Everything finer than a finger is drawn here from that place or from the place
 // in the store, so it costs no download. The uneven tone comes from the town's data sheet (urbanDetail.ts), in memory already.
@@ -15,6 +15,9 @@ export const SHEET = URB.tex;
 
 /** near: with the model's own normals (the merged far shapes have none); lite: phones and whatever is far off, one look at the sheet and no shine. */
 export const HEAD = /* glsl */ `
+#ifdef FX_CART
+float fxA = 1.0;
+#endif
 uniform sampler2D uSheet;
 #ifdef FX_NEAR
 varying vec3 vNw;
@@ -29,12 +32,33 @@ vec4 fxT( vec2 q, vec2 gx, vec2 gy, vec2 k ) { return textureGrad( uSheet, q * k
 /** How the light falls on a slope: the ceiling, and a little more from the windows at the front. */
 float fxE( vec3 n ) { return 0.7 + 0.3 * n.y - 0.09 * n.z + 0.05 * n.x; }`;
 
-export const BODY = /* glsl */ `
+/**
+ * A shopping cart is a few flat sheets (finishes 11 its sides, 12 its ends, 13 what is level) with the wires ruled on them by place, `w`
+ * metres on the cart, and the rest cut away. From further off every other wire goes, then every other of those, so that what is
+ * left is never thinner than a pixel. The answer is how much of the pixel is wire.
+ */
+export const WIRE = /* glsl */ `
+float fxWire( float u, float pitch, float r ) {
+  float f = max( fwidth( u ), 1e-5 ); pitch *= exp2( max( 0.0, ceil( log2( f * 3.2 / pitch ) ) ) );
+  float w = max( r, 0.55 * f ); return 1.0 - smoothstep( w - 0.5 * f, w + 0.5 * f, abs( fract( u / pitch ) - 0.5 ) * pitch );
+}
+float fxMesh( float fin, vec3 w ) {
+  vec2 a = fin == 11.0 ? w.xy : fin == 12.0 ? w.zy : w.zx;
+  return max( fxWire( a.x, 0.027, 0.0017 ), fxWire( a.y, fin == 13.0 ? 0.11 : 0.083, 0.0021 ) );
+}`;
+
+const START = /* glsl */ `
 {
   float fin = floor( vKd.y + 0.5 );
+#ifdef FX_CART
+  if ( fin > 10.5 && fin < 13.5 ) { fxA = fxMesh( fin, vIn ); if ( fxA < 0.2 ) discard; fin = 5.0; }
+#endif
   vec3 P = vLmW, gX = dFdx( P ), gY = dFdy( P ), fp = max( abs( gX ) + abs( gY ), vec3( 1e-4 ) );
 #ifdef FX_NEAR
   vec3 N = normalize( vNw );
+#ifdef FX_CART
+  if ( ! gl_FrontFacing ) N = - N;
+#endif
 #else
   vec3 N = normalize( cross( gX, gY ) );
 #endif
@@ -42,7 +66,9 @@ export const BODY = /* glsl */ `
   bool up = aN.y > 0.66, side = ! up && aN.x > aN.z;
   vec2 q = up ? P.xz : side ? P.zy : P.xy, gx = up ? gX.xz : side ? gX.zy : gX.xy, gy = up ? gY.xz : side ? gY.zy : gY.xy, fq = up ? fp.xz : side ? fp.zy : fp.xy;
   float cav = 1.0, gl = 0.0, ro = 0.1, f0 = 0.05, px = max( fq.x, fq.y );
-  vec2 rg = vec2( 0.0 );
+  vec2 rg = vec2( 0.0 );`;
+
+const KIT = /* glsl */ `
   if ( fin == 1.0 ) {
     // Enamelled steel: old rings and grime, a hair of a gap where two sections meet.
 #ifdef FX_LITE
@@ -57,6 +83,11 @@ export const BODY = /* glsl */ `
     vec2 h = ( fract( vec2( vIn.z, vIn.y ) / 0.0254 ) - 0.5 ) * 0.0254, fh = vec2( vKd.x > 2.5 ? fp.x : fp.z, fp.y );
     float f = max( fh.x, fh.y ), hole = 1.0 - smoothstep( 0.0031 - 0.5 * f, 0.0031 + 0.5 * f, length( h ) );
     diffuseColor.rgb *= 1.0 - mix( 0.8 * hole, 0.045, smoothstep( 0.004, 0.0095, f ) );
+  } else if ( fin == 3.0 && vKd.x < 0.5 ) {
+    // The front posts of the carpet racks, a hole every two inches.
+    vec2 h = vec2( abs( vIn.x ) - 1.2, ( fract( vIn.y / 0.0508 ) - 0.5 ) * 0.0508 ); float f = max( fp.x, fp.y );
+    diffuseColor.rgb *= 1.0 - 0.85 * ( 1.0 - smoothstep( 0.0085 - 0.5 * f, 0.0085 + 0.5 * f, length( h * vec2( 1.0, 0.8 ) ) ) ) * smoothstep( 0.024, 0.008, f );
+    diffuseColor.rgb *= 0.9 + 0.2 * fxT( q, gx, gy, vec2( 0.8 ) ).a; gl = 0.35; ro = 0.14;
   } else if ( fin == 3.0 ) {
     // The posts, a row of slots up each half.
     float d = abs( ( vKd.x > 2.5 ? 0.585 : 0.61 ) - abs( vIn.z ) );
@@ -125,7 +156,60 @@ export const BODY = /* glsl */ `
     // Ticking and piping: a close stripe in the weave.
     vec4 s = fxT( q, gx, gy, vec2( 2.9 ) );
     diffuseColor.rgb *= ( 1.0 + 0.3 * ( s.b - 0.5 ) ) * ( 1.0 + 0.09 * smoothstep( 0.006, 0.002, px ) * sin( q.x * 520.0 ) );
-  }
+  } else if ( fin == 14.0 ) {
+    // Moulded plastic and paint baked on: dull, handled.
+    diffuseColor.rgb *= 0.9 + 0.2 * fxT( q, gx, gy, vec2( 0.9 ) ).a; gl = 0.34; ro = 0.16;
+  }`;
+
+/** The room (pd_int, tools/blender/pardons_room.py): its own list of finishes, by the height above the floor and the place in the store. */
+const ROOMS = /* glsl */ `
+  float hi = P.y - uLmY;
+  if ( fin == 1.0 ) {
+    // Block walls under many coats of paint: the joints struck hollow, each block a hair off its neighbours, carts and shoes low down.
+    vec2 g = vec2( side ? P.z : P.x, hi ) / vec2( 0.4064, 0.2032 ), fg = vec2( fq.x, fp.y ); g.x += 0.5 * mod( floor( g.y ), 2.0 );
+    vec2 id = floor( g ), e = fract( g ) - 0.5, d = ( 0.5 - abs( e ) ) * vec2( 0.4064, 0.2032 );
+    float j = max( fxLine( d.x, 0.0045, fg.x ), fxLine( d.y, 0.0045, fg.y ) ), n = tagHash( id );
+    diffuseColor.rgb *= ( 1.0 - 0.17 * j ) * ( 0.975 + 0.05 * n );
+    vec4 s = fxT( q, gx, gy, vec2( 1.7 ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.19, 0.175 ), hi > 0.95 ? 0.0 : 0.34 * smoothstep( 0.55, 0.7, fxT( q, gx, gy, vec2( 0.55, 3.4 ) ).a ) * smoothstep( 0.95, 0.25, hi ) );
+    rg = ( s.rg - 0.5 ) * 0.42 * smoothstep( 0.02, 0.004, px );
+    vec2 lip = sign( e ) * vec2( smoothstep( 0.011, 0.003, d.x ), smoothstep( 0.011, 0.003, d.y ) ) * smoothstep( 0.012, 0.004, px );
+    rg -= lip * 0.6;
+  } else if ( fin == 3.0 ) {
+    // Red laminate: a dull sheen, scuffed where carts and boots go by.
+    vec4 s = fxT( q, gx, gy, vec2( 0.4, 3.0 ) );
+    float lo = smoothstep( 0.42, 0.1, hi );
+    diffuseColor.rgb *= 0.93 + 0.12 * fxT( q, gx, gy, vec2( 0.5 ) ).a;
+    diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * 0.45 + 0.05, smoothstep( 0.48, 0.66, s.a ) * ( 0.1 + 0.75 * lo ) );
+    gl = 0.6; ro = 0.16;
+  } else if ( fin == 4.0 ) {
+    // Stainless, brushed along its length.
+    diffuseColor.rgb *= 0.72 + 0.14 * fxT( q, gx, gy, up ? vec2( 3.0, 0.4 ) : vec2( 0.4, 6.0 ) ).a; gl = 1.0; f0 = 0.3; ro = 0.13;
+  } else if ( fin == 5.0 ) {
+    // The belt: fine ribs across, paler down the middle where everything lands.
+    diffuseColor.rgb *= ( 0.8 + 0.4 * fxT( q, gx, gy, vec2( 0.7 ) ).a ) * ( 1.0 + 0.3 * smoothstep( 0.0045, 0.0015, fp.z ) * sin( P.z * 785.0 ) );
+    gl = 0.3; ro = 0.3;
+  } else if ( fin == 6.0 ) { gl = 1.5; f0 = 0.09; ro = 0.03; }
+  else if ( fin == 8.0 ) {
+    vec4 s = fxT( q, gx, gy, vec2( 0.5, 2.8 ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.19, 0.18 ), 0.4 * smoothstep( 0.45, 0.7, s.a ) ); gl = 0.2; ro = 0.3;
+  } else if ( fin == 9.0 ) {
+    vec4 s = fxT( q, gx, gy, vec2( 0.6, 2.2 ) );
+    diffuseColor.rgb *= 0.94 + 0.1 * s.a; diffuseColor.rgb *= 1.0 - 0.3 * smoothstep( 0.5, 0.68, s.a ) * smoothstep( 1.3, 0.3, hi ); gl = 0.4; ro = 0.18;
+  } else if ( fin == 10.0 ) {
+    diffuseColor.rgb *= 0.95 + 0.1 * fxT( q, gx, gy, vec2( 0.7 ) ).a; gl = 0.4; ro = 0.16;
+  } else if ( fin == 11.0 ) {
+    // Boxes under stretch film, wound round and round.
+    vec4 s = fxT( q, gx, gy, vec2( 0.35, 2.4 ) ), w = fxT( q, gx, gy, vec2( 1.3, 0.7 ) );
+    diffuseColor.rgb *= 1.0 - 0.3 * max( fxLine( abs( fract( hi / 0.27 ) - 0.5 ) * 0.27, 0.004, fp.y ), fxLine( abs( fract( q.x / 0.38 ) - 0.5 ) * 0.38, 0.003, fq.x ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.72, 0.74, 0.75 ), 0.22 + 0.4 * smoothstep( 0.5, 0.75, s.a ) );
+    rg = ( s.rg - 0.5 ) * 0.9 + ( w.rg - 0.5 ) * 0.5; gl = 1.2; ro = 0.06;
+  } else if ( fin == 12.0 ) {
+    vec2 g = vec2( q.x / 0.38, ( up ? q.y : hi ) / 0.27 );
+    diffuseColor.rgb *= ( 0.92 + 0.16 * tagHash( floor( g + 0.5 ) ) ) * ( 1.0 - 0.45 * max( fxLine( abs( fract( g.y ) - 0.5 ) * 0.27, 0.003, up ? fq.y : fp.y ), fxLine( abs( fract( g.x ) - 0.5 ) * 0.38, 0.003, fq.x ) ) );
+  }`;
+
+const END = /* glsl */ `
 #ifdef FX_LITE
   if ( fin > 5.5 ) {
 #else
@@ -150,3 +234,5 @@ export const BODY = /* glsl */ `
 #endif
   }
 }`;
+
+export const BODY = START + KIT + END, ROOM = START + ROOMS + END;

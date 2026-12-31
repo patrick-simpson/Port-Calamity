@@ -1,5 +1,5 @@
 {
-  "_about": "Per-file ceilings for tools/models/check.mjs. Seeded from measured values + 3%; tighten after each shrink unit. Unit V6 (Dec 11) raised person_m/f deliberately (scarf, cross-body bag, hair clump cards on crowns, curls and pony tails): today's size + 3%; shipped +~0.10 MB for both. Dec 22: cars_far.glb lost its wheels (the game draws one for all). Dec 23: f150, outback, rav4 and cars_far2.glb set to 3% above the real files. Dec 30: pardons.glb and pardons_far.glb set by hand to 3% above the finished outside: the road sign, cart corral and lot lamp were made again with a third of the triangles, and phones have one picture over a small shape.",
+  "_about": "Per-file ceilings for tools/models/check.mjs. Seeded from measured values + 3%; tighten after each shrink unit. Unit V6 (Dec 11) raised person_m/f deliberately (scarf, cross-body bag, hair clump cards on crowns, curls and pony tails): today's size + 3%; shipped +~0.10 MB for both. Dec 22: cars_far.glb lost its wheels (the game draws one for all). Dec 23: f150, outback, rav4 and cars_far2.glb set to 3% above the real files. Dec 30: pardons.glb and pardons_far.glb set by hand to 3% above the finished outside: the road sign, cart corral and lot lamp were made again with a third of the triangles, and phones have one picture over a small shape. Dec 31: pardons.glb (the room, its checkouts, desk, columns and doors made again) and pardons_kit.glb (corners shared, a third smaller to download) set by hand to 3% above the finished files.",
   "files": {
     "boats.glb": {
       "maxBytes": 313199,
@@ -138,8 +138,8 @@
       "maxTriangles": 29693
     },
     "pardons.glb": {
-      "maxBytes": 819979,
-      "maxTriangles": 14375,
+      "maxBytes": 857133,
+      "maxTriangles": 18550,
       "parts": ["pd_ceil", "pd_cmu", "pd_corral", "pd_dock", "pd_ext", "pd_floor", "pd_glass", "pd_int", "pd_lamp", "pd_lens", "pd_lights", "pd_sign"]
     },
     "pardons_far.glb": {
@@ -148,9 +148,9 @@
       "parts": ["pd_corral_f", "pd_far", "pd_lamp_f", "pd_sign_f"]
     },
     "pardons_kit.glb": {
-      "maxBytes": 643894,
-      "maxTriangles": 13062,
-      "parts": ["pk_bags", "pk_candy", "pk_cart", "pk_dress", "pk_dress_f", "pk_end", "pk_end_f", "pk_gond", "pk_gond_f", "pk_gondp", "pk_gondp_f", "pk_low", "pk_low_f", "pk_matt", "pk_matt_f", "pk_rack", "pk_recl", "pk_recl_f", "pk_reg", "pk_rline", "pk_rround", "pk_rugbin", "pk_sofa", "pk_sofa_f", "pk_table", "pk_table_f"]
+      "maxBytes": 489410,
+      "maxTriangles": 12238,
+      "parts": ["pk_bags", "pk_bags_f", "pk_candy", "pk_candy_f", "pk_cart", "pk_cart_f", "pk_cart_m", "pk_dress", "pk_dress_f", "pk_end", "pk_end_f", "pk_gond", "pk_gond_f", "pk_gondp", "pk_gondp_f", "pk_low", "pk_low_f", "pk_matt", "pk_matt_f", "pk_rack", "pk_rack_f", "pk_recl", "pk_recl_f", "pk_reg", "pk_reg_f", "pk_rline", "pk_rline_f", "pk_rround", "pk_rround_f", "pk_rugbin", "pk_rugbin_f", "pk_sofa", "pk_sofa_f", "pk_table", "pk_table_f"]
     },
     "person_f.glb": {
       "maxBytes": 2534369,

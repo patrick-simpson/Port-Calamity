@@ -31,6 +31,7 @@ export const SIGN = { shelf: [0, 1, 2, 5, 8, 9], rugs: 3, fabric: 4, asis: 6, so
 
 const HEAD = '"Arial Black", "Helvetica Neue", Arial, sans-serif', SANS = 'Arial, "Helvetica Neue", sans-serif', SERIF = 'Georgia, "Times New Roman", serif';
 const HAND = '"Segoe Print", "Bradley Hand", "Marker Felt", "Comic Sans MS", cursive';
+export const FONT = { HEAD, SANS, SERIF, HAND };
 
 /** Print colours as they come off a pallet: [ground, second colour, paper, ink]. */
 const INK: [string, string, string, string][] = [
@@ -42,7 +43,7 @@ const INK: [string, string, string, string][] = [
 const PALE = new Set([0, 6, 7, 11]);
 
 // ── Drawing helpers ───────────────────────────────────────────────────────────
-class Pen {
+export class Pen {
   constructor(readonly c: C2, readonly r: () => number) {}
   pick<T>(a: readonly T[]): T { return a[Math.floor(this.r() * a.length)]; }
   rect(x: number, y: number, w: number, h: number, f: string | CanvasGradient): void { this.c.fillStyle = f; this.c.fillRect(x, y, w, h); }
