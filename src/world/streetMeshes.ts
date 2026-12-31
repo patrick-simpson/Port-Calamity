@@ -221,11 +221,13 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
     const free = (m: Smp): [number, number][] => {
       const out: [number, number][] = [];
       let a: number | null = null;
-      const N = Math.ceil((2 * hw) / 0.5);
+      const N = Math.ceil((2 * hw) / 0.5), T = (i: number): number => -hw + (2 * hw * i) / N;
+      // Exactly where it goes under the other, and a finger more: to the nearest half metre, a strip of grass showed between the two.
+      const rim = (open: number, shut: number): number => { for (let q = 0; q < 5; q++) { const c = (open + shut) / 2; if (cov(m, c)) shut = c; else open = c; } return shut + Math.sign(shut - open) * 0.03; };
       for (let i = 0; i <= N; i++) {
-        const t = -hw + (2 * hw * i) / N, c = i > 0 && i < N && cov(m, t);
-        if (!c && a === null) a = t;
-        if (c && a !== null) { out.push([a, -hw + (2 * hw * (i - 1)) / N]); a = null; }
+        const t = T(i), c = i > 0 && i < N && cov(m, t);
+        if (!c && a === null) a = i ? rim(t, T(i - 1)) : t;
+        if (c && a !== null) { out.push([a, rim(T(i - 1), t)]); a = null; }
       }
       if (a !== null) out.push([a, hw]);
       return out.filter(([x, y]) => y - x > 0.05);
@@ -247,8 +249,8 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
   for (const e of S.edges) {
     const t0 = S.mouth(e, false), t1 = S.end(e) < e.len ? S.end(e) : e.len - S.mouth(e, true);
     if (t1 - t0 < 0.5) continue;
-    // (Main Street's asphalt goes a hand under the junctions': seen from low down, the grass showed through the seam.)
-    const tuck = dressy(e) ? 0.1 : 0, sm = samples(e, t0 - tuck, t1 + tuck, 6);
+    // (A street's asphalt goes a hand under the junctions': seen from low down, the grass showed through the seam.)
+    const tuck = S.walks(e) && !e.deck ? 0.1 : 0, sm = samples(e, t0 - tuck, t1 + tuck, 6);
     // Where the road runs straight on through a node (a join, the Thruway past a ramp) its paint and median carry through.
     // Elsewhere it runs to the junction's rim as the crosswalks and stop lines expect, not just to the kerb returns' ends.
     const whole = S.end(e) >= e.len;

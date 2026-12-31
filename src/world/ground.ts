@@ -1102,6 +1102,7 @@ class Ground implements WorldPart {
 
     this.lamps.build(this.root, true);
     this.acorns.build(this.root, true);
+    for (const m of this.acorns.meshes) m.name = 'acorn-posts';
     this.trunks.build(this.root, true);
     this.blobs.build(this.root, true);
     if (this.leafy) lumps(...this.blobs.meshes);
@@ -1655,10 +1656,11 @@ class Ground implements WorldPart {
   private dressMain(): void {
     if (!this.posts.length) return;
     const surf = streetSurface()!, y0 = (x: number, z: number): number => groundAt(x, z);
-    const place = (x: number, z: number, r: number, clear: number, reach: number): number | null => {
+    /** The nearest free place along the walk; `half`: how far a thing reaches either way along it, all of which has to be clear of the doors and on the walk. */
+    const place = (x: number, z: number, r: number, clear: number, reach: number, half = 0): number | null => {
       for (let k = 0; k <= reach; k++) for (const s of k ? [1, -1] : [1]) {
         const q = z + s * k;
-        if (offDoors(x, q, clear) && surf.probe(x, q).kind === 'walk' && this.claim(x, q, r)) return q;
+        if (offDoors(x, q, clear + half) && [q - half, q, q + half].every((v) => surf.probe(x, v).kind === 'walk') && this.claim(x, q, r)) return q;
       }
       return null;
     };
@@ -1669,7 +1671,7 @@ class Ground implements WorldPart {
     this.posts.sort((a, b) => a.z - b.z || a.x - b.x);
     const iron = new Parts(), fine = this.mats.pbr;
     for (const [sg, z0] of RACKS) {
-      const x = DRESS.x + sg * (7 + 0.74), z = Math.abs(z0 - BUS_Z) < 14 ? null : place(x, z0, 1.35, 2.6, 9);
+      const x = DRESS.x + sg * (7 + 0.74), z = Math.abs(z0 - BUS_Z) < 14 ? null : place(x, z0, 1.35, 1.9, 9, 0.85);
       if (z === null) continue;
       for (const d of [-0.85, 0, 0.85]) {
         hoopTo(iron, x, y0(x, z + d), z + d, Math.PI / 2, fine);
@@ -1719,8 +1721,10 @@ class Ground implements WorldPart {
       // On the mainland the road is at the plateau's height (its asphalt a little over it: a pool laid flush was lost under it
       // close by), and on the hill it slopes: lifted a finger so it never dips under.
       const lift = hillAt(x, z) > 0 ? 0.04 : this.newPlan ? 0.03 : 0;
-      gqh(this.pools, x, z, h, -R, R, STRIP, n1, lift, LAMPLIGHT, 0, cut, 1, 1, 0.5);
-      gqh(this.pools, x, z, h, -R, R, n0, STRIP, CURB + lift, LAMPLIGHT, 0, 0, 1, cut, 0.5);
+      // (Whole now, where half of it used to be lost close by, so a little softer.)
+      const k = this.newPlan ? 0.4 : 0.5;
+      gqh(this.pools, x, z, h, -R, R, STRIP, n1, lift, LAMPLIGHT, 0, cut, 1, 1, k);
+      gqh(this.pools, x, z, h, -R, R, n0, STRIP, CURB + lift, LAMPLIGHT, 0, 0, 1, cut, k);
       return;
     }
     gq(this.pools, x, z, h, -R, R, STRIP, n1, 0, LAMPLIGHT, 0, cut, 1, 1, 0.5);
@@ -2202,11 +2206,13 @@ class Ground implements WorldPart {
       marks.quad(X(-hw, -hl), y(X(-hw, -hl), Z(-hw, -hl)), Z(-hw, -hl), X(hw, -hl), y(X(hw, -hl), Z(hw, -hl)), Z(hw, -hl),
         X(hw, hl), y(X(hw, hl), Z(hw, hl)), Z(hw, hl), X(-hw, hl), y(X(-hw, hl), Z(-hw, hl)), Z(-hw, hl), hex, r.u0, r.v0, r.u1, r.v1);
     };
-    const one = (x: number, z: number, along: number, room: number, y: (x: number, z: number) => number): void => {
+    const one = (x: number, z: number, along: number, room: number, y: (x: number, z: number) => number, cracksOnly = false): void => {
       const kind = rng.next(), size = rng.next(), turn = rng.range(-0.12, 0.12), age = rng.next(), flip = rng.chance(0.5) ? Math.PI : 0;
       if (kind < 0.52) {
         // A trench cut across or along the lane, filled and sealed.
-        const across = rng.chance(0.4), hw = Math.min(room, 0.7 + size * 1.1), hl = 0.9 + size * 1.6;
+        const across = rng.chance(0.4);
+        if (cracksOnly) return;
+        const hw = Math.min(room, 0.7 + size * 1.1), hl = 0.9 + size * 1.6;
         stamp(x, z, along + (across ? Math.PI / 2 : 0) + turn * 0.3, hw, Math.min(hl, across ? room : 9), patch, age < 0.6 ? 0x15130f : 0xd9d3c4, y);
       } else {
         // Frost cracks a road across its lanes; now and then one wanders along a wheel path instead. (The stamp's crack runs along u.)
@@ -2235,7 +2241,7 @@ class Ground implements WorldPart {
         const p = G.pointAt(e, s), off = rng.range(-1, 1) * Math.max(0, e.hw - 2.4), x = p.x - p.dz * off, z = p.z + p.dx * off;
         // Not where another road crosses over or under (the stamp would lie on the wrong one), and not on a bridge over water.
         if (surf.covered(x, z, e) || waterDist(x, z) < 2) { rng.next(); rng.next(); rng.next(); rng.next(); rng.next(); continue; }
-        one(x, z, Math.atan2(p.dx, p.dz), Math.min(1.9, e.hw - Math.abs(off) - 0.4), y);
+        one(x, z, Math.atan2(p.dx, p.dz), Math.min(1.9, e.hw - Math.abs(off) - 0.4), y, surf.lane(e)); // (The parking lot was laid in one go: a trench across it read as a sheet lying on it.)
       }
     }
   }
