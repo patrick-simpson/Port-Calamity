@@ -43,6 +43,7 @@ import { RNG } from '../core/util';
 import { flip } from '../core/flip';
 import { STREETS_NEW } from './streets';
 import { mainlandLots } from './mainlandBuildings';
+import { DRESS, GLOBE_H, dressed } from './mainStreetDress';
 
 const TAU = Math.PI * 2;
 // 250 m chunks, each drawn only while the camera is within `far` of it (Christmas.cull): a string of bulbs is a speck
@@ -307,7 +308,7 @@ export class Christmas {
       for (const [x, z, r] of [[0, 0, 900], [0, -1500, 1100]]) g.col.forProps(x, z, r, (p) => {
         if (seen.has(p) || (p.kind !== 'lamp' && p.kind !== 'post')) return;
         seen.add(p);
-        const gy = groundAt(p.x, p.z), top = p.h - gy;
+        const gy = groundAt(p.x, p.z), top = dressed(p.x, p.z) && p.kind === 'lamp' ? GLOBE_H + 0.2 : p.h - gy;
         if (top < 3.5 || top > 13 || p.r > 0.35) return;
         fn(p.x, p.z, top, p.r);
       });
@@ -323,7 +324,7 @@ export class Christmas {
         const t = i / steps, a = t * turns * TAU + n;
         sc.add(x + Math.cos(a) * rr, gy + y0 + (y1 - y0) * t, z + Math.sin(a) * rr, pal[i % pal.length], 0.085);
       }
-      if (n % 2 === 0) wreaths.add(x, gy + y1 + 0.55, z, [1, 1, 1], 0.42);
+      if (n % 2 === 0) wreaths.add(x, gy + y1 + (dressed(x, z) ? 0.1 : 0.55), z, [1, 1, 1], 0.42);
       this.stats.lamps++;
     });
     void green;
@@ -340,7 +341,7 @@ export class Christmas {
     for (const [x, z, r] of [[0, 0, 900], [0, -1500, 1100]]) g.col.forProps(x, z, r, (p) => {
       if (seen.has(p) || p.kind !== 'lamp') return;
       seen.add(p);
-      const gy = groundAt(p.x, p.z), top = p.h - gy;
+      const gy = groundAt(p.x, p.z), top = dressed(p.x, p.z) ? GLOBE_H + 0.2 : p.h - gy;
       if (top < 3.5 || top > 13) return;
       for (const q of polys) if (distPoly(q.pts, p.x, p.z) < q.hw + 6) { lamps.push({ x: p.x, z: p.z, top, gy }); return; }
     });
@@ -348,7 +349,7 @@ export class Christmas {
       // A garland rope wound up the pole, under the bulbs.
       for (let i = 0; i <= 26; i++) {
         const t = i / 26, a = t * 4 * TAU;
-        green.add(L.x + Math.cos(a) * 0.17, L.gy + 1 + 4.2 * t, L.z + Math.sin(a) * 0.17, [0.07, 0.25, 0.09], 0.11);
+        green.add(L.x + Math.cos(a) * 0.17, L.gy + 1 + Math.min(4.2, L.top - 1.3) * t, L.z + Math.sin(a) * 0.17, [0.07, 0.25, 0.09], 0.11);
       }
       // Across the street: the nearest lamp 12..34 m away on the other side.
       let best: typeof L | null = null, bd = 34;
@@ -360,7 +361,23 @@ export class Christmas {
           if (polys.some((q) => distPoly(q.pts, mx, mz) < 3)) { bd = d; best = M; }
         }
       }
-      if (best) {
+      if (best && dressed(L.x, L.z)) {
+        // Main Street's posts are too low to hang anything over a bus: there it goes from shopfront to shopfront.
+        const face = (sg: number): number => {
+          let x = 0;
+          g.col.forBoxes(DRESS.x + sg * 12.5, L.z, 1, (b) => {
+            if (b.y1 < L.gy + 6.6 || b.z0 > L.z || b.z1 < L.z || b.x1 - b.x0 < 5) return;
+            const f = (sg < 0 ? b.x1 : b.x0) - DRESS.x;
+            if (f * sg > 8 && f * sg < 12.5 && (!x || f * sg < x * sg)) x = f;
+          });
+          return x;
+        };
+        const w = face(-1), e = face(1);
+        if (!w || !e) continue;
+        const y = L.gy + 6.1, n = Math.round((e - w) / 0.18);
+        string(sc, DRESS.x + w, y, L.z, DRESS.x + e, y, L.z, 0.4, 1.1, 1e9, MULTI, Math.abs(Math.round(L.z)));
+        for (let i = 0; i <= n; i++) green.add(DRESS.x + w + ((e - w) * i) / n, y - 1.1 * Math.sin((Math.PI * i) / n) - 0.15, L.z, [0.07, 0.25, 0.09], 0.1);
+      } else if (best) {
         const ya = L.gy + Math.min(L.top - 0.6, 6), yb = best.gy + Math.min(best.top - 0.6, 6);
         string(sc, L.x, ya, L.z, best.x, yb, best.z, 0.4, 1.4, 1e9, MULTI, Math.round(L.x));
         // garland swag hung just under it
