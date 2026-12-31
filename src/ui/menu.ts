@@ -6,7 +6,8 @@
 //             draws a route on the radar.
 //   PROGRESS  the bridge, the town, the missions, the ducks and the jumps, as a filled-in form
 //   STATS     what she has done, ending with "Mistakes made: 0*"
-//   SETTINGS  look speed, invert Y, quality, full screen on tap, reduced motion sound volumes
+//   SETTINGS  look speed, invert Y, quality, full screen on tap, reduced motion sound volumes;
+//             at its end the trailers and the release notes (ui/notes.ts)
 //   CONTROLS  keyboard, gamepad, touch
 //
 // It replaces the M1 pause card (menu.css hides it). Flat paperwork; the only
@@ -41,6 +42,8 @@ import { cloud } from '../core/cloud';
 import { FEW_KEYS, HIDEABLE, touchPrefs, viaMore, type TouchSize } from './touch';
 import type { Wardrobe } from './wardrobe';
 import type { PlacesPanel } from './places';
+import type { NotesPages } from './notes';
+import { promo } from './promo';
 import type { unlocksHtml } from './unlocksPage';
 import { outfits } from '../game/unlocksData';
 import { dressCar, myLook, onMyLook, setMyLook } from '../game/looks';
@@ -119,7 +122,7 @@ export class Menu {
   private ulMsg = '';
   private readonly labels: { text: string; x: number; z: number; vert: boolean }[] = [];
   private readonly districts: { text: string; x: number; z: number }[] = [];
-  // These four are null until their script has come (ui/latePanels.ts).
+  // These five are null until their script has come (ui/latePanels.ts).
   /** The Wardrobe page (ui/wardrobe.ts): the player's own look and car. */
   private wardrobe: Wardrobe | null = null;
   /** The Unlocks page (ui/unlocksPage.ts). */
@@ -128,6 +131,9 @@ export class Menu {
   private placesPanel: PlacesPanel | null = null;
   /** The Race Builder on the map (ui/raceBuilder.ts). */
   private rbPanel: RaceBuilderPanel | null = null;
+  /** The end of the Settings page (ui/notes.ts): the trailers and the release notes, and what stands there until they come. */
+  private notes: NotesPages | null = null;
+  private notesMsg = 'One moment.';
   private panelsAsked = false;
 
   constructor(private readonly game: Game, private readonly todo: ThingsToDo) {
@@ -229,10 +235,14 @@ export class Menu {
       this.wardrobe = new m.Wardrobe(this.game, () => { this.tab = TABS.indexOf('Wardrobe'); this.game.setPaused(true); });
       if (this.open && this.tab === 0) { this.drawMap(); this.placesPanel.refresh(); }
       this.unlocksPage = m.unlocksHtml;
+      this.notes = new m.NotesPages();
+      if (this.open && this.tab === 3) this.notesIn();
       if (this.open && this.tab >= 5) this.setTab(this.tab);
     }).catch((e: unknown) => {
       this.panelsAsked = false;
       for (const i of [5, 6]) this.panes[i].innerHTML = '<p class="mn-note">This page did not load. Check your connection, then open it again.</p>';
+      this.notesMsg = 'The trailers and the release notes did not load. Check your connection, then open this page again.';
+      if (this.open && this.tab === 3) this.notesIn();
       console.warn('the menu panels did not load', e);
     });
   }
@@ -289,9 +299,21 @@ export class Menu {
     else if (this.tab === 0) { if (!this.fitted) this.fit(); this.drawMap(); this.placesPanel?.refresh(); }
     else if (this.tab === 1) this.panes[1].innerHTML = this.progressHtml();
     else if (this.tab === 2) this.panes[2].innerHTML = this.statsHtml();
-    else if (this.tab === 3) this.panes[3].innerHTML = this.settingsHtml();
+    else if (this.tab === 3) this.drawSettings();
     else if (this.tab === 4) this.panes[4].innerHTML = this.controlsHtml();
     else if (this.tab === 6) this.drawUnlocks();
+  }
+
+  private drawSettings(): void {
+    this.panes[3].innerHTML = this.settingsHtml();
+    this.notesIn();
+  }
+
+  /** The end of the Settings page is one element that stays as she left it (which months are open) however often the rest is redrawn. */
+  private notesIn(): void {
+    const at = this.panes[3].querySelector('#mn-more');
+    if (this.notes) { this.notes.refresh(); at?.replaceChildren(this.notes.el); return; }
+    if (at) at.innerHTML = `<p class="mn-note">${this.notesMsg}</p>`;
   }
 
   private drawUnlocks(): void {
@@ -359,7 +381,10 @@ export class Menu {
     let pad: Gamepad | null = null;
     for (const p of navigator.getGamepads ? navigator.getGamepads() : []) if (p && p.connected) { pad = p; break; }
     if (!pad) return;
-    const b = pad.buttons.map((x) => x.pressed), hit = (i: number): boolean => !!b[i] && !this.padPrev[i];
+    const b = pad.buttons.map((x) => x.pressed);
+    // A trailer is playing over the menu: any button ends that (ui/promo.ts) and does nothing here.
+    if (promo.playing) { this.padPrev = b; return; }
+    const hit = (i: number): boolean => !!b[i] && !this.padPrev[i];
     const confirming = this.confirmEl.classList.contains('on');
     if (confirming) {
       if (hit(1)) this.confirmEl.classList.remove('on');
@@ -931,6 +956,7 @@ export class Menu {
     const vol = (label: string, key: VolKey): string => `<div class="mn-row"><span class="mn-lbl">${label}</span><span><input type="range" min="0" max="1" step="0.05" value="${s[key]}" data-set="${key}"><b class="mn-val">${Math.round(s[key] * 100)}</b></span></div>`;
     return `
 <div class="mn-form mn-two">
+  <div class="mn-row mn-wide" id="mn-jump"><span class="mn-lbl">Further down</span><span><button type="button" class="mn-link" data-set="jump" data-v="mn-trailers">Trailers</button> <button type="button" class="mn-link" data-set="jump" data-v="mn-notes">Release notes</button></span></div>
   <div class="mn-sec mn-wide" id="mn-gfx">
     <h3>Form C-1 &middot; Graphics</h3>
     <div class="mn-row"><span class="mn-lbl">Look</span><span class="mn-segs">${presets}</span></div>
@@ -974,6 +1000,7 @@ export class Menu {
   ${this.cloudHtml()}
   ${this.accessHtml()}
   ${this.touchHtml()}
+  <div class="mn-sec mn-wide" id="mn-more"></div>
 </div>`;
   }
 
@@ -1063,7 +1090,7 @@ export class Menu {
     else if (key === 'accscale') ACC.set({ scale: Number(v) });
     else if (key === 'acccalm') ACC.set({ calm: !ACC.calm });
     else if (key === 'acctoggle') ACC.set({ toggle: v === 'toggle' });
-    this.panes[3].innerHTML = this.settingsHtml();
+    this.drawSettings();
     (this.panes[3].querySelector(`[data-set="${key}"]${v ? `[data-v="${v}"]` : ''}`) as HTMLElement | null)?.focus();
   }
 
@@ -1124,10 +1151,17 @@ export class Menu {
 
   private onSetting(el: HTMLElement): void {
     const s = save.data.settings, key = el.dataset.set;
-    if (key === 'mute') { const id = Number(el.dataset.id); this.game.net.chat.mute(id, !this.game.net.chat.muted(id)); this.panes[3].innerHTML = this.settingsHtml(); return; }
+    if (key === 'mute') { const id = Number(el.dataset.id); this.game.net.chat.mute(id, !this.game.net.chat.muted(id)); this.drawSettings(); return; }
     if (key === 'newname') { const b = el.querySelector('b'); const nm = this.game.net.reroll(); if (b) b.textContent = nm; return; }
     if (key === 'tour') { this.todo.tutorial.start(); this.resume(); return; }
-    if (key === 'tourend') { this.todo.tutorial.end(); this.panes[3].innerHTML = this.settingsHtml(); return; }
+    if (key === 'tourend') { this.todo.tutorial.end(); this.drawSettings(); return; }
+    if (key === 'jump') {
+      // The end of a long page (ui/notes.ts); its place holder while that has not come.
+      const to = this.panes[3].querySelector(`#${el.dataset.v}`) ?? this.panes[3].querySelector('#mn-more');
+      to?.scrollIntoView({ block: 'start' });
+      to?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+      return;
+    }
     if (key === 'reload') { this.todo.saveNow(); location.reload(); return; }
     if (key && key.startsWith('g') && this.gfxSetting(el, key)) return;
     if (key && key.startsWith('acc')) { this.accSetting(el, key); return; }
@@ -1152,7 +1186,7 @@ export class Menu {
     this.todo.applySettings();
     save.write();
     // The slider keeps the pointer; everything else is redrawn with its new state.
-    if (key !== 'sens' && !key.startsWith('vol')) { this.panes[3].innerHTML = this.settingsHtml(); (this.panes[3].querySelector(`[data-set="${key}"]${key === 'quality' ? `[data-v="${s.quality}"]` : key === 'season' ? `[data-v="${season.shown}"]` : key === 'holiday' ? `[data-v="${holiday.shown}"]` : key === 'radar' ? `[data-v="${el.dataset.v}"]` : ''}`) as HTMLElement | null)?.focus(); }
+    if (key !== 'sens' && !key.startsWith('vol')) { this.drawSettings(); (this.panes[3].querySelector(`[data-set="${key}"]${key === 'quality' ? `[data-v="${s.quality}"]` : key === 'season' ? `[data-v="${season.shown}"]` : key === 'holiday' ? `[data-v="${holiday.shown}"]` : key === 'radar' ? `[data-v="${el.dataset.v}"]` : ''}`) as HTMLElement | null)?.focus(); }
   }
 
   /** The Graphics section (Form C-1): a preset sets the options at once (the tier on the next load); any one option moves the Look to Custom. True when the key was one of its own. */
@@ -1173,7 +1207,7 @@ export class Menu {
     this.game.gov.apply();
     this.todo.applySettings();
     save.write();
-    this.panes[3].innerHTML = this.settingsHtml();
+    this.drawSettings();
     (this.panes[3].querySelector(`[data-set="${key}"]${v ? `[data-v="${v}"]` : ''}`) as HTMLElement | null)?.focus();
     return true;
   }
@@ -1181,7 +1215,7 @@ export class Menu {
   /** The Touch controls section (Form C-4). True when the key was one of its own. */
   private touchSetting(el: HTMLElement, key: string): boolean {
     const ui = this.game.touchUI, p = touchPrefs.v;
-    const redraw = (): void => { if (this.open && this.tab === 3) { this.panes[3].innerHTML = this.settingsHtml(); (this.panes[3].querySelector(`[data-set="${key}"]${el.dataset.v ? `[data-v="${el.dataset.v}"]` : ''}`) as HTMLElement | null)?.focus(); } };
+    const redraw = (): void => { if (this.open && this.tab === 3) { this.drawSettings(); (this.panes[3].querySelector(`[data-set="${key}"]${el.dataset.v ? `[data-v="${el.dataset.v}"]` : ''}`) as HTMLElement | null)?.focus(); } };
     const val = (v: string): void => { const b = el.parentElement?.querySelector('.mn-val'); if (b) b.textContent = v; };
     const num = (): number => Number((el as HTMLInputElement).value);
     switch (key) {
