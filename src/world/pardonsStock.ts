@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Game } from '../core/game';
-import type { Person } from '../core/api';
+import type { Look, Person } from '../core/api';
 import { assets } from '../core/assets';
 import { loadKtx } from '../core/ktx';
 import { inSlices, type Slices } from '../core/slices';
@@ -83,8 +83,14 @@ varying vec4 vTrU; varying vec2 vTrC;`)
 }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
+// Fixtures and walls read the light 0.6 m in from the wall: right at it the picture holds the wall's own shadow, streaks and all.
+#if defined(LM_FLOOR) || defined(LM_CEIL)
+#define LM_IN vec2(0.001)
+#else
+#define LM_IN vec2(0.6 * uLmT.z, 0.6 * uLmT.w)
+#endif
 uniform sampler2D uLm; uniform sampler2D uWear; uniform vec4 uLmT; uniform float uLmY; uniform float uLmK; uniform float uGloss; varying vec2 vLmUv; varying vec3 vLmW;`)
-      .replace('#include <opaque_fragment>', `{ vec3 lm = texture2D(uLm, clamp(vLmUv, 0.001, 0.999)).rgb;
+      .replace('#include <opaque_fragment>', `{ vec3 lm = texture2D(uLm, clamp(vLmUv, LM_IN, 1.0 - LM_IN)).rgb;
 #ifdef LM_FLOOR
   vec2 sp = vec2(uLmT.x - vLmW.x, uLmT.y - vLmW.z);
   vec2 gp = vec2(mod(sp.x - 0.6, 3.6) - 1.8, mod(sp.y + 12.0, 2.4) - 1.2);
@@ -953,9 +959,11 @@ export class PardonsStock {
     }
     this.aisles = this.aisles.filter((a) => !PD.COLS_X.some((cx) => Math.abs(cx - a.x) < 0.6));
     this.aisles.push({ x: 51.35, z0: -55, z1: -10.6 }, { x: 54.65, z0: -55, z1: -10.6 }, { x: 59.5, z0: -55, z1: -10.6 }, { x: 70.2, z0: -49, z1: -10.6 });
-    const spawn = (x: number, z: number, h: number): Person => {
-      const [wx, wz] = this.toWorld(x, z);
-      const p = ppl.spawn(wx, wz, h + Math.PI, ppl.randomLook(this.lookRng));
+    // The store's own people wear its red. (Changed after the dice are rolled, or every shopper after them would look different.)
+    const spawn = (x: number, z: number, h: number, staff = false): Person => {
+      const [wx, wz] = this.toWorld(x, z), look: Look & { topKind?: string } = ppl.randomLook(this.lookRng);
+      if (staff) { look.top = 0xa3222a; if (look.topKind !== 'tee') look.topKind = 'shirt'; }
+      const p = ppl.spawn(wx, wz, h + Math.PI, look);
       p.y = this.Y; p.visible = false; return p;
     };
     for (let i = 0; i < (this.low ? 5 : 11); i++) {
@@ -968,7 +976,7 @@ export class PardonsStock {
     // Cashiers at lanes 1, 3, 4 and 6, and a line at each that moves up as each customer pays and goes out.
     for (const li of this.low ? [0, 3] : [0, 2, 3, 5]) {
       const lx = PD.LANES[li];
-      const c = spawn(lx + 1.2, -4.1, 0); this.face(c, -1, 0); c.pose = 'stand';
+      const c = spawn(lx + 1.2, -4.1, 0, true); this.face(c, -1, 0); c.pose = 'stand';
       this.shoppers.push({ p: c, path: [], i: 0, wait: 0, kind: 'still', ax: [], cart: -1 });
       for (let k = 0; k < 2 + (li % 2); k++) {
         const [qx, qz] = this.qPos(li, k);
