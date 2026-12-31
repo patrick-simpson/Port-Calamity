@@ -87,6 +87,11 @@ function canGeo(n = 6): THREE.BufferGeometry {
   // (Its far corners cut off, as the last lid is round.)
   const w = (v1 - v0) / 4, uz = u1 - (u1 - u0) * 0.25, a = s.v([-0.48, 0.996, z0], u0, v0, 0.8), b = s.v([0.48, 0.996, z0], u0, v1, 0.8), c = s.v([0.48, 0.996, z2], uz, v1, 0.52), d = s.v([0.24, 0.996, z1], u1, v1 - w, 0.42), g = s.v([-0.24, 0.996, z1], u1, v0 + w, 0.42), h = s.v([-0.48, 0.996, z2], uz, v0, 0.52);
   s.q(a, b, c, h); s.q(h, c, d, g);
+  // The sides of those two, for the end of a shelf: without them the lids hang in the air.
+  for (const x of [-0.45, 0.45]) {
+    const zs = x < 0 ? [z2, z0] : [z0, z2], us = x < 0 ? [f[0] + 0.03, f[0] + 0.3] : [f[0] + f[2] - 0.3, f[0] + f[2] - 0.03], sh = x < 0 ? [0.26, 0.5] : [0.5, 0.26];
+    s.q(s.v([x, 0, zs[0]], us[0], f[1] + e, sh[0] * 0.8), s.v([x, 0, zs[1]], us[1], f[1] + e, sh[1] * 0.8), s.v([x, 0.996, zs[1]], us[1], f[1] + f[3] - e, sh[1]), s.v([x, 0.996, zs[0]], us[0], f[1] + f[3] - e, sh[0]));
+  }
   return s.done();
 }
 
