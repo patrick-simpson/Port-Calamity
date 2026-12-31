@@ -26,6 +26,8 @@ const ONCE_FRAMES = 3;
 const LOOK = 260, SEND = 2;
 /** The longest a thing nobody has seen yet is kept back while its shader is made, ms; and a stand-in, frames. */
 const HOLD_MS = 3000, ONCE_WAIT = 240;
+/** The same for a thing further off than this, m: the far shore's buildings come in while most players are still on the island, and nobody misses them. */
+const FAR_M = 500, FAR_HOLD_MS = 30000;
 /**
  * Behind the title card: objects sent for compiling at a time and the main-thread time a frame for it, ms; new shaders let
  * into the picture a frame (each one's first draw costs); the longest one is waited for; and pictures sent, ms a frame.
@@ -206,7 +208,8 @@ export class ShaderWarmup {
    * in, a car kind first met) used to be drawn at once, its shader made there and then: a quarter of a second frozen on
    * ANGLE. Now a mesh that has never been drawn waits, unseen, for the few frames its program takes on the browser's own
    * threads and its pictures take to go up one a frame, and then appears. Only first appearances wait: anything that has
-   * been on screen is always drawn. Nothing waits under the title card, and nothing waits longer than HOLD_MS.
+   * been on screen is always drawn. Nothing waits under the title card, and nothing waits longer than HOLD_MS
+   * (FAR_HOLD_MS while it is a long way off).
    */
   private gate(on: boolean, forms: boolean): void {
     const r = this.game.renderer, draw = r.renderBufferDirect;
@@ -333,7 +336,7 @@ export class ShaderWarmup {
       else if (h.v !== h.m.version && !twoPass(h.m)) { h.v = h.m.version; if (!open || this.fresh(h.m, h.s)) (send ??= []).push(h); }
       // Nothing is being made any more, so nothing is coming for it.
       else if (quiet && !this.isMade(h.m, h.s)) this.done(h.m, h.s, h.m.version);
-      const late = now - h.since > (open ? OPEN_HOLD_MS : HOLD_MS);
+      const waited = now - h.since, late = waited > (open ? OPEN_HOLD_MS : HOLD_MS) && (open || waited > FAR_HOLD_MS || !this.far(h.o));
       if (late || (this.isMade(h.m, h.s) && !h.tx.some((t) => upload.includes(t)))) {
         const first = !this.shown.has(h.m);
         if (first && room <= 0) continue;
@@ -387,6 +390,12 @@ export class ShaderWarmup {
       while (this.list.length && performance.now() - t0 < OPEN_MS) this.compile(this.list.splice(0, OPEN_SEND));
     } else if (this.list.length && this.busy === 0 && (this.began || this.game.state !== 'title' || this.game.frozen)) this.compile(this.list.splice(0, this.live() ? SEND : this.list.length));
     this.ms += performance.now() - t0;
+  }
+
+  /** By where it stands: something built around the middle of the map counts as near. */
+  private far(o: THREE.Object3D): boolean {
+    const e = o.matrixWorld.elements, c = this.game.camera.matrixWorld.elements;
+    return (e[12] || e[14]) !== 0 && Math.hypot(e[12] - c[12], e[14] - c[14]) > FAR_M;
   }
 
   private waiting(o: THREE.Object3D): boolean {

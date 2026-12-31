@@ -2,8 +2,8 @@
 //
 // They used to wait for the bridge's last spans. The bridge is always whole now (world/progress.ts), and taking them all
 // behind the title card would make everybody's start wait on a town most of them reach minutes later. So: at once when
-// the player or the camera is at the north end of the island or past it (a save made in town is there from the start; else with the length of the bridge still to drive), else once the
-// first minute of play is over, one set at a time.
+// the player or the camera is at the north end of the island or past it (which leaves the length of the bridge to drive,
+// and a save made in town has it from the start), else once the first minute of play is over, one set at a time.
 
 import type { Game } from '../core/game';
 
