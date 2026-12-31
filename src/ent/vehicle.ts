@@ -3509,7 +3509,7 @@ export class Vehicles implements VehiclesApi {
 
       if ((c.lights || c.braking || c.reversing) && d2 < 62500) this.lamps(c, dx, dz, Math.sqrt(d2), night);
     }
-    if (pass === 0) { for (const b of this.batchList) for (const s of b.sets) s.near = s.n; for (const w of this.wheelSets) w.near = w.n; }
+    if (pass === 0) { for (const b of this.batchList) for (const s of b.sets) s.near = s.n; for (const w of this.wheelSets) w.near = w.n; this.rowCars.mark(); }
     }
     this.farDrawn = 0;
     if (this.farSource) { this.fCam.copy(cam); this.fFar2 = far2; this.fBrake = brakeLit; this.farSource(this.farPut); }

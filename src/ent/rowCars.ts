@@ -87,15 +87,18 @@ const TALL: Partial<Record<VehicleKind, 0 | 1 | 2>> = { pickup: 2, f150: 2, van:
 /** Which of the three bodies stands for a kind. */
 export function rowShape(kind: VehicleKind): 0 | 1 | 2 { return TALL[kind] ?? (SPECS[kind].height > 1.55 ? 1 : 0); }
 
-const CAP = 96, _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _c = new THREE.Color();
+const CAP = 96, _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 
 export class RowCars {
   readonly mesh: THREE.InstancedMesh;
   private n = 0;
+  /** How many of them, first in the list, are near enough to throw a shadow into view. */
+  private near = 0;
   private readonly shapes = new Float32Array(CAP);
   private readonly aShape: THREE.InstancedBufferAttribute;
-  /** What was drawn last, so nothing is sent again for cars that stand still: a running sum of who is in the list. */
-  private key = 0; private last = -1;
+  /** Who stands in each place of the list, so nothing is worked out or sent again for cars that stand still. */
+  private readonly who = new Int32Array(CAP).fill(-1);
+  private dirty = false;
 
   constructor(shadows: boolean, plain: boolean) {
     const g = geometry();
@@ -120,18 +123,23 @@ export class RowCars {
     depth.customProgramCacheKey = () => 'row-cars-depth';
     m.customDepthMaterial = depth;
     m.castShadow = shadows; m.receiveShadow = shadows; m.frustumCulled = false; m.visible = false; m.count = 0;
+    m.onBeforeShadow = () => { m.count = this.near; };
+    m.onAfterShadow = () => { m.count = this.n; };
   }
 
-  begin(): void { this.n = 0; this.key = 0; }
+  begin(): void { this.n = this.near = 0; }
+  /** Those added so far may throw a shadow into view; the ones after them do not (Vehicles.sync puts the near ones first). */
+  mark(): void { this.near = this.n; }
 
   /** One car, by its body's matrix (its foot at the road, as Vehicles.pose leaves it) and paint, linear. False when full. */
   add(id: number, kind: VehicleKind, mat: Float32Array, r: number, g: number, b: number): boolean {
     if (this.n >= CAP) return false;
-    const i = this.n++, sp = SPECS[kind];
-    this.key = (this.key * 31 + id) % 1000003;
+    const i = this.n++, sp = SPECS[kind], a = this.mesh.instanceMatrix.array, c = this.mesh.instanceColor!.array, o = i * 16, F = Math.fround;
+    if (this.who[i] === id && a[o + 12] === mat[12] && a[o + 13] === mat[13] && a[o + 14] === mat[14] && Math.abs(a[o] - mat[0] * sp.width) < 1e-5 && c[i * 3] === F(r) && c[i * 3 + 1] === F(g) && c[i * 3 + 2] === F(b)) return true;
+    this.who[i] = id; this.dirty = true;
     _m.fromArray(mat).scale(_s.set(sp.width, sp.height, sp.length));
-    _m.toArray(this.mesh.instanceMatrix.array, i * 16);
-    _c.setRGB(r, g, b, THREE.LinearSRGBColorSpace).toArray(this.mesh.instanceColor!.array, i * 3);
+    _m.toArray(a, o);
+    c[i * 3] = r; c[i * 3 + 1] = g; c[i * 3 + 2] = b;
     this.shapes[i] = rowShape(kind);
     return true;
   }
@@ -140,9 +148,8 @@ export class RowCars {
     const m = this.mesh, mt = m.material as THREE.MeshStandardMaterial;
     m.count = this.n; m.visible = this.n > 0;
     if (mt.isMeshStandardMaterial && (mt.envMap !== env || mt.envMapIntensity !== envK)) { if (!mt.envMap !== !env) mt.needsUpdate = true; mt.envMap = env; mt.envMapIntensity = envK; }
-    const key = this.key * 128 + this.n;
-    if (!this.n || key === this.last) return;
-    this.last = key;
+    if (!this.dirty) return;
+    this.dirty = false;
     m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; this.aShape.needsUpdate = true;
   }
 }

@@ -99,7 +99,7 @@ export function hoopTo(p: PartsLike, x: number, y: number, z: number, h: number,
   const pts: THREE.Vector3[] = [at(-W, 0), at(-W, H - W)], n = fine ? 9 : 4;
   for (let i = 1; i < n; i++) { const a = Math.PI - (Math.PI * i) / n; pts.push(at(Math.cos(a) * W, H - W + Math.sin(a) * W)); }
   pts.push(at(W, H - W), at(W, 0));
-  p.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.2), fine ? 26 : 9, 0.03, fine ? 9 : 5, false), BLUE, 0.35, 0.25);
+  p.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.2), fine ? 18 : 9, 0.03, fine ? 7 : 5, false), BLUE, 0.35, 0.25);
   if (fine) for (const u of [-W, W]) { const q = at(u, 0); p.lathe([0.075, 0, 0.075, 0.012, 0.035, 0.016], 12, BLUE, 0.4, 0.25, q.x, q.y, q.z); }
 }
 
