@@ -65,7 +65,7 @@ if (built) {
     line({ walls: 'walls', things: 'trees, posts, lamps and benches one can walk into', trees: 'trees', doors: 'street doors', finds: 'shops to rent, machines, targets, docks, ducks, presents, sign sheets' }[k], A[k].length);
     const pos = (q) => k === 'walls' ? [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2] : k === 'doors' || k === 'things' ? [q[0], q[1]] : [q[1], q[2]];
     for (const [list, word] of [[less, 'no longer there'], [more, 'new']]) {
-      const ok = list.filter((q) => near(CH.sites, ...pos(q)) || (k === 'doors' && near(CH.moved.map((m) => ({ ...m, r: 4 })), ...pos(q))) || extra.some((l) => toOri(oriOf(l), ...pos(q)) < 3));
+      const ok = list.filter((q) => near(CH.sites, ...pos(q)) || (list === more && (CH.strips ?? []).some((s) => pos(q)[0] > s.x0 && pos(q)[0] < s.x1 && pos(q)[1] > s.z0 && pos(q)[1] < s.z1)) || (k === 'doors' && near(CH.moved.map((m) => ({ ...m, r: 4 })), ...pos(q))) || extra.some((l) => toOri(oriOf(l), ...pos(q)) < 3));
       if (ok.length) note(`${ok.length} ${k} ${word} at the sites that changed`);
       for (const q of list) if (!ok.includes(q)) fail(`${k} ${word}: ${JSON.stringify(q)}`);
     }
