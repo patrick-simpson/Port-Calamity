@@ -418,11 +418,11 @@ def table(far=False):
 
 # ── The light painted in ─────────────────────────────────────────────────────
 
-def light_of(stand, reach=1.1, rays=120, least=0.0, shut=0.2):
-    """The light a corner gets, 1 on an open table top. stand: polygons in its way. least: how dark it can get. shut: what a thing close by gives back."""
+def light_of(stand, reach=1.1, rays=120, least=0.0, shut=0.2, wide=9):
+    """The light a corner gets, 1 on an open table top. stand: polygons in its way. least: how dark it can get. shut: what a thing close by gives back. wide: how far the floor goes."""
     V, F = [], []
     for pts in stand: F.append(list(range(len(V), len(V) + len(pts)))); V.extend(pts)
-    g = len(V); V += [(-9, 0, -9), (9, 0, -9), (9, 0, 9), (-9, 0, 9)]; F.append([g, g + 3, g + 2, g + 1])
+    g = len(V); V += [(-wide, 0, -wide), (wide, 0, -wide), (wide, 0, wide), (-wide, 0, wide)]; F.append([g, g + 3, g + 2, g + 1])
     tree = BVHTree.FromPolygons([Vector(p) for p in V], F)
     ga = pi * (3 - sqrt(5)); dirs = []
     for i in range(rays):
