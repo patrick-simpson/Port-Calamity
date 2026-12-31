@@ -21,6 +21,8 @@ export const PD = {
   CELLS: [[0, 7], [0, 8]] as [number, number][],
   /** The lot (world): inside the block's sidewalks, north of the store's front walk. */
   LOT: { x0: -686.5, x1: -599.5, z0: -1280.3, z1: -1164 },
+  /** The trucks' yard behind the dock (world): asphalt from the back wall out, and no trees on it or on the way to it. */
+  YARD: { x0: -685, x1: -645, z1: -1078.5 },
 };
 
 export const pdWorld = (x: number, z: number): [number, number] => [PD.XE - x, PD.ZF - z];

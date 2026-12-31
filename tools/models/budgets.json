@@ -1,5 +1,5 @@
 {
-  "_about": "Per-file ceilings for tools/models/check.mjs. Seeded from measured values + 3%; tighten after each shrink unit. Unit V6 (Dec 11) raised person_m/f deliberately (scarf, cross-body bag, hair clump cards on crowns, curls and pony tails): today's size + 3%; shipped +~0.10 MB for both. Dec 22: cars_far.glb lost its wheels (the game draws one for all). Dec 23: f150, outback, rav4 and cars_far2.glb set to 3% above the real files.",
+  "_about": "Per-file ceilings for tools/models/check.mjs. Seeded from measured values + 3%; tighten after each shrink unit. Unit V6 (Dec 11) raised person_m/f deliberately (scarf, cross-body bag, hair clump cards on crowns, curls and pony tails): today's size + 3%; shipped +~0.10 MB for both. Dec 22: cars_far.glb lost its wheels (the game draws one for all). Dec 23: f150, outback, rav4 and cars_far2.glb set to 3% above the real files. Dec 30: pardons.glb raised for the new outside (canopy, panels, dock); goes down again when the road sign's letters are thinned.",
   "files": {
     "boats.glb": {
       "maxBytes": 313199,
@@ -130,8 +130,8 @@
       "maxTriangles": 29693
     },
     "pardons.glb": {
-      "maxBytes": 1536155,
-      "maxTriangles": 18592
+      "maxBytes": 1638272,
+      "maxTriangles": 22790
     },
     "pardons_far.glb": {
       "maxBytes": 50858,
