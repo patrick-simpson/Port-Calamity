@@ -141,13 +141,13 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
     }
   };
   /** A low wall (barrier or parapet) as a box along the road from t0 to t1, top `h` above the road; collision too. */
-  const rail = (sm0: Smp[], t0: number, t1: number, h: number, bot: (m: Smp, p: V) => number, hard: boolean, e?: RoadEdge, steel = false): void => {
-    // Broken wherever it would stand on another road (a ramp merging, a junction): drawn in the runs between.
+  const rail = (sm0: Smp[], t0: number, t1: number, h: number, bot: (m: Smp, p: V) => number, hard: boolean, e?: RoadEdge, steel = false, bridge = false): void => {
+    // Broken wherever it would stand on another road (a ramp merging, a junction): drawn in the runs between. The roads under a `bridge` do not break it.
     if (e) {
       const tc = (t0 + t1) / 2;
       let cur: Smp[] = [];
       for (const m of sm0) {
-        if (S.covered(m.x + m.rx * tc, m.z + m.rz * tc, e)) { if (cur.length >= 2) rail(cur, t0, t1, h, bot, hard); cur = []; } else cur.push(m);
+        if (S.covered(m.x + m.rx * tc, m.z + m.rz * tc, e, bridge ? m.lift : 0)) { if (cur.length >= 2) rail(cur, t0, t1, h, bot, hard); cur = []; } else cur.push(m);
       }
       if (cur.length >= 2) rail(cur, t0, t1, h, bot, hard);
       return;
@@ -546,7 +546,7 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
         if (runPass) {
           // The open span: deck edge, underside and parapets; walls close the embankment either side.
           const under = (_m: Smp, p: V): number => p[1] - 1.3;
-          for (const sg of [-1, 1]) rail(run, sg > 0 ? e.hw : -W, sg > 0 ? W : -e.hw, 1.0, under, true, e);
+          for (const sg of [-1, 1]) rail(run, sg > 0 ? e.hw : -W, sg > 0 ? W : -e.hw, 1.0, under, true, e, false, true);
           band(B.concrete, run, -W, W, -1.3, 0x55534d, 0, 1, 1, DOWN);
           // Plate girders under the deck: the span reads as a bridge from below, not as a pale slab against the sky.
           for (const f of simple ? [] : [-0.75, -0.25, 0.25, 0.75]) {
