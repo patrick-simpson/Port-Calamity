@@ -379,16 +379,18 @@ export class Christmas {
     const pz = PD.ZF - 0.4, py = groundAt(PD.XE - 10, PD.ZF - 3);
     // The entrance block stands out from the block wall and is taller, so its strings hang from its own cap and the red band over the glass.
     const ez = PD.ZF - PD.SBZ - 0.22, ex = PD.XE - PD.SEW;
+    // (The red band over the glass is the canopy's edge, 1.4 m further out; the wreaths and the greenery hang there too.)
+    const edge = ez - 1.4;
     for (const [y, ey, pal] of [[PD.SH + 0.1, PD.SEH - 0.02, MULTI], [PD.SOFFIT_Y + 0.15, 3.88, [RED, WHITE, [0.1, 0.8, 0.2]]]] as [number, number, number[][]][]) {
-      string(sc, PD.XE, py + ey, ez, ex, py + ey, ez, 0.35, y > 5 ? 0.2 : 0.12, 1.6, pal, 3);
+      string(sc, PD.XE, py + ey, y > 5 ? ez : edge, ex, py + ey, y > 5 ? ez : edge, 0.35, y > 5 ? 0.2 : 0.12, 1.6, pal, 3);
       string(sc, ex, py + y, pz, PD.XE - PD.SW, py + y, pz, 0.35, y > 5 ? 0.2 : 0.12, 1.6, pal, 3);
     }
     // A small snowflake at each end of the name.
     for (const x of [0.77, PD.SEW - 0.77]) this.snowflake(sc, PD.XE - x, py + 6.25, ez, 0.62, 0, 4, 0.06, ICE);
     for (const [a, b] of PD.DOORS) {
       const cx = PD.XE - (a + b) / 2;
-      wreaths.add(cx, py + 4.2, ez - 0.02, [1, 1, 1], 0.6);
-      for (let i = 0; i <= 30; i++) green.add(cx - 2 + 4 * (i / 30), py + 3.8 - 0.35 * Math.sin(Math.PI * i / 30), ez, [0.07, 0.25, 0.09], 0.12);
+      wreaths.add(cx, py + 4.15, edge - 0.02, [1, 1, 1], 0.6);
+      for (let i = 0; i <= 30; i++) green.add(cx - 2 + 4 * (i / 30), py + 3.8 - 0.35 * Math.sin(Math.PI * i / 30), edge, [0.07, 0.25, 0.09], 0.12);
     }
     // SpeedScan HQ: the canopy over the lobby door (model z 18.1, 8.5 m up), its two columns, the monument sign.
     const hy = groundAt(HQ.x, HQ.z + 20);
