@@ -62,19 +62,22 @@ const WIRES: readonly { y: number; out: number; r: number; sag: number; big: 0 |
 ];
 
 /** The pole, foot at 0, +z to the street, wires along x. */
-function poleGeo(fine: boolean): THREE.BufferGeometry {
+function poleGeo(level: 'fine' | 'plain' | 'far'): THREE.BufferGeometry {
+  const fine = level === 'fine', far = level === 'far';
   const b = new Bits(), V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z), n = fine ? 10 : 5;
-  b.tube(V(0, -0.3, 0), V(0, H, 0), 0.165, 0.11, n, WOOD, 0, true);
+  b.tube(V(0, -0.3, 0), V(0, H, 0), 0.165, 0.11, n, WOOD, 0, true, !far);
   // The crossarm on a through street: a beam, its two braces, an insulator at each end.
   b.box(0, 10.35, 0.15, 0.09, 0.12, 2.3, 0xd8d2c8, ARM, true);
   // The pin on top, for the middle wire.
   const pin = (x: number, y: number, z: number, part: number): void => { if (fine) { b.tube(V(x, y - 0.22, z), V(x, y - 0.08, z), 0.014, 0.014, 5, STEEL, part, false, false); b.tube(V(x, y - 0.1, z), V(x, y, z), 0.062, 0.03, 7, PORC, part); } else b.tube(V(x, y - 0.22, z), V(x, y, z), 0.05, 0.03, 4, PORC, part); };
-  pin(0, 10.62, 1.0, ARM); pin(0, 10.62, -1.0, ARM); pin(0, 11.28, 0, 0);
+  if (!far) { pin(0, 10.62, 1.0, ARM); pin(0, 10.62, -1.0, ARM); pin(0, 11.28, 0, 0); }
   if (fine) for (const s of [-1, 1]) b.tube(V(0.06, 9.75, 0.02), V(0.06, 10.3, s * 0.72 + 0.1), 0.014, 0.014, 4, STEEL, ARM, false, false);
   // Clamps for the wires that run along the pole's side.
   for (const w of WIRES) if (w.y < 9) { if (fine) b.box(0, w.y, 0.12, 0.1, 0.09, 0.14, DARK, 0); }
   // Transformer cans: one on the far side from the street, or three round a through street's pole.
   const can = (x: number, z: number, part: number): void => {
+    // (From fifty metres a can is a grey drum a few pixels wide, and the insulators are not to be seen.)
+    if (far) { b.tube(V(x, 8.72, z), V(x, 9.7, z), 0.24, 0.23, part === CAN ? 6 : 4, 0x8d9496, part); return; }
     const m = fine ? 12 : 6;
     b.tube(V(x, 8.75, z), V(x, 9.62, z), 0.235, 0.235, m, 0x8d9496, part, false, false); b.tube(V(x, 9.62, z), V(x, 9.7, z), 0.255, 0.16, m, 0x9fa6a8, part);
     if (fine) { b.tube(V(x, 8.7, z), V(x, 8.76, z), 0.18, 0.25, m, 0x7f8688, part, false, false); for (const q of [-0.09, 0.09]) b.tube(V(x + q, 9.66, z), V(x + q * 1.3, 9.92, z), 0.03, 0.02, 6, PORC, part); b.box(x * 0.5, 9.2, z * 0.5, x ? 0.2 : 0.07, 0.07, x ? 0.07 : 0.24, STEEL, part); b.tube(V(x, 9.9, z), V(0, 10.9, 0.05), 0.008, 0.008, 3, DARK, part, false, false); }
@@ -91,7 +94,7 @@ function poleGeo(fine: boolean): THREE.BufferGeometry {
     b.tube(V(0.17, 0, 0.02), V(0.15, 5.6, 0.02), 0.04, 0.04, 6, 0x7d8285, PIPE); for (const y of [1.2, 3.2, 5.0]) b.box(0.1, y, 0.02, 0.2, 0.05, 0.12, STEEL, PIPE);
   }
   // What was left of the last pole when this one went up: sawn off and strapped to it.
-  b.tube(V(-0.34, -0.3, -0.05), V(-0.3, 7.6, -0.03), 0.155, 0.125, fine ? 9 : 4, 0xd9d2c4, STUB, true, true, 0.4);
+  b.tube(V(-0.34, -0.3, -0.05), V(-0.3, 7.6, -0.03), 0.155, 0.125, fine ? 9 : 4, 0xd9d2c4, STUB, true, !far, 0.4);
   if (fine) for (const y of [2.6, 6.9]) b.box(-0.16, y, -0.02, 0.62, 0.06, 0.34, 0x5d6164, STUB);
   return b.build();
 }
@@ -163,15 +166,15 @@ export class TownUtilities {
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     depth.onBeforeCompile = (sh) => { sh.vertexShader = MASK + sh.vertexShader.replace('#include <begin_vertex>', FOLD); };
     depth.customProgramCacheKey = () => 'town-poles-depth';
-    const make = (fine: boolean, cap: number): [THREE.InstancedMesh, THREE.InstancedBufferAttribute] => {
-      const g = poleGeo(fine), has = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+    const make = (level: 'fine' | 'plain' | 'far', cap: number): [THREE.InstancedMesh, THREE.InstancedBufferAttribute] => {
+      const fine = level === 'fine', g = poleGeo(level), has = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
       g.setAttribute('aHas', has);
       const m = new THREE.InstancedMesh(g, mat, cap);
-      m.name = fine ? 'poles-near' : 'poles-far'; m.count = 0; m.visible = false; m.frustumCulled = false; m.receiveShadow = fine; m.castShadow = fine && game.quality.shadows; m.customDepthMaterial = depth;
+      m.name = level === 'far' ? 'poles-far' : 'poles-near'; m.count = 0; m.visible = false; m.frustumCulled = false; m.receiveShadow = fine; m.castShadow = fine && game.quality.shadows; m.customDepthMaterial = depth;
       root.add(m);
       return [m, has];
     };
-    [this.near, this.nearHas] = make(!low, 48); [this.far, this.farHas] = make(false, 160);
+    [this.near, this.nearHas] = make(low ? 'plain' : 'fine', 48); [this.far, this.farHas] = make('far', 160);
 
     // The wires: one ribbon, eight pieces long, an instance for each wire.
     const g = new THREE.InstancedBufferGeometry(), N = low ? 5 : 8, pos: number[] = [], idx: number[] = [];
