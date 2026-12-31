@@ -84,8 +84,9 @@ export function put(dept: number, L: Layout, r: () => number): Place {
   if (dept <= 3) {
     const run = pick(L.runs.filter((n) => n[3] === dept), r), z = run[1] + 0.8 + r() * (run[2] - run[1] - 1.6), rot = side * P / 2;
     if (r() < 0.45) return { x: run[0] + side * 0.3, y: run[4], z, rot, near: 'on top of the shelves' };
-    // Pushed out in front of the goods on it, about waist or chest high.
-    return { x: run[0] + side * 0.68, y: r() < 0.5 ? 0.57 : 0.97, z, rot, near: 'on a shelf' };
+    // Pushed out in front of the goods on it, about waist or chest high. (Hardware has hooks where the others have the upper shelf.)
+    const waist = r() < 0.5;
+    return { x: run[0] + side * 0.68, y: waist || dept === 3 ? 0.57 : 0.97, z, rot, near: 'on a shelf' };
   }
   if (dept === 5) { const run = pick(L.runs.filter((n) => n[3] === 5), r); return { x: run[0] + side * 0.35, y: run[4] + 0.22, z: run[1] + 0.6 + r() * (run[2] - run[1] - 1.2), rot: side * P / 2, near: 'on top of the bolts' }; }
   if (dept === 4) {

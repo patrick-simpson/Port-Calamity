@@ -24,6 +24,10 @@ export interface Placed { id: number; spot: Spot }
 interface Layout { runs: number[][]; fx: [string, number, number, number, number][] }
 
 const SHELF_LEVELS = [0.15, 0.55, 0.95, 1.35];
+/** On top of the bolts on a fabric table: how far out from its middle, and how high. */
+const BOLT_X = 0.35, BOLT_Y = 1.32;
+/** The hardware department's number in the layout file. */
+const HARDWARE = 3;
 const KIND_WEIGHT: [SpotKind, number][] = [['shelf', 8], ['top', 4], ['bin', 1.5], ['under', 1.5], ['rack', 1.5], ['sofa', 1.2]];
 const MIN_APART = 5;
 export const REACH = 2.1;
@@ -37,7 +41,8 @@ function pickSpot(r: () => number, L: Layout): Spot {
   switch (kind) {
     case 'top': {
       const rn = run(), side = r() < 0.5 ? -1 : 1, z = q(rn[1] + 0.5 + r() * (rn[2] - rn[1] - 1));
-      return { kind, x: rn[0] + side * 0.2, y: rn[4], z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
+      const bolts = rn[4] < 1.5;
+      return { kind, x: rn[0] + side * (bolts ? BOLT_X : 0.2), y: bolts ? BOLT_Y : rn[4], z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
     }
     case 'bin': {
       const f = of('pk_rugbin'); if (!f.length) break;
@@ -60,10 +65,12 @@ function pickSpot(r: () => number, L: Layout): Spot {
       return { kind, x: b[1] + sx * 0.5, y: 0.46, z: b[2], rot: b[3], stand: [b[1] + sx * 0.5, b[2] + 1.3] };
     }
   }
-  const rn = run(), side = r() < 0.5 ? -1 : 1, lv = SHELF_LEVELS[Math.floor(r() * SHELF_LEVELS.length)];
+  const rn = run(), side = r() < 0.5 ? -1 : 1, roll = Math.floor(r() * SHELF_LEVELS.length);
+  // Hardware has two shelves and then hooks: nothing to stand on above the second.
+  const lv = SHELF_LEVELS[rn[3] === HARDWARE ? roll % 2 : roll];
   const z = q(rn[1] + 0.5 + r() * (rn[2] - rn[1] - 1));
   // The low fabric tables have no shelves to hide on: it sits on top of the bolts.
-  if (rn[4] < 1.5) return { kind: 'top', x: rn[0] + side * 0.25, y: rn[4], z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
+  if (rn[4] < 1.5) return { kind: 'top', x: rn[0] + side * BOLT_X, y: BOLT_Y, z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
   return { kind: 'shelf', x: rn[0] + side * 0.57, y: lv, z, rot: side > 0 ? Math.PI / 2 : -Math.PI / 2, stand: [rn[0] + side * 1.5, z] };
 }
 
