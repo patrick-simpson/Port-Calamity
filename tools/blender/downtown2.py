@@ -50,6 +50,7 @@ REG, CELL = sheet_contract()
 MEAN = {'ashlar': 0xc0b7a4, 'panel': 0xd0c7b7, 'granite': 0x9b9892, 'stone': 0xcac0ad, 'wood': 0x9b683b, 'key': 0xa39b8b, 'dentil': 0x888174, 'roman': 0xa35e49, 'rbrick': 0x9c5d48, 'zinc': 0x888e92}
 FIT = {'stone', 'granite', 'wood', 'key', 'dentil'}
 STRETCH = {'key', 'dentil'}
+STEP = {}                                       # strips that may only slide by whole bricks or slabs (downtown3.py)
 
 GLASS, IRON, BLACK, WHITE = 0x1c2226, 0x17191a, 0x1f2123, 0xe9e6dc
 COPPER, GREEN, BURG, LAMP = 0x64806f, 0x22332a, 0x5a1a20, 0xfff0d2
@@ -137,7 +138,7 @@ class M:
             elif reg == 'rbrick': sh = 8 / 36 * int(rnd(k, 5) * 36)
             elif reg == 'roman': sh = 0.32 * int(rnd(k, 9) * 25)
             elif reg == 'zinc': sh = 0.5 * int(rnd(k, 13) * 16)
-            elif reg not in STRETCH: sh = rnd(k, 11) * 8
+            elif reg not in STRETCH: sh = rnd(k, 11) * 8; sh -= sh % STEP.get(reg, 1e-6)
             uv = [((q[0] + sh) / mrd, 1 - (y0 + PAD + (1 - min(1, max(0, (q[1] - k * mup) / mup))) * rows) / SV) for _, q in pc]
             s.raw([p for p, _ in pc], uv, col, a)
 
@@ -1217,11 +1218,13 @@ for _i in range(32):
     _z = 1 - (_i + 0.5) / 32 * 0.97; _r = sqrt(max(0, 1 - _z * _z)); HEMI.append((_r * cos(pi * (3 - sqrt(5)) * _i), _r * sin(pi * (3 - sqrt(5)) * _i), _z))
 
 
+PLAN = {'po': [(-W, W, 0, -D), (-RW, RW, -D, -RZ)], 'ho': [(0, HW, 0, HD)], 'ar': [(0, AW, 0, AD)], 'dm': [(0, DW, 0, DD)]}           # Blender's x and y; downtown3.py adds its own
+
+
 def drop_hidden(ob):
     """Take out the faces nobody can see: every ray from points over the face strikes the building itself, or the ground it stands on."""
     me = ob.data; bm = bmesh.new(); bm.from_mesh(me); bt = bm.copy()
-    plan = {'po': [(-W, W, 0, -D), (-RW, RW, -D, -RZ)], 'ho': [(0, HW, 0, HD)], 'ar': [(0, AW, 0, AD)], 'dm': [(0, DW, 0, DD)]}[ob.name[:2]]           # Blender's x and y
-    for x0, x1, y0, y1 in plan: bt.faces.new([bt.verts.new((x, y, -0.35)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
+    for x0, x1, y0, y1 in PLAN[ob.name[:2]]: bt.faces.new([bt.verts.new((x, y, -0.35)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
     tree = BVHTree.FromBMesh(bt); bt.free(); gone = []
     for f in bm.faces:
         n = f.normal

@@ -2570,7 +2570,8 @@ def civic_main():
     for ob in list(bpy.data.objects): bpy.data.objects.remove(ob)
     coll = bpy.context.scene.collection
     os.makedirs(OUT, exist_ok=True); os.makedirs(SHOTS, exist_ok=True)
-    pieces = {'ph': ph, 'dlo': dlo, 'chw': chw, 'chb': chb, 'chs': chs}
+    # (Postponement Hall is downtown3.py's now. It takes the clock tower from ph() above, so ph() stays.)
+    pieces = {'dlo': dlo, 'chw': chw, 'chb': chb, 'chs': chs}
     near, all_obs, far, stats, hid = [], [], [], {}, {}
     for name, fn in pieces.items():
         for lod in (0, 1, 2):
