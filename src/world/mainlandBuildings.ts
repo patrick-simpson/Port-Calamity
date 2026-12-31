@@ -33,6 +33,7 @@ import { ADDED_FOOTPRINTS, FOOTPRINTS, FP_STRIDE } from './footprintData';
 import { DIRECTORY } from './directory';
 import { FENCE_UV, MAIN_SHOPS, MWALL, makeMainlandTextures, mwallV, signKey, type MainlandTextures } from './textures';
 import { RNG } from '../core/util';
+import { Downtown2, TOWN2_ON, leftOf } from './downtown2';
 import { FASCIA_OUT, MS_XE, MS_XW, MainStreet } from './mainStreetAssets';
 import { LACKWOOL, RIVER_ON, Riverfront } from './riverfrontAssets';
 import { PardonsStore } from './pardonsStore';
@@ -965,7 +966,18 @@ class Builder {
   row(r: Rect, face: number, y: number, rng: RNG, blockId: number, ave: boolean, special: 'bank' | 'movie' | null): void {
     const f = frameOf(r, face);
     const side = special ? null : this.ms?.side(f) ?? null;
-    if (side) { this.modelled(r, face, f, side, y, blockId); return; }
+    if (side) {
+      // The big buildings of downtown2.ts have some of this ground. Their old shopfronts still use up their names, so that
+      // every shop further along keeps the one it had.
+      const left = leftOf(r, side);
+      if (left !== r) {
+        const names = this.ms!.row(f, side, y, true).flatMap((p) => p.d.signs.map(() => this.shopName(blockId)));
+        if (left) this.modelled(left, face, frameOf(left, face), side, y, blockId, names);
+        return;
+      }
+      this.modelled(r, face, f, side, y, blockId);
+      return;
+    }
     // Cut the frontage into buildings 7 to 13 m wide, wall to wall.
     const segs: Seg[] = [];
     let s = 0;
@@ -977,6 +989,8 @@ class Builder {
       segs.push({ s0: s, s1: s + w, kind: special && s === 0 ? special : gap ? 'gap' : 'shop', floors, depth: Math.min(f.depth, rng.range(13, 20)), top: 0 });
       s += w;
     }
+    // The dorm (downtown2.ts) has the bank's lot, and the bank its corner shopfront: here too the old shops only use up their names.
+    if (special === 'bank' && !leftOf(r, 'w')) { for (const g of segs) if (g.kind === 'shop') this.shopName(blockId); return; }
     segs.forEach((g, j) => {
       if (g.kind === 'gap') { this.parking(cut(r, face, g.s0, g.s1, 0, f.depth), y, rng); return; }
       const openL = j === 0 || segs[j - 1].kind === 'gap', openR = j === segs.length - 1 || segs[j + 1].kind === 'gap';
@@ -987,13 +1001,13 @@ class Builder {
   }
 
   /** A Main St frontage filled with the Blender models: here only their collision and the signs on their fascias. */
-  private modelled(r: Rect, face: number, f: Frame, side: 'w' | 'e', y: number, blockId: number): void {
+  private modelled(r: Rect, face: number, f: Frame, side: 'w' | 'e', y: number, blockId: number, names?: string[]): void {
     const k = this.k;
     for (const p of this.ms!.row(f, side, y)) {
       k.solid(cut(r, face, p.s0, p.s1, 0, p.depth), y + p.d.top, y - 1);
       for (const [x0, x1, y0, y1] of p.d.signs) {
         const uw = (x1 - x0) * p.sx, sh = Math.min(0.78, y1 - y0 - 0.08), sw = Math.min(uw - 0.5, sh * 4.4);
-        k.signAt(f, (MainStreet.sOf(p, x0) + MainStreet.sOf(p, x1)) / 2, y + (y0 + y1) / 2 - sh / 2, sw, FASCIA_OUT * p.depth / p.d.D + 0.015, this.shopName(blockId), sh);
+        k.signAt(f, (MainStreet.sOf(p, x0) + MainStreet.sOf(p, x1)) / 2, y + (y0 + y1) / 2 - sh / 2, sw, FASCIA_OUT * p.depth / p.d.D + 0.015, names?.shift() ?? this.shopName(blockId), sh);
       }
     }
   }
@@ -2534,6 +2548,8 @@ export function buildMainlandBuildings(game: Game, mats: CityMaterials, parent: 
       cv.place('chb', l.x0, groundAt(l.x0 + l.W / 2, l.z - l.D / 2), l.z, 1, 0, 0, 1);
     }
   }
+  // The old post office, the hotel, the arts center and the dorm on Main St (downtown2.ts).
+  const d2 = TOWN2_ON && b.ms ? new Downtown2(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null) : null;
   makeCivicHero(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
   const lots = mainlandLots(plan);
   makeHouses(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
@@ -2546,8 +2562,8 @@ export function buildMainlandBuildings(game: Game, mats: CityMaterials, parent: 
   // No kit.finish() here: mainlandPlaces.ts draws the landmarks into the same batches and builds the meshes.
   const pd = new PardonsStore(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
   return {
-    update: () => { kit.update(); ms.update(); rf.update(); pd.update(); cv?.update(); civicHero?.update(); houses?.update(); },
-    setNight: (n: number) => { TOWN_NIGHT.value = n; kit.setNight(); ms.setNight(n); rf.setNight(n); pd.setNight(n); cv?.setNight(n); civicHero?.setNight(n); houses?.setNight(n); },
+    update: () => { kit.update(); ms.update(); rf.update(); pd.update(); d2?.update(); cv?.update(); civicHero?.update(); houses?.update(); },
+    setNight: (n: number) => { TOWN_NIGHT.value = n; kit.setNight(); ms.setNight(n); rf.setNight(n); pd.setNight(n); d2?.setNight(n); cv?.setNight(n); civicHero?.setNight(n); houses?.setNight(n); },
   };
 }
 

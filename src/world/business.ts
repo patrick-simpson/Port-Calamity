@@ -15,6 +15,7 @@ import { CATEGORIES, CATEGORY_NAME, DIRECTORY, type Category } from './directory
 import { GONE, mainlandLots, PLACE_FIX, type Door, type OLot } from './mainlandBuildings';
 import { CAMPUS_BUILDINGS } from './dithersPlan';
 import { CIVIC } from './civicAssets';
+import { NEW_DOORS } from './downtown2';
 import { HQ } from './speedscanHQ';
 import { CS } from './casinoSite';
 import { STREETS_NEW } from './streets';
@@ -214,7 +215,8 @@ export function places(plan: CityPlan, again = false): Place[] {
       push({ ...base, x: wx + nx * 2.5, z: wz + nz * 2.5, nx, nz, wx, wz, placed: true, sign: true, at: lo.osm ? 'footprint' : 'lot' });
       continue;
     }
-    const [nx, nz] = dirOf(b.face);
+    const [nx, nz] = dirOf(b.face), own = NEW_DOORS.get(name0);
+    if (own) { push({ ...base, ...own, nx, nz, placed: true, sign: true, at: 'lot' }); continue; }
     // Door along the frontage at the business's own position, kept clear of the corners.
     let dx: number, dz: number, wx: number, wz: number;
     if (b.face === 0 || b.face === 2) {

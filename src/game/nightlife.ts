@@ -16,6 +16,7 @@ import type { Game } from '../core/game';
 import type { Person } from '../core/api';
 import { places, type Place } from '../world/business';
 import { groundAt } from '../world/plan';
+import { TOWN2_ON } from '../world/downtown2';
 import { STREETS_NEW } from '../world/streets';
 import { buildRoom, neonTex, ROOM_Y, type FolkSpec, type Room, type SeatSpec } from '../world/nightRooms';
 import { BAND, CROWD, DARTS, VENUES, VENUE_IDS, bandPlays, dartScore, fmtOpen, openAt, type MenuItem, type VenueDef, type VenueId } from './nightData';
@@ -157,7 +158,10 @@ export class Nightlife {
     const pl = vn.place as Place, g = this.game;
     const group = new THREE.Group(); group.name = 'night-facade-' + vn.def.id;
     const gy = groundAt(pl.wx, pl.wz);
-    group.position.set(pl.wx + pl.nx * 0.09, gy, pl.wz + pl.nz * 0.09);
+    // The Side Door is the hotel's glass front (downtown2.ts): its windows light themselves, and only the neon hangs behind the glass line.
+    const own = TOWN2_ON && vn.def.id === 'diner', off = own ? -0.27 : 0.09;
+    if (own) group.position.set(pl.x - pl.nx * (2.5 - off), gy, pl.z - pl.nz * (2.5 - off));
+    else group.position.set(pl.wx + pl.nx * off, gy, pl.wz + pl.nz * off);
     group.rotation.y = Math.atan2(pl.nx, pl.nz);
     const warm = vn.def.id === 'diner';
     const win = (() => {
@@ -178,7 +182,8 @@ export class Nightlife {
       m.userData.k = k; mats.push(m);
       const mesh = new THREE.Mesh(quad, m); mesh.position.set(x, y, 0); mesh.scale.set(w, h, 1); mesh.renderOrder = 4; group.add(mesh);
     };
-    add(win, -3.2, 1.75, 2.1, 1.3, 1.5); add(win, 3.2, 1.75, 2.1, 1.3, 1.5); add(open, 1.7, 2.0, 0.95, 0.3, 1.5);
+    if (!own) { add(win, -3.2, 1.75, 2.1, 1.3, 1.5); add(win, 3.2, 1.75, 2.1, 1.3, 1.5); }
+    add(open, 1.7, 2.0, 0.95, 0.3, 1.5);
     // A pool of light on the pavement in front of the door.
     if (!this.spillTex) {
       const cv = document.createElement('canvas'); cv.width = cv.height = 64;
