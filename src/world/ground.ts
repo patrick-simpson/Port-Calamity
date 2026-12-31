@@ -2573,14 +2573,15 @@ class Ground implements WorldPart {
     const fall = FALL[sp], turned = (): number => (fall && rng.chance(FALL_SHARE) ? rng.pick(fall) : rng.pick(leaf));
     this.stood.push([sp, x, z]);
     // (Its dice are still rolled, or every tree after it would change.)
-    const hidesSign = Math.abs(x - ROAD_SIGN.x) < 8 && Math.abs(z - ROAD_SIGN.z) < 12;
+    const inTheWay = (Math.abs(x - ROAD_SIGN.x) < 8 && Math.abs(z - ROAD_SIGN.z) < 12)
+      || (x > PD.LOT.x0 - 7 && x < PD.YARD.x1 + 4 && z > PD.LOT.z0 && z < PD.YARD.z1 + 4);
     let tint = -1;
     // What reaches out over the ground, and the height of its middle: the patch of shade.
     let wide = 0, mid = 0, low = 1e9;
     const drops = this.leafy && sp !== 'palm' && sp !== 'cypress' && shape !== 'pine' && shape !== 'spruce' ? DROPS : 0;
     const blob = (dx: number, dy: number, dz: number, r: number, ry: number, hex: number): void => {
       if (tint < 0) tint = hex;
-      if (hidesSign) { rng.range(0, TAU); rng.range(0.9, 1.08); return; }
+      if (inTheWay) { rng.range(0, TAU); rng.range(0.9, 1.08); return; }
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
       this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, rng.range(0.9, 1.08), drops));
       wide = Math.max(wide, Math.hypot(dx, dz) * 0.6 + r); mid = Math.max(mid, dy); low = Math.min(low, dy - 0.5 * ry);
@@ -2634,7 +2635,7 @@ class Ground implements WorldPart {
       blob(ax * 2.1, th + 2.3 * k, az * 2.1, 2.4 * k, 1.9 * k, rng.pick(leaf));
       blob(-ax * 1.7, th + 3.3 * k, -az * 1.7, 2.2 * k, 1.8 * k, rng.pick(leaf));
     }
-    if (hidesSign) return;
+    if (inTheWay) return;
     if (sp !== 'palm') {
       // The trunk runs a little way into the canopy so no gap opens between them.
       // (A leafy lump is smaller at heart than the plain one, so there the trunk goes up to where the lowest is solid.)
