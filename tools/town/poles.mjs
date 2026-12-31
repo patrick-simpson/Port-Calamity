@@ -50,7 +50,7 @@ async function survey(q) {
       for (const [ax, az, bx, bz, r] of cuts) {
         if (Math.abs(ax - x) > 9 || Math.abs(az - z) > 9) continue;
         const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, u = l2 ? Math.max(0, Math.min(1.3, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
-        if (Math.hypot(ax + dx * u - x, az + dz * u - z) < r + R + 0.75) return 0;
+        if (Math.hypot(ax + dx * u - x, az + dz * u - z) < r + R + (r > 1 ? 1.5 : 0.75)) return 0; // a drive wants room to turn in
       }
       return 1;
     };

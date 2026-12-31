@@ -1307,14 +1307,28 @@ class Builder {
       return null;
     };
     /** Paving on the ground between u = ua..ub from q = qa (nearer the street) in to qb, in 3 m steps that follow the slope. */
-    const strip = (ua: number, ub: number, qa: number, qb: number, hex: number, hy?: (x: number, z: number) => number): void => {
-      const n = Math.max(1, Math.ceil((qb - qa) / 3)), Y = hy ?? ((x: number, z: number): number => groundAt(x, z) + 0.04);
+    const strip = (ua: number, ub: number, qa: number, qb: number, hex: number): void => {
+      const n = Math.max(1, Math.ceil((qb - qa) / 3)), Y = (x: number, z: number): number => groundAt(x, z) + 0.04;
       for (let i = 0; i < n; i++) {
         const q0 = qa + ((qb - qa) * i) / n, q1 = qa + ((qb - qa) * (i + 1)) / n;
         const A = loc(ua, q0), B = loc(ub, q0), Cc = loc(ub, q1), Dd = loc(ua, q1);
         const ya = Math.max(Y(A[0], A[1]), Y(B[0], B[1])), yb = Math.max(Y(Cc[0], Cc[1]), Y(Dd[0], Dd[1]));
         k.F.quad(A[0], ya, A[1], B[0], ya, B[1], Cc[0], yb, Cc[1], Dd[0], yb, Dd[1], hex, 0, 0, 1, 1, 1);
       }
+    };
+    /** A drive's way over the sidewalk: a slab from its back edge to the kerb, and there a short ramp down to the road in place of the kerb's face. */
+    const apron = (ua: number, ub: number, rd: [number, number, number], hex: number): void => {
+      if (!S) return;
+      // (reach() looks every 0.6 m: the kerb itself is somewhere in the last of those, and not at the same place on both hands where the street runs askew.)
+      const kerb = (u: number): number => { let a = rd[1] - 1.8, b = rd[1] + 1.2; for (let i = 0; i < 8; i++) { const m = (a + b) / 2, [x, z] = loc(u, -m); if (S.probe(x, z).kind === 'road') b = m; else a = m; } return a; };
+      const rear = (u: number): number => { let a = rd[0] - 0.7, b = rd[0] + 0.1; for (let i = 0; i < 6; i++) { const m = (a + b) / 2, [x, z] = loc(u, -m); if (S.probe(x, z).kind === 'walk') b = m; else a = m; } return -b; };
+      const ka = kerb(ua), kb = kerb(ub), hy = (u: number, q: number): number => { const [x, z] = loc(u, q), pr = S.probe(x, z); return (pr.kind === 'walk' ? pr.h : rd[2]) + 0.045; };
+      const P = (u: number, q: number, y: number): [number, number, number] => { const [x, z] = loc(u, q); return [x, y, z]; };
+      const road = (u: number, q: number): number => { const [x, z] = loc(u, q); return S.probe(x, z).h + 0.02; };
+      const ra = rear(ua), rb = rear(ub), A = P(ua, -ka, hy(ua, -ka)), B = P(ub, -kb, hy(ub, -kb)), a = P(ua, -ka - 0.45, road(ua, -ka - 0.45)), b = P(ub, -kb - 0.45, road(ub, -kb - 0.45));
+      k.F.quad(...A, ...B, ...P(ub, rb, hy(ub, rb)), ...P(ua, ra, hy(ua, ra)), hex, 0, 0, 1, 1, 1);
+      k.F.quad(...a, ...b, ...B, ...A, hex, 0, 0, 1, 1, 0.93);
+      for (const [t, f] of [[A, a], [B, b]] as const) { const g: [number, number, number] = [t[0], f[1] - 0.02, t[2]]; k.F.quad(...t, ...f, ...g, ...g, hex, 0, 0, 1, 1, 0.8); k.F.quad(...t, ...g, ...g, ...f, hex, 0, 0, 1, 1, 0.8); }
     };
     // (In under the steps: the far models' are shorter.)
     const qEnd = set - D.front - 0.4, rw = reach(doorU);
@@ -1333,7 +1347,7 @@ class Builder {
       const qd = qGar > 0 ? qGar + 0.3 : set + D.D * rng.range(0.45, 0.8), tar = rng.chance(0.5), rd = reach(ud);
       strip(ud - 1.5, ud + 1.5, -(rd ? rd[0] + 0.1 : 0.6), qd, tar ? 0x4c4d50 : 0xa59f92);
       // The apron: across the sidewalk to the kerb, a little wider than the drive.
-      if (rd && S && rd[1] > rd[0] + 0.5) strip(ud - 1.9, ud + 1.9, -rd[1] - 0.05, -rd[0] - 0.1, tar ? 0x595a5d : 0xb1ab9e, (x, z) => { const pr = S.probe(x, z); return (pr.kind === 'walk' ? pr.h : rd[2]) + 0.025; });
+      if (rd && S && rd[1] > rd[0] + 0.5) apron(ud - 1.9, ud + 1.9, rd, tar ? 0x595a5d : 0xb1ab9e);
       // A car in the drive, nose to the street or away from it.
       if (rng.chance(0.42)) {
         const qc = rng.range(3.3, 5.0) + 2.35, lim = qGar > 0 ? qGar - 0.3 : o.d - 0.4;
@@ -1359,7 +1373,7 @@ class Builder {
         if (!clear || this.game.plan.streets!.parking.some((p) => Math.abs(p.x - kx) + Math.abs(p.z - kz) < 5.5)) continue;
         const hex = o.cx * 7.3 - Math.floor(o.cx * 7.3) < 0.5 ? 0x4c4d50 : 0xa59f92;
         strip(u - h, u + h, -rd[0] - 0.1, set + D.D * 0.6, hex);
-        strip(u - h - 0.35, u + h + 0.35, -rd[1] - 0.05, -rd[0] - 0.1, hex === 0x4c4d50 ? 0x595a5d : 0xb1ab9e, (x, z) => { const pr = S.probe(x, z); return (pr.kind === 'walk' ? pr.h : rd[2]) + 0.025; });
+        apron(u - h - 0.35, u + h + 0.35, rd, hex === 0x4c4d50 ? 0x595a5d : 0xb1ab9e);
         ue = u; he = h;
         break;
       }
