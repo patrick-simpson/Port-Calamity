@@ -978,9 +978,8 @@ def main():
 
 
 # ── Pardon's Surplus & Salvage (`-- --store`): the big box on Second Thought Ave ──────────────────────────────
-# After the Waterville store of the surplus-and-salvage chain on Kennedy Memorial Drive (reference and numbers:
-# tools/briefs/tepid-reference.md, "The surplus store"). Writes public/models/pardons.glb (everything below) and
-# pardons_far.glb (pd_far alone, for phones and distance). src/world/pardonsStore.ts is the other half of the contract.
+# After a real surplus-and-salvage store (reference and numbers: tools/briefs/tepid-reference.md, "The surplus store"). Writes public/models/pardons.glb (everything below) and
+# pardons_far.glb with its picture pardons_out_lo.webp (for phones, from afar). src/world/pardonsStore.ts is the other half of the contract.
 #
 # Frame: x along the storefront from the east end (0) to the west end (SW), left to right as seen from the lot;
 # y up from the store floor (= the lot); z out of the front wall toward the lot (front wall z = 0, back wall z = -SD).
@@ -988,13 +987,14 @@ def main():
 #   pd_ext pd_cmu pd_glass pd_dock   the outside: pardons_out.py (its header says what each holds). Door openings stay empty.
 #   pd_int    interior shell with its light already in the vertex colour (walls, soffit, columns, checkouts, desk)
 #   pd_floor  floor (the game tiles it), pd_ceil ceiling (the game draws the tile grid), pd_lights the lamp lenses
-#   pd_far    the far box; pd_sign the road sign, pd_corral a cart corral, pd_lamp a lot light (origin at its base)
+#   pd_sign pd_corral pd_lamp pd_lens   the lot's things, and in pardons_far.glb everything again for phones far off: pardons_lot.py
 SW, SD, SH, SEW, SBZ, SEH, SCH = 82.0, 62.0, 6.8, 23.0, 1.6, 8.8, 4.3
 S_WHITE, S_RED, S_REDD, S_CMU, S_COPE, S_ROOF = 0xf1f0eb, 0xcc2229, 0x5e1114, 0xb4b6b3, 0x8e908f, 0x3b3e42
 S_BRONZE, S_CONC = 0x2e2a26, 0xc9c6be
 S_DOORS = [(3.5, 6.5), (16.5, 19.5)]           # entrance openings in the storefront, x0..x1 (two leaves each)
 # Every part the game asks for by name: one that is missing is not drawn, and nothing says so.
-STORE_PARTS = 'pd_ext pd_cmu pd_glass pd_dock pd_int pd_floor pd_ceil pd_lights pd_far pd_sign pd_corral pd_lamp pd_lens'.split()
+STORE_PARTS = 'pd_ext pd_cmu pd_glass pd_dock pd_int pd_floor pd_ceil pd_lights pd_sign pd_corral pd_lamp pd_lens'.split()
+FAR_PARTS = 'pd_far pd_sign_f pd_corral_f pd_lamp_f'.split()
 S_LANES = [27.0 + 3.6 * k for k in range(8)]   # checkout counters, west edge x
 
 
@@ -1043,7 +1043,7 @@ def wall_z(m, z, x0, x1, bands, nz):
 
 
 def store_build():
-    it, fl, ce, li, far = Mesh(), Mesh(), Mesh(), Mesh(), Mesh()
+    it, fl, ce, li = Mesh(), Mesh(), Mesh(), Mesh()
     # (The outside, walls, roof, front, glass, walk and dock, is in pardons_out.py.)
     STR, Z, gx0, gx1 = (2.35, 2.7), SBZ, 0.6, SEW - 0.6
     # ── Interior shell. Light baked as a gentle fall-off up the walls (fluorescent rows, even light).
@@ -1117,52 +1117,7 @@ def store_build():
         for zz in (-2.4, -6.4):
             x = 62 + k * 3
             li.face([(x - 0.3, SCH - 0.01, zz - 0.6), (x + 0.3, SCH - 0.01, zz - 0.6), (x + 0.3, SCH - 0.01, zz + 0.6), (x - 0.3, SCH - 0.01, zz + 0.6)], 0xffffff, 0.0, (0, -1, 0))
-    # ── Far: the outline and the colours that read from a distance.
-    far.box(0, SW, 0, SH, -SD, 0, S_CMU, skip='b')
-    far.box(0, SEW, 0, SEH, -2, Z, S_WHITE, skip='b')
-    far.box(-0.05, SEW + 0.05, SEH - 0.38, SEH, -2, Z + 0.05, S_RED, skip='bk')
-    far.box(-0.05, SEW + 0.05, 3.85, 4.45, -1, Z + 0.05, S_RED, skip='bkt')
-    far.box(SEW, SW + 0.03, STR[0], STR[1], -SD - 0.03, 0.03, S_RED, skip='bklt')
-    far.face([(0.6, 0.1, Z + 0.02), (SEW - 0.6, 0.1, Z + 0.02), (SEW - 0.6, 3.7, Z + 0.02), (0.6, 3.7, Z + 0.02)], 0x23292d, 0.0, (0, 0, 1))
-    text_into(far, "PARDON'S", 2.3, 20.0, lambda x, y, z: (SEW / 2 + x, 6.25 + y, Z + 0.06 + z * 0.3), S_RED, S_REDD, 0.04, 1)
-    return dict(pd_int=it, pd_floor=fl, pd_ceil=ce, pd_lights=li, pd_far=far)
-
-
-def store_props():
-    sign, cor, lamp = Mesh(), Mesh(), Mesh()
-    # Road sign: two steel posts, a white cabinet with the name both ways, the red band, a reader board.
-    for px in (-1.7, 1.7): sign.box(px - 0.17, px + 0.17, 0, 9.4, -0.17, 0.17, 0x6d7177, skip='b')
-    sign.box(-2.9, 2.9, 0, 0.6, -0.6, 0.6, 0x8c8a85, skip='b')
-    sign.box(-2.8, 2.8, 6.3, 9.2, -0.35, 0.35, S_WHITE, skip='b')
-    sign.box(-2.85, 2.85, 9.2, 9.35, -0.4, 0.4, S_RED, skip='b')
-    sign.box(-2.8, 2.8, 6.3, 7.0, -0.37, 0.37, S_RED, skip='tb')
-    for sgn in (1, -1):
-        text_into(sign, "PARDON'S", 1.25, 5.2, lambda x, y, z, s=sgn: (s * x, 8.05 + y, s * (0.37 + z * 0.4)), S_RED, S_REDD, 0.03)
-        text_into(sign, "SURPLUS & SALVAGE", 0.36, 4.8, lambda x, y, z, s=sgn: (s * x, 6.65 + y, s * (0.385 + z * 0.2)), S_WHITE, S_WHITE, 0.01)
-        text_into(sign, "NEW STUFF EVERY DAY", 0.34, 4.4, lambda x, y, z, s=sgn: (s * x, 5.35 + y, s * (0.24 + z * 0.2)), 0x1d1d1f, 0x1d1d1f, 0.01)
-        text_into(sign, "PRICES YOU WONT REGRET", 0.3, 4.4, lambda x, y, z, s=sgn: (s * x, 4.75 + y, s * (0.24 + z * 0.2)), 0x1d1d1f, 0x1d1d1f, 0.01)
-    sign.box(-2.5, 2.5, 4.3, 5.8, -0.22, 0.22, 0xf4f4f0, skip='b')
-    sign.box(-2.55, 2.55, 5.8, 5.9, -0.25, 0.25, 0x3a3c40, skip='b')
-    sign.box(-2.55, 2.55, 4.2, 4.3, -0.25, 0.25, 0x3a3c40)
-    # Cart corral: galvanised pipe, 6 m long, 1.3 m wide, open at z = +3, a sign at the closed end.
-    G = 0xa9aeb2
-    for px in (-0.65, 0.65):
-        for py in (0.45, 1.0): cor.box(px - 0.03, px + 0.03, py - 0.03, py + 0.03, -3, 3, G)
-        for pz in (-3, -1, 1, 3): cor.box(px - 0.03, px + 0.03, 0, 1.0, pz - 0.03, pz + 0.03, G, skip='b')
-    for py in (0.45, 1.0): cor.box(-0.65, 0.65, py - 0.03, py + 0.03, -3.03, -2.97, G)
-    cor.box(-0.03, 0.03, 1.0, 2.1, -3.03, -2.97, G, skip='b')
-    cor.box(-0.45, 0.45, 1.55, 2.15, -3.0, -2.98, S_WHITE)
-    cor.box(-0.45, 0.45, 1.95, 2.15, -3.0, -2.975, S_RED, skip='k')
-    text_into(cor, "PARDON'S", 0.13, 0.8, lambda x, y, z: (x, 2.05 + y, -2.97 + z * 0.1), S_WHITE, S_WHITE, 0.005)
-    text_into(cor, "RETURN CARTS HERE", 0.1, 0.8, lambda x, y, z: (x, 1.72 + y, -2.97 + z * 0.1), S_RED, S_RED, 0.005)
-    # Lot light: square steel pole, 10 m, two shoebox heads.
-    lamp.box(-0.11, 0.11, 0, 10.0, -0.11, 0.11, 0x55595d, skip='b')
-    lamp.box(-0.35, 0.35, 0, 0.7, -0.35, 0.35, 0xa7a49d, skip='b')
-    lamp.box(-1.0, 1.0, 9.85, 9.97, -0.05, 0.05, 0x55595d)
-    for hx in (-1.25, 1.25): lamp.box(hx - 0.45, hx + 0.45, 9.8, 10.05, -0.28, 0.28, 0x2f3134, skip='b')
-    lens = Mesh()
-    for hx in (-1.25, 1.25): lens.face([(hx - 0.4, 9.79, -0.24), (hx + 0.4, 9.79, -0.24), (hx + 0.4, 9.79, 0.24), (hx - 0.4, 9.79, 0.24)], 0xffffff, 0.0, (0, -1, 0))
-    return dict(pd_sign=sign, pd_corral=cor, pd_lamp=lamp, pd_lens=lens)
+    return dict(pd_int=it, pd_floor=fl, pd_ceil=ce, pd_lights=li)
 
 
 def store_main():
@@ -1170,22 +1125,23 @@ def store_main():
     coll = bpy.context.scene.collection
     os.makedirs(OUT, exist_ok=True)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import pardons_out
+    import pardons_out, pardons_lot
     obs, stats = pardons_out.objects(_font(), coll)
-    parts = store_build(); parts.update(store_props())
-    for name, m in parts.items():
+    more, tris = pardons_lot.objects(_font(), coll); obs.update(more); stats.update(tris)
+    for name, m in store_build().items():
         obs[name] = m.to_object(name, coll); stats[name] = len(m.f)
         try: bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=1)
         except Exception: pass
-    for name in ('pd_int', 'pd_far', 'pd_sign', 'pd_corral', 'pd_lamp'): vertex_ao(obs[name], rays=10)
+    vertex_ao(obs['pd_int'], rays=10)
     out = {'faces': stats}
-    missing = [n for n in STORE_PARTS if n not in obs]
+    missing = [n for n in STORE_PARTS + FAR_PARTS if n not in obs]
     if missing: raise SystemExit('missing parts: ' + ', '.join(missing))
     if '--no-export' not in FLAGS:
-        out['pardons_kB'] = export([o for n, o in obs.items() if n != 'pd_far'], os.path.join(OUT, 'pardons.glb'))
-        out['far_kB'] = export([obs['pd_far']], os.path.join(OUT, 'pardons_far.glb'))
+        out['pardons_kB'] = export([obs[n] for n in STORE_PARTS], os.path.join(OUT, 'pardons.glb'))
+        out['far_kB'] = export([obs[n] for n in FAR_PARTS], os.path.join(OUT, 'pardons_far.glb'))
+        pardons_lot.picture(obs, coll, os.path.join(OUT, 'pardons_out_lo.webp'))
     obs['pd_sign'].location = (20, 30, 0); obs['pd_corral'].location = (40, 20, 0); obs['pd_lamp'].location = (50, 20, 0)
-    obs['pd_far'].location = (0, 0, -30)
+    for i, n in enumerate(FAR_PARTS): obs[n].location = (i * 95 - 95 * (i > 0), 0, -30)
     if os.environ.get('BLD_SAVE'): bpy.ops.wm.save_as_mainfile(filepath=os.environ['BLD_SAVE'])
     print('BLD_STATS ' + json.dumps(out))
 

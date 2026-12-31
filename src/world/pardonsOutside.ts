@@ -9,13 +9,14 @@
 
 import * as THREE from 'three';
 import { URB } from './urbanDetail';
-import { PD } from './pardonsSite';
+import { SNOW_U } from './snowCover';
+import { CORRALS, LOT_LAMPS, PD, ROAD_SIGN } from './pardonsSite';
 
 const HEAD_V = '#include <common>\nvarying vec3 vP; varying vec3 vQ;';
 const BODY_V = '#include <begin_vertex>\nvP = position; vQ = normal;';
 const HEAD_F = /* glsl */ `#include <common>
 varying vec3 vP; varying vec3 vQ;
-uniform sampler2D uSheet; uniform float uNight;
+uniform sampler2D uSheet; uniform float uNight; uniform vec2 uSnowAt;
 float pHash( float a, float b ) { return fract( sin( a * 127.1 + b * 311.7 ) * 43758.5453 ); }
 float pLine( float d, float w, float f ) { return ( 1.0 - smoothstep( w, w + f, d ) ) * min( 1.0, 2.0 * w / f ); }
 float pNear( float x, float per ) { return abs( fract( x / per + 0.5 ) - 0.5 ) * per; }`;
@@ -27,7 +28,7 @@ normal = normalize( normal + ( viewMatrix * vec4( - oB.x, oB.y, - oB.z, 0.0 ) ).
 
 const OUT_F = /* glsl */ `#include <color_fragment>
 diffuseColor.a = 1.0;
-float fin = floor( vColor.a * 16.0 + 0.5 ), oR = 0.85, oM = 0.0, day = 1.0 - uNight;
+float fin = floor( vColor.a * 16.0 + 0.5 ), oR = 0.85, oM = 0.0, day = 1.0 - uNight, pdSnow = 1.0;
 vec3 oE = vec3( 0.0 ), oB = vec3( 0.0 ), aN = abs( vQ );
 bool flatOn = aN.y > 0.7, side = aN.x > aN.z;
 vec2 q = flatOn ? vP.xz : side ? vP.zy : vP.xy, fq = max( fwidth( q ), vec2( 1e-4 ) );
@@ -80,9 +81,14 @@ if ( fin == 1.0 ) {
   diffuseColor.rgb *= ( 1.0 - 0.45 * t ) * mix( 1.0, 0.72, smoothstep( 0.5, 0.78, s1.a ) ) * ( 0.88 + 0.26 * s2.b );
   diffuseColor.rgb *= mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.97, 1.0, 1.02 ), s2.a );
   // Every post stands in its own bit of shade; trailers leave their tyres in front of each door.
-  if ( vP.z > 4.9 && vP.x < 22.6 ) diffuseColor.rgb *= 1.0 - 0.5 * smoothstep( 0.34, 0.13, length( vec2( pNear( vP.x - 1.1, 2.08 ), vP.z - 5.3 ) ) );
+  if ( vP.z > 4.9 && vP.z < 6.0 && vP.x < 22.6 ) diffuseColor.rgb *= 1.0 - 0.5 * smoothstep( 0.34, 0.13, length( vec2( pNear( vP.x - 1.1, 2.08 ), vP.z - 5.3 ) ) );
   if ( vP.z < - 64.6 && flatOn ) diffuseColor.rgb *= 1.0 - 0.34 * smoothstep( 0.36, 0.1, abs( abs( pNear( vP.x - 59.0 + 0.12 * s1.a, 6.0 ) ) - 0.95 ) ) * float( abs( vP.x - 65.0 ) < 8.5 ) * ( 0.4 + s2.a );
   oR = 0.94 - 0.12 * s1.a;
+  if ( flatOn && vP.y < 0.2 ) {
+    // Shovelled and salted: wet, with what the shovel missed; nothing at all under the canopy.
+    pdSnow = 0.45 * smoothstep( 0.55, 0.75, 0.6 * s1.a + 0.4 * s2.a ) * step( 0.0, max( vP.z - 3.0, max( vP.x - 23.05, - vP.x ) ) );
+    float w = smoothstep( 0.02, 0.3, uSnowAt.x ); diffuseColor.rgb *= 1.0 - 0.34 * w; oR *= 1.0 - 0.45 * w;
+  }
   if ( flatOn ) oB.xz = ( s2.rg - 0.5 ) * 0.55 * smoothstep( 0.02, 0.004, max( fq.x, fq.y ) );
 } else if ( fin == 6.0 ) {
   oM = 0.6; oR = 0.34 + 0.16 * s1.a;
@@ -108,14 +114,26 @@ if ( fin == 1.0 ) {
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.045, 0.04, 0.04 ), 0.6 * hit );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.36, 0.34 ), 0.3 * smoothstep( 0.6, 0.78, s1.a ) );
   diffuseColor.rgb *= 1.0 - 0.45 * smoothstep( 0.3, 0.0, vP.y - 0.03 );
-  oR = 0.42 + 0.3 * s2.a; oE = diffuseColor.rgb * ( 0.05 * day + ( vP.z > 2.0 ? 0.2 - 0.3 * vQ.z : 0.0 ) * uNight );
+  oR = 0.42 + 0.3 * s2.a; oE = diffuseColor.rgb * ( 0.05 * day + ( vP.z > 2.0 ? 0.24 - 0.17 * vQ.z : 0.0 ) * uNight );
 } else if ( fin == 12.0 ) {
+  pdSnow = 0.0;
   vec2 c = fract( q / 0.06 ) - 0.5; float d = length( c ), fade = smoothstep( 0.03, 0.008, max( fq.x, fq.y ) ), cap = smoothstep( 0.3, 0.22, d ) * fade;
   diffuseColor.rgb *= ( 0.78 + 0.3 * cap ) * ( 0.75 + 0.4 * s1.a ); oB.xz = c * 1.6 * smoothstep( 0.1, 0.2, d ) * cap; oR = 0.8;
 } else if ( fin == 13.0 ) {
   float f = ( flatOn ? fq.y : fq.y ) / 0.11, fade = smoothstep( 0.7, 0.2, f ), w = fract( q.y / 0.11 );
   float dark = smoothstep( 0.55, 0.75, w ) * ( 1.0 - smoothstep( 0.96, 1.0, w ) );
   diffuseColor.rgb *= mix( 0.78, mix( 1.04, 0.22, dark ), fade ) * ( 0.88 + 0.2 * s1.a ); oB.y = - 0.35 * ( 1.0 - dark ) * fade; oR = 0.55; oM = 0.2;
+} else if ( fin == 14.0 ) {
+  // The road sign's plastic faces, a row of tubes behind them: brighter down each tube, dull at the ends, a little road dirt.
+  float z = vP.z - ${(PD.ZF - ROAD_SIGN.z).toFixed(1)};
+  diffuseColor.rgb *= 0.93 + 0.1 * s1.a;
+  oR = 0.24; oE = diffuseColor.rgb * ( 0.12 * day + uNight * ( 0.72 + 0.16 * cos( z * 10.5 ) ) * smoothstep( 3.1, 2.3, abs( z ) ) );
+} else if ( fin == 15.0 ) {
+  // Painted steel out in the weather: chalky, chipped, rust creeping up from the bolts.
+  float chip = smoothstep( 0.66, 0.74, s2.a ) * smoothstep( 1.5, 0.75, vP.y );
+  diffuseColor.rgb *= 0.86 + 0.3 * s1.a;
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.17, 0.075, 0.035 ) * ( 0.6 + 0.8 * s1.a ), 0.75 * chip );
+  oR = 0.5 + 0.2 * s1.a;
 } else {
   diffuseColor.rgb *= 0.9 + 0.2 * s1.a;
   // The canopy's underside has its own lights thrown back at it off the walk.
@@ -171,9 +189,10 @@ export interface OutU { uSheet: { value: THREE.Texture }; uNight: { value: numbe
 
 /** The painted, poured and galvanised parts ('out': pd_ext, pd_dock), or the block walls ('block': pd_cmu). */
 export function outside(kind: 'out' | 'block', m: THREE.MeshStandardMaterial, u: OutU, lite: boolean): THREE.MeshStandardMaterial {
-  if (lite) m.defines = { ...(m.defines ?? {}), LITE: '' };
+  // (SNOW_SCALE: snowCover.ts asks it how much snow a pixel keeps.)
+  m.defines = { ...(m.defines ?? {}), ...(lite ? { LITE: '' } : {}), ...(kind === 'out' ? { SNOW_SCALE: 'pdSnow' } : {}) };
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uSheet: u.uSheet, uNight: u.uNight }, kind === 'out' ? { uHalo: u.uHalo } : { uBlock: u.uBlock });
+    Object.assign(sh.uniforms, { uSheet: u.uSheet, uNight: u.uNight, uSnowAt: SNOW_U }, kind === 'out' ? { uHalo: u.uHalo } : { uBlock: u.uBlock });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', HEAD_V).replace('#include <begin_vertex>', BODY_V);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', HEAD_F + (kind === 'out' ? '\nuniform sampler2D uHalo;' : '\nuniform sampler2D uBlock;'))
       .replace('#include <color_fragment>', kind === 'out' ? OUT_F : BLOCK_F)
@@ -274,20 +293,28 @@ export function halo(ext: THREE.BufferGeometry): THREE.CanvasTexture {
   return t;
 }
 
-// ── The small words: one sheet, drawn here, for the front, the doors and the dock ──────────────────────────────
+// ── The small words: one sheet, drawn here, for the front, the doors, the dock and the lot ─────────────────────
 const HEAD = "'Big Shoulders Display', Impact, sans-serif", SANS = "'Barlow Semi Condensed', Arial, sans-serif";
 const SHEET_W = 1024, SHEET_H = 512;
-/** Sheet square (px) -> a place on the store: middle x, y, z, height in metres, and the way it faces (+1 the lot, -1 the back). */
-type Sign = [px: number, py: number, w: number, h: number, x: number, y: number, z: number, tall: number, face: 1 | -1];
+/** Sheet square (px) -> a place on the store: middle x, y, z, height in metres, the way it faces in quarter turns (0 the lot, 1 west, 2 the back, 3 east), and how much it is lit (0..1). */
+type Sign = [px: number, py: number, w: number, h: number, x: number, y: number, z: number, tall: number, turn: number, lit: number];
 const FRONT = PD.SBZ + 1.4, PANE = PD.SBZ - 0.044, DOCK = -PD.SD - 2.6;
 const SIGNS: Sign[] = [
-  [0, 0, 1024, 108, PD.SEW / 2, 4.145, FRONT + 0.006, 0.42, 1],
-  [0, 112, 200, 250, 7.35, 1.52, PANE, 0.62, 1], [0, 112, 200, 250, 15.65, 1.52, PANE, 0.62, 1],
-  [208, 112, 240, 56, 5.0, 2.72, PANE, 0.2, 1], [208, 172, 240, 56, 18.0, 2.72, PANE, 0.2, 1],
-  [456, 112, 120, 156, 9.05, 1.62, PANE, 0.3, 1], [584, 112, 120, 156, 9.32, 1.56, PANE, 0.3, 1], [712, 112, 156, 120, 20.2, 1.6, PANE, 0.24, 1],
-  [208, 236, 80, 100, 56.65, 3.3, DOCK - 0.012, 0.55, -1], [292, 236, 80, 100, 62.65, 3.3, DOCK - 0.012, 0.55, -1], [376, 236, 80, 100, 68.65, 3.3, DOCK - 0.012, 0.55, -1],
-  [876, 112, 148, 100, 77.75, 2.85, DOCK - 0.012, 0.3, -1], [876, 216, 148, 60, 61.5, 1.66, 0.038, 0.12, 1],
+  [0, 0, 1024, 108, PD.SEW / 2, 4.145, FRONT + 0.006, 0.42, 0, 1],
+  [0, 112, 200, 250, 7.35, 1.52, PANE, 0.62, 0, 1], [0, 112, 200, 250, 15.65, 1.52, PANE, 0.62, 0, 1],
+  [208, 112, 240, 56, 5.0, 2.72, PANE, 0.2, 0, 1], [208, 172, 240, 56, 18.0, 2.72, PANE, 0.2, 0, 1],
+  [456, 112, 120, 156, 9.05, 1.62, PANE, 0.3, 0, 1], [584, 112, 120, 156, 9.32, 1.56, PANE, 0.3, 0, 1], [712, 112, 156, 120, 20.2, 1.6, PANE, 0.24, 0, 1],
+  [208, 236, 80, 100, 56.65, 3.3, DOCK - 0.012, 0.55, 2, 0], [292, 236, 80, 100, 62.65, 3.3, DOCK - 0.012, 0.55, 2, 0], [376, 236, 80, 100, 68.65, 3.3, DOCK - 0.012, 0.55, 2, 0],
+  [876, 112, 148, 100, 77.75, 2.85, DOCK - 0.012, 0.3, 2, 0], [876, 216, 148, 60, 61.5, 1.66, 0.038, 0.12, 0, 0],
 ];
+{ // Out in the lot: the road sign's two sides, both sides of each corral's sign, a letter on every lamp (a row each).
+  const rx = PD.XE - ROAD_SIGN.x, rz = PD.ZF - ROAD_SIGN.z;
+  for (const s of [1, -1]) {
+    SIGNS.push([0, 0, 1024, 108, rx + s * 0.312, 6.74, rz, 0.44, 2 - s, 1], [s > 0 ? 0 : 512, 368, 508, 140, rx + s * 0.25, 5.04, rz, 1.3, 2 - s, 1]);
+    for (const q of CORRALS) SIGNS.push([456, 280, 120, 80, PD.XE - q.x + q.open * (s > 0 ? 2.936 : 2.959), 1.84, PD.ZF - q.z, 0.6, 2 + s * q.open, 0.1]);
+    LOT_LAMPS.forEach(([x, z], i) => SIGNS.push([584 + 44 * Math.floor(i / 2), 280, 40, 40, PD.XE - x, 3.1, PD.ZF - z + s * 0.1, 0.46, 1 - s, 0.1]));
+  }
+}
 
 function drawWords(c: CanvasRenderingContext2D): void {
   const say = (s: string, x: number, y: number, size: number, font: string, weight: number, col: string, max = 1e9, align: CanvasTextAlign = 'center') => {
@@ -314,30 +341,45 @@ function drawWords(c: CanvasRenderingContext2D): void {
   const plate = (x: number, y: number, w: number, h: number, bg: string, lines: [string, number, number][]) => { c.fillStyle = bg; c.fillRect(x, y, w, h); c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 2; c.strokeRect(x + 4, y + 4, w - 8, h - 8); for (const [s, at, size] of lines) say(s, x + w / 2, y + at, size, SANS, 600, '#f6f4ee', w - 18); };
   plate(876, 112, 148, 100, '#1f3f74', [['RECEIVING', 32, 28], ['Ring once.', 60, 20], ['We heard you.', 80, 20]]);
   plate(876, 216, 148, 60, '#2a2d30', [['STAFF ONLY', 31, 26]]);
+  c.fillStyle = '#eceae2'; c.fillRect(456, 280, 120, 80); c.fillStyle = '#b3222a'; c.fillRect(456, 280, 120, 6); c.fillRect(456, 354, 120, 6);
+  say('CARTS', 516, 308, 38, HEAD, 900, '#b3222a', 108); say('GO HERE', 516, 338, 26, HEAD, 900, '#2a2b2d', 108);
+  ['A', 'B', 'C', 'D'].forEach((s, i) => { c.fillStyle = '#1f3f74'; c.fillRect(584 + i * 44, 280, 40, 40); say(s, 604 + i * 44, 302, 36, HEAD, 900, '#f4f2ea'); });
+  // The message board: loose letters on three tracks, put up by hand, some from another set.
+  [['NEW STUFF EVERY DAY', "PRICES YOU WON'T REGRET"], ['WE BOUGHT TOO MANY', 'COME GET YOURS']].forEach((lines, b) => {
+    const x0 = b * 512, r = (n: number): number => { const v = Math.sin(n * 91.7 + b * 13) * 4375.5; return v - Math.floor(v); };
+    c.fillStyle = 'rgba(90,88,80,0.35)'; for (const y of [370, 434, 442, 506]) c.fillRect(x0, y, 508, 2);
+    lines.forEach((s, l) => {
+      c.font = `900 58px ${HEAD}`; const gap = 3, k = Math.min(1, 484 / (c.measureText(s).width + gap * s.length));
+      let x = x0 + 254 - k * (c.measureText(s).width + gap * s.length) / 2;
+      [...s].forEach((ch, i) => {
+        const w = c.measureText(ch).width; c.save(); c.translate(x + k * w / 2, 403 + l * 72 + 2 * r(i + l * 40)); c.rotate((r(i + 7 + l * 40) - 0.5) * 0.035); c.scale(k, 1);
+        say(ch, 0, 0, 58, HEAD, 900, r(i + 90 + l * 40) > 0.9 ? '#a8202a' : '#1b1c1e'); c.restore(); x += k * (w + gap);
+      });
+    });
+  });
 }
 
-/** Every small sign outside, in one draw. `u.uNight` lights the ones on the canopy and the glass. */
+/** Every small sign outside, in one draw. night() lights the ones that have a lamp behind them. */
 export function words(anisotropy: number): { mesh: THREE.Mesh; night: (n: number) => void } {
   const cv = document.createElement('canvas'); cv.width = SHEET_W; cv.height = SHEET_H;
   const c = cv.getContext('2d')!; drawWords(c);
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = anisotropy;
   // (The sheet is drawn at once with whatever letters are there, and again when the game's own have come.)
   void Promise.all([document.fonts.load(`900 40px ${HEAD}`), document.fonts.load(`600 20px ${SANS}`), document.fonts.load(`500 20px ${SANS}`)]).then(() => { drawWords(c); t.needsUpdate = true; }, () => { /* as it is */ });
-  const pos: number[] = [], uv: number[] = [], nor: number[] = [], idx: number[] = [];
-  for (const [px, py, w, h, x, y, z, tall, face] of SIGNS) {
-    const wide = tall * w / h / 2 * face, i = pos.length / 3;
-    pos.push(x - wide, y - tall / 2, z, x + wide, y - tall / 2, z, x + wide, y + tall / 2, z, x - wide, y + tall / 2, z);
+  const pos: number[] = [], uv: number[] = [], nor: number[] = [], idx: number[] = [], glow: number[] = [];
+  for (const [px, py, w, h, x, y, z, tall, turn, lit] of SIGNS) {
+    const a = turn * Math.PI / 2, wide = tall * w / h / 2, dx = wide * Math.cos(a), dz = -wide * Math.sin(a), i = pos.length / 3;
+    pos.push(x - dx, y - tall / 2, z - dz, x + dx, y - tall / 2, z + dz, x + dx, y + tall / 2, z + dz, x - dx, y + tall / 2, z - dz);
     const u0 = px / SHEET_W, u1 = (px + w) / SHEET_W, v1 = 1 - py / SHEET_H, v0 = 1 - (py + h) / SHEET_H;
     uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
-    for (let k = 0; k < 4; k++) nor.push(0, 0, face);
+    for (let k = 0; k < 4; k++) { nor.push(Math.sin(a), 0, Math.cos(a)); glow.push(lit); }
     idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aLit', new THREE.Float32BufferAttribute(glow, 1)); g.setIndex(idx);
   const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.16, roughness: 0.6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  // (Not the ones behind the store: those are plain plates on the wall.)
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = step( 1.0, position.z );');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aLit; varying float vLit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = aLit;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLit;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vLit;');
   };
   m.customProgramCacheKey = () => 'pd-words';

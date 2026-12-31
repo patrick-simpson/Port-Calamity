@@ -715,10 +715,13 @@ export class PardonsStock {
       this.exterior.add(im);
       return im;
     });
+    this.lotMs = ms;
     this.lotAt = ms.map((m) => [PD.XE - m.elements[12], PD.ZF - m.elements[14]]);
   }
   private lotIm: THREE.InstancedMesh[] = [];
   private lotAt: [number, number][] = [];
+  private lotMs: THREE.Matrix4[] = [];
+  private lotNear = 0;
 
   /** Shoppers on the aisles and at the checkouts, cashiers, and one or two going in and out of the doors. */
   private people(s: StockFile): void {
@@ -777,7 +780,15 @@ export class PardonsStock {
   update(dt: number, shown: boolean, cx = 0, cz = 0, px = 1e9, pz = 1e9): void {
     this.nearDoors.length = 0;
     if (shown) this.lod(cx, cz);
-    if (this.lotIm.length) { const close = this.lotAt.some(([x, z]) => Math.hypot(x - cx, z - cz) < (this.low ? 12 : 20)); this.lotIm[0].visible = close; this.lotIm[1].visible = !close; }
+    if (this.lotIm.length) {
+      // Each cart in the lot by itself: the full one within a few steps, the plain one from there on.
+      let near = 0;
+      this.lotAt.forEach(([x, z], i) => { if (Math.hypot(x - cx, z - cz) < (this.low ? 12 : 20)) near |= 1 << i; });
+      if (near !== this.lotNear) {
+        this.lotNear = near;
+        this.lotIm.forEach((im, k) => { let n = 0; this.lotMs.forEach((m, i) => { if ((near >> i & 1) === 1 - k) im.setMatrixAt(n++, m); }); im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; });
+      }
+    }
     const r = this.r;
     for (const s of this.shoppers) {
       s.p.visible = (shown || s.kind === 'door') && s.st !== 'away';

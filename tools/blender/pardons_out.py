@@ -10,6 +10,7 @@
 # every corner (rays, for that corner) is multiplied into its colour. The colour's ALPHA is a finish, in sixteenths,
 # read by src/world/pardonsOutside.ts (keep the two lists the same):
 MATTE, PANEL, LETTER, LIGHT, LAMP, CONCRETE, BRONZE, ROOF, RIB, GALV, RUBBER, SLEEVE, DOMES, LOUVRE = range(14)
+# (14 and 15, a sign's lit face and painted posts, are in pardons_lot.py.)
 # On pd_cmu: 1.0 the store's walls (the red stripe is painted on them), 0.75 the raised parapet, 0.5 the dock's (no stripe).
 
 import bpy, random
@@ -182,12 +183,12 @@ def shader_of(shapes, rays=56, reach=2.6, floor=0.34):
     return shade
 
 
-def letters(s, word, height, maxw, cx, cy, z, depth, face, side, font):
+def letters(s, word, height, maxw, cx, cy, z, depth, face, side, font, res=3, ease=0.014):
     """Cut letters standing off the wall: a flat face, a small eased edge, dark sides. Nothing at the back."""
     cu = bpy.data.curves.new('txt', 'FONT'); cu.body = word
     if font: cu.font = font
-    ez = 0.014
-    cu.size = 1.0; cu.resolution_u = 3; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'
+    ez = ease
+    cu.size = 1.0; cu.resolution_u = res; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'
     ob = bpy.data.objects.new('txt', cu); bpy.context.scene.collection.objects.link(ob)
 
     def shape():

@@ -5,8 +5,8 @@
 // carts, shoppers and cashiers; the stock is drawn only from inside or right at the glass.
 //
 // Loaded through the download queue only once the mainland is wanted, like Main St's models:
-//   high / medium: models/pardons.glb (exterior, interior, props); low (phones): models/pardons_far.glb alone, a closed
-//   box, until somebody comes up to the doors (OPEN_AT): then the same files as the others, with every shelf drawn as its
+//   high / medium: models/pardons.glb (exterior, interior, props); low (phones): models/pardons_far.glb and its picture, a
+//   closed box, until somebody comes up to the doors (OPEN_AT): then the same files as the others, with every shelf drawn as its
 //   far cards, fewer shoppers and a smaller packaging picture. From the lot's far side the plain box is drawn again.
 // Collision, the lot's paint and the shadow box exist from the start, so the store is solid before it is drawn.
 // The interior is drawn only with the camera inside or close in front of the glass; its light is in its vertex
@@ -28,7 +28,6 @@ import type { Box } from './collide';
 import { nightBloom } from '../core/post';
 import { plantExtra } from './floraAssets';
 import { indoors } from './indoors';
-import { URB } from './urbanDetail';
 
 const NIGHT = { value: 0 };
 /** Low: the store is fetched and opened this near the doors, and drawn as the plain box again past the second (metres). */
@@ -86,54 +85,6 @@ function ceilTex(): THREE.CanvasTexture {
     c.fillRect(0, 0, n, 4); c.fillRect(0, 0, 4, n); c.fillRect(n / 2 - 2, 0, 4, n);
   });
 }
-/** The lot's paving, stalls and crossings, worked out by place (world metres): faded asphalt, sealed cracks, patches, oil where cars stand, worn yellow paint ruled to a pixel's width at least so that it holds together far off. */
-function lotMaterial(lite: boolean): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
-  const n = Math.floor((STALL.z1 - STALL.z0) / STALL.w), x0 = PD.LOT.x0, f = (v: number) => v.toFixed(2);
-  if (lite) m.defines = { ...(m.defines ?? {}), LITE: '' };
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uSheet = URB.tex;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLot = position.xz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vLot; uniform sampler2D uSheet;
-float lHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
-float lLine( float d, float w, float f ) { return ( 1.0 - smoothstep( w, w + f, d ) ) * min( 1.0, 2.0 * w / f ); }`)
-      .replace('#include <map_fragment>', `
-vec2 w = max( fwidth( vLot ), vec2( 1e-4 ) );
-#ifdef LITE
-vec4 g = texture2D( uSheet, vLot / 20.0 ); float tone = g.r, soil = g.a, grit = texture2D( uSheet, vLot / 2.3 ).a; vec2 lean = vec2( 0.0 );
-#else
-vec4 g = texture2D( uSheet, vLot / 1.7 ); float tone = texture2D( uSheet, vLot / 27.0 ).a, soil = texture2D( uSheet, vLot / 6.1 ).a, grit = g.b; vec2 lean = g.rg - 0.5;
-#endif
-vec3 tar = vec3( 0.142, 0.14, 0.134 ) * ( 0.72 + 0.56 * tone ) * ( 0.62 + 0.76 * grit );
-vec2 cell = floor( vLot / vec2( 13.0, 17.0 ) ), in2 = vLot / vec2( 13.0, 17.0 ) - cell; float h = lHash( cell );
-float patched = h > 0.8 ? step( 0.22, in2.x ) * step( in2.x, 0.62 ) * step( 0.3, in2.y ) * step( in2.y, 0.55 + 0.3 * fract( h * 9.0 ) ) : 0.0;
-tar *= 1.0 - 0.3 * patched;
-// Cracks somebody has run a line of tar along: one way with the paving, and across it.
-float a1 = vLot.x + 0.3 * sin( vLot.y * 0.43 ) + 0.05 * sin( vLot.y * 1.7 ) + 0.02 * sin( vLot.y * 5.3 ), a2 = vLot.y + 0.35 * sin( vLot.x * 0.37 + 1.0 ) + 0.05 * sin( vLot.x * 1.9 ) + 0.02 * sin( vLot.x * 6.1 );
-float seal = max( lLine( abs( fract( a1 / 9.25 ) - 0.5 ) * 9.25, 0.035, w.x ) * step( 0.45, lHash( vec2( floor( a1 / 9.25 ), floor( vLot.y / 15.0 ) ) ) ),
-  lLine( abs( fract( a2 / 21.0 ) - 0.5 ) * 21.0, 0.035, w.y ) * step( 0.4, lHash( vec2( floor( vLot.x / 12.0 ), floor( a2 / 21.0 ) + 40.0 ) ) ) );
-tar *= 1.0 - 0.55 * seal;
-// The rows: how far along one (x), and the stall (z).
-float rx = vLot.x - ${f(x0)}, d = rx - 13.0, k = d < - 3.0 ? rx + 5.5 : mod( d, 18.5 ), row = d < - 7.5 || ( d > 0.0 && k < 11.0 ) ? 1.0 : 0.0;
-float sz = ( vLot.y - ${f(STALL.z0)} ) / ${f(STALL.w)}, inz = step( - 0.03, sz ) * step( sz, ${n}.03 ), paint = 0.0;
-if ( row * inz > 0.0 ) {
-  float dx = min( abs( k - 2.9 ), abs( k - 8.1 ) ), at = lHash( vec2( floor( sz ), floor( rx / 5.5 ) ) );
-  tar *= 1.0 - 0.5 * smoothstep( 0.55, 0.1, length( vec2( dx + 0.5 * ( at - 0.5 ), ( fract( sz ) - 0.5 ) * 2.74 ) ) - 0.5 * ( soil - 0.4 ) ) * smoothstep( 0.45, 0.95, at );
-  paint = max( lLine( abs( fract( sz + 0.5 ) - 0.5 ) * 2.74, 0.05, w.y ) * step( 0.3, k < 5.5 ? k : 11.0 - k + step( rx, 6.0 ) * 9.0 ) , d > 0.0 ? lLine( abs( k - 5.5 ), 0.05, w.x ) : 0.0 );
-}
-// The two crossings.
-float cx = ${f(PD.XE)} - vLot.x, cz = ${f(PD.ZF - PD.SBZ)} - vLot.y; cx = min( abs( cx - 5.0 ), abs( cx - 18.0 ) );
-if ( cz > 4.4 && cz < 12.0 && cx < 2.95 ) paint = max( paint, lLine( abs( fract( cx / 0.9 + 0.5 ) - 0.5 ) * 0.9, 0.23, w.x ) );
-paint *= 1.0 - 0.85 * smoothstep( 0.46, 0.66, 0.55 * soil + 0.45 * grit );
-diffuseColor.rgb = mix( tar, vec3( 0.6, 0.4, 0.045 ) * ( 0.7 + 0.5 * grit ), paint * 0.92 );`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 0.96 - 0.1 * tone, 0.75, paint );')
-      .replace('#include <normal_fragment_maps>', lite ? '' : '{ vec2 b = lean * 0.8 * smoothstep( 0.03, 0.006, max( w.x, w.y ) ); normal = normalize( normal + ( viewMatrix * vec4( b.x, 0.0, b.y, 0.0 ) ).xyz ); }');
-  };
-  m.customProgramCacheKey = () => 'pd-lot' + (lite ? '-lite' : '');
-  return m;
-}
-
 /** World-space coordinates in units of `m` meters, from position and normal (the meshes are placed by matrix, so give it). */
 function planarUV(g: THREE.BufferGeometry, m: number, mat: THREE.Matrix4): void {
   const p = g.getAttribute('position'), nr = g.getAttribute('normal');
@@ -197,7 +148,6 @@ export class PardonsStore {
   private shown = true;
   private glass: THREE.MeshStandardMaterial | null = null;
   private stdMats: THREE.MeshStandardMaterial[] = [];
-  private lens: THREE.MeshBasicMaterial | null = null;
   private leaves: { mesh: THREE.Object3D; x0: number; dir: number; open: number }[] = [];
   private doorAt: { x: number; z: number }[] = [];
   private stock: PardonsStock | null = null;
@@ -240,7 +190,7 @@ export class PardonsStore {
       col.addBoxC(ROAD_SIGN.x, ROAD_SIGN.z, 1.2, 5.8, Y + 0.6, Y - 1);
     };
     if (shut) {
-      // Phones draw pd_far alone (a closed box, the storefront a dark panel) and lowLot()'s stand-ins: solid as drawn,
+      // Phones draw the far shapes (a closed box, the lot's things): solid as drawn,
       // no walk-in shell with nothing inside it, until open() has something to put there.
       this.shutBoxes.push(box(0, -SD - 0.1, SW, 0.1, SH), box(0, -2, SEW, SBZ + 0.05, SEH));
       box(ANNEX.x0, -SD - ANNEX.d, ANNEX.x1, -SD + 0.1, ANNEX.h);
@@ -269,28 +219,6 @@ export class PardonsStore {
     if (!this.low) lot();
   }
 
-  /** Phones: plain stand-ins for what pardons.glb would bring and the lot's solids stand for (lamps, corrals, the road sign, the annex). */
-  private lowLot(): void {
-    const Y = this.Y, parts: THREE.BufferGeometry[] = [];
-    const add = (w: number, h: number, d: number, x: number, y: number, z: number, m?: THREE.Matrix4) => {
-      const g = new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
-      if (m) g.applyMatrix4(m);
-      parts.push(g);
-    };
-    for (const [lx, lz] of LOT_LAMPS) { add(0.7, 0.7, 0.7, lx, Y, lz); add(0.2, 8.3, 0.2, lx, Y + 0.7, lz); add(1.4, 0.25, 0.5, lx, Y + 8.8, lz); }
-    for (const q of CORRALS) for (const dz of [-0.62, 0.62]) { add(6.1, 0.08, 0.08, q.x, Y + 0.97, q.z + dz); add(6.1, 0.08, 0.08, q.x, Y + 0.45, q.z + dz); for (const dx of [-3, 0, 3]) add(0.08, 1.05, 0.08, q.x + dx, Y, q.z + dz); }
-    for (const q of CORRALS) add(0.08, 1.05, 1.32, q.x - 3 * q.open, Y, q.z);
-    for (const s of [-1.7, 1.7]) add(0.3, 9.4, 0.3, ROAD_SIGN.x, Y, ROAD_SIGN.z + s);
-    add(1.2, 0.6, 5.8, ROAD_SIGN.x, Y, ROAD_SIGN.z); add(0.35, 3.2, 5.4, ROAD_SIGN.x, Y + 6, ROAD_SIGN.z);
-    add(ANNEX.x1 - ANNEX.x0, ANNEX.h, ANNEX.d, (ANNEX.x0 + ANNEX.x1) / 2, 0, -PD.SD - ANNEX.d / 2, this.M);
-    const geo = mergeGeometries(parts.map((g) => g.toNonIndexed()));
-    for (const g of parts) g.dispose();
-    if (!geo) return;
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x8d8f8c, roughness: 0.7, metalness: 0.2 }));
-    mesh.name = 'pd_lowlot'; mesh.matrixAutoUpdate = false; mesh.updateMatrix();
-    this.plain.add(mesh);
-  }
-
   /** Asphalt over the block with its painted stalls, curbed islands at the row ends, aprons over the walks at the driveways. */
   private lot(): void {
     const Y = this.Y, L = PD.LOT;
@@ -311,7 +239,8 @@ export class PardonsStore {
     for (const [a, b] of DRIVES_N) quad(asp, a, L.z0 - 3.6, b, L.z0, Y + 0.025);
     quad(asp, L.x1, -1172, L.x1 + 3.6, -1164, Y + 0.025);
     const geo = (a: number[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); g.computeVertexNormals(); return g; };
-    const am = new THREE.Mesh(geo(asp), lotMaterial(this.low));
+    const am = new THREE.Mesh(geo(asp), new THREE.MeshStandardMaterial({ color: 0x686764, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+    this.paving = am; // (Plain until the town is wanted: pardonsLot.ts.)
     am.receiveShadow = true; am.name = 'pardons-lot'; am.renderOrder = -1;
     // Islands: a curb and grass at each end of the double rows.
     const isl: THREE.BufferGeometry[] = [], grass: THREE.BufferGeometry[] = [];
@@ -322,10 +251,14 @@ export class PardonsStore {
         grass.push(new THREE.BoxGeometry(c.x1 - c.x0 - 0.9, 0.02, 1.9).translate((c.x0 + c.x1) / 2, Y + 0.17, zc));
       }
     }
-    const im = new THREE.Mesh(mergeGeometries(isl), new THREE.MeshStandardMaterial({ color: 0xc8c3b8, roughness: 0.9 }));
-    const gm = new THREE.Mesh(mergeGeometries(grass), new THREE.MeshStandardMaterial({ color: 0x5d7a3a, roughness: 1 }));
-    for (const m of [am, im, gm]) { m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); }
+    const im = new THREE.Mesh(mergeGeometries([...isl, ...grass]), new THREE.MeshStandardMaterial({ color: 0x8a8a78, roughness: 0.95 }));
+    this.islands = im;
+    for (const m of [am, im]) { m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); }
   }
+
+  private paving: THREE.Mesh | null = null;
+  private islands: THREE.Mesh | null = null;
+  private heaps: ((cover: number) => void) | null = null;
 
   private shadowBox(): void {
     const { SW, SD, SH, SEW, SBZ, SEH } = PD;
@@ -380,8 +313,9 @@ export class PardonsStore {
       lf.mesh.position.x = lf.x0 + lf.dir * 1.4 * (lf.open * lf.open * (3 - 2 * lf.open));
     }
     FLAG_T.value = now / 1000;
-    // The glow behind the storefront stands in for the interior when it is not drawn (from the lot, at night).
-    if (this.glow) this.glow.visible = !this.interior.visible && NIGHT.value > 0.02;
+    this.heaps?.(this.game.sky.snowCover);
+    // A picture behind the storefront stands in for the interior when it is not drawn (from out in the lot).
+    if (this.glow) this.glow.visible = !this.interior.visible;
     const env = this.env();
     if (this.glass && this.glass.envMap !== env) {
       this.glass.envMap = env; this.glass.needsUpdate = true;
@@ -503,7 +437,7 @@ export class PardonsStore {
 
   setNight(n: number): void {
     NIGHT.value = n;
-    if (this.lens) this.lens.color.setScalar(0.25 + 1.6 * n);
+    if (this.glow) (this.glow.material as THREE.MeshBasicMaterial).color.setScalar(0.34 + 0.62 * n);
     for (const m of this.nightMats) { m.opacity = n; m.visible = n > 0.02; }
     this.wordsNight?.(n);
   }
@@ -542,7 +476,26 @@ export class PardonsStore {
       into.add(mesh);
       return mesh;
     };
-    if (!full) { put('pd_far', std(), this.plain, this.M, true); this.lowLot(); this.state = 'done'; return; }
+    // A thing of the lot's in every place it stands, as one mesh in the store's frame (the materials work by place in it).
+    const at = (x: number, z: number, rot: number) => new THREE.Matrix4().makeRotationY(rot).setPosition(x, this.Y, z).premultiply(this.inv);
+    const lamps = LOT_LAMPS.map(([lx, lz]) => at(lx, lz, 0)), pens = CORRALS.map((q) => at(q.x, q.z, q.open > 0 ? Math.PI / 2 : -Math.PI / 2)), signs = [at(ROAD_SIGN.x, ROAD_SIGN.z, Math.PI / 2)];
+    const all = (name: string, from: [string, THREE.Matrix4[]][]) => {
+      const gs = from.flatMap(([n, spots]) => { const g = geo.get(n); return g ? spots.map((m) => g.clone().applyMatrix4(m)) : []; });
+      const g = gs.length ? mergeGeometries(gs) : null;
+      if (g) { g.computeBoundingSphere(); geo.set(name, g); }
+    };
+    const lot = await import('./pardonsLot');
+    if (this.paving && !this.heaps) {
+      this.paving.material = lot.lotMaterial(this.low);
+      if (this.islands) this.islands.material = lot.islandMaterial(this.Y);
+      const h = lot.snowHeaps(this.Y, this.low); this.group.add(h.mesh); this.heaps = h.show;
+    }
+    if (!full) {
+      const fm = lot.farMaterial(await lot.farPicture(), NIGHT);
+      all('pd_lowlot', [['pd_lamp_f', lamps], ['pd_corral_f', pens], ['pd_sign_f', signs]]);
+      put('pd_far', fm, this.plain, this.M, true); put('pd_lowlot', fm, this.plain, this.M);
+      this.state = 'done'; return;
+    }
     const out = await import('./pardonsOutside'), ou = out.outUniforms(NIGHT);
     const ext = out.outside('out', std(), ou, this.low);
     const eg = geo.get('pd_ext');
@@ -573,22 +526,11 @@ export class PardonsStore {
     prime(this.interior);
     const stocked = this.stock.load().then(() => { if (this.stock?.layout && !this.low) this.finds?.setLayout(this.stock.layout); if (this.interior) prime(this.interior); });
     this.doors();
-    // Props: the road sign, corrals, lamp standards (one geometry each, placed by matrix).
-    const at = (x: number, z: number, rot: number) => new THREE.Matrix4().makeRotationY(rot).setPosition(x, this.Y, z);
-    const pm = std();
-    put('pd_sign', pm, this.root, at(ROAD_SIGN.x, ROAD_SIGN.z, Math.PI / 2), true);
-    // All of a kind in one draw.
-    const all = (name: string, mat: THREE.Material, spots: THREE.Matrix4[], shadow: boolean) => {
-      const g = geo.get(name); if (!g) return;
-      geo.set(name, mergeGeometries(spots.map((m) => g.clone().applyMatrix4(m)))); geo.get(name)!.computeBoundingSphere();
-      put(name, mat, this.root, new THREE.Matrix4(), shadow);
-    };
-    all('pd_corral', pm, CORRALS.map((q) => at(q.x, q.z, q.open > 0 ? Math.PI / 2 : -Math.PI / 2)), true);
-    this.lens = new THREE.MeshBasicMaterial({ color: 0x404040 });
+    // The lot's things: the road sign, the corrals, the lamps with their lenses.
+    all('pd_sign', [['pd_sign', signs]]); all('pd_corral', [['pd_corral', pens]]); all('pd_lamp', [['pd_lamp', lamps], ['pd_lens', lamps]]);
+    for (const n of ['pd_sign', 'pd_corral', 'pd_lamp']) { const m = put(n, ext, this.root, this.M, true); if (m) m.castShadow = n === 'pd_sign'; }
+    this.outside(lot.insidePicture());
     this.setNight(NIGHT.value);
-    const lamps = LOT_LAMPS.map(([lx, lz]) => at(lx, lz, 0));
-    all('pd_lamp', pm, lamps, true); all('pd_lens', this.lens, lamps, false);
-    this.outside();
     this.state = 'done';
     if (this.low) await stocked;
   }
@@ -602,7 +544,7 @@ export class PardonsStore {
    * from under the canopy and the wall lamps on the ground, and a glow behind the storefront glass that stands in for
    * the interior when it is not drawn. (The dock and the rest of the walls' fittings are in the models.)
    */
-  private outside(): void {
+  private outside(floor: THREE.Texture): void {
     const { SD } = PD, A = ANNEX;
     // The flag: an aluminium pole with a ball, and the flag rippling in the wind (vertex shader).
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, FLAG.h, 10).translate(FLAG.x, FLAG.h / 2, FLAG.z), new THREE.MeshStandardMaterial({ color: 0xc9cccf, roughness: 0.3, metalness: 0.8 }));
@@ -628,9 +570,7 @@ export class PardonsStore {
     for (const dx of A.doors) pad(7, 6, dx, -SD - A.d - 2.4);
     const spill = new THREE.Mesh(mergeGeometries(dg), nightMat(0x8a8272)); spill.renderOrder = 1;
     this.root.add(spill);
-    const gtex = canvasTex(64, (c, n) => { const g = c.createLinearGradient(0, 0, 0, n); g.addColorStop(0, '#fffdf4'); g.addColorStop(0.35, '#e9e6dc'); g.addColorStop(1, '#8f8a7e'); c.fillStyle = g; c.fillRect(0, 0, n, n); });
-    gtex.wrapS = gtex.wrapT = THREE.ClampToEdgeWrapping;
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(PD.SEW - 0.8, 3.0).translate(PD.SEW / 2, 1.6, PD.SBZ - 0.9).rotateY(0), new THREE.MeshBasicMaterial({ map: gtex, color: 0xd8d4c8, fog: false }));
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(PD.SEW - 0.8, 3.7).translate(PD.SEW / 2, 1.88, PD.SBZ - 0.9), new THREE.MeshBasicMaterial({ map: floor, fog: false }));
     // The plane faces +z in the store frame, out of the glass toward the lot.
     glow.matrixAutoUpdate = false; glow.matrix.copy(this.M); glow.visible = false; glow.name = 'pardons-glow';
     this.glow = glow; this.root.add(glow);

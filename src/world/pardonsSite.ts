@@ -1,7 +1,7 @@
 // Pardon's Surplus & Salvage: where the store and its lot stand, as plain numbers (no imports, so plan.ts can use it).
 //
-// After the Waterville store of Maine's surplus-and-salvage chain on Kennedy Memorial Drive, the commercial strip that
-// runs west out of downtown to the interstate exit (tools/briefs/tepid-reference.md, "The surplus store"). In Tepid
+// After a real surplus-and-salvage store, on the commercial strip that runs west out of its downtown to the
+// interstate exit (tools/briefs/tepid-reference.md, "The surplus store"). In Tepid
 // Falls that road is Second Thought Ave (z -1295) and the interstate is The Thruway (x -700): the store has the
 // exits block on the south side of the avenue beside the Thruway exit (grid cells i 0, j 7 and 8), facing north
 // over its lot to the avenue, as the real one faces its lot and the drive. Scaled 0.79 from the real 104 x 79 m.

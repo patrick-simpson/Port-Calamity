@@ -7,10 +7,10 @@
     "^(bolt|bus|cmax|coupe|cruiser|engine|f150|hatch|muscle|outback|pickup|rav4|sedan|sports|taxi|tow|van)_[no]\\."
   ],
   "uastc": "(_n|_bn|_nrm|normal|_mask|damage|logo|sign|decal|label|posters?|boards|banner|text)$",
-  "srgb": "(_bc|albedo|basecolor|color|colour|diffuse|atlas|logo|sign|decal|label|posters?|boards|banner|text|_c|^flora_far)$",
+  "srgb": "(_bc|albedo|basecolor|color|colour|diffuse|atlas|logo|sign|decal|label|posters?|boards|banner|text|_c|^flora_far|^pardons_out_lo)$",
   "flip": "^(car_damage|pardons_lm).",
   "etc1s": "_lm$|^cars_sheet_|^flora_far_mask$",
-  "etc1sLevels": [["^cars_sheet_n", 255, 5], ["^cars_sheet_o", 128, 4]],
+  "etc1sLevels": [["^cars_sheet_n", 255, 5], ["^cars_sheet_o", 128, 4], ["^pardons_out_lo", 140, 5]],
   "alpha": { "flora_atlas": "flora_mask", "flora_far": "flora_far_mask" },
   "uastcRdo": 1,
   "lowEtc1s": "^(boards|posters)$"
