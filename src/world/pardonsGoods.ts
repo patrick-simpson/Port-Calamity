@@ -121,48 +121,50 @@ function boltGeo(): THREE.BufferGeometry {
 }
 
 /**
- * A garment on its hanger: x -0.5..0.5 (shoulders), y -1..0 (the hook at 0), z -0.5..0.5 (its thickness). The body in soft folds to a
- * straight hem, the sleeves hanging full at the sides, which is what a rack shows most of.
+ * A garment on its hanger: x -0.5..0.5 (shoulders), y -1..0 (the hook at 0), z -0.5..0.5 (its thickness). The body one soft tube, flat
+ * at the shoulders and full at the hem, the sleeves hanging a little forward and closed at the cuff. The one at +x is out in the aisle and
+ * made with care; the one at -x hangs in the middle of the rack. `far`: for across the store.
  */
-function garmentGeo(long: boolean, NX = 4, NY = 3, NA = 4, rows = [0, 0.11, 0.5, 1], hook = true): THREE.BufferGeometry {
-  const s = new Shape(), B = CLOTH.body, S = CLOTH.sleeve;
-  const half = (v: number): number => (v < 0.2 ? 0.42 - 0.45 * v : 0.33 + 0.03 * (v - 0.2)), topOf = (a: number): number => -0.07 - 0.1 * Math.abs(a) ** 1.3;
-  /** How far the cloth stands out from the middle, at the front: nearly as much at the side seams, so that seen edge on it is a coat and not a blade. */
-  const deep = (a: number, v: number): number => (0.18 + 0.2 * (1 - a * a)) * (v ? 1 : 0.55) * (1 + 0.1 * v);
+function garmentGeo(long: boolean, far = false): THREE.BufferGeometry {
+  const s = new Shape(), B = CLOTH.body, S = CLOTH.sleeve, NB = far ? 6 : 10, topOf = (a: number): number => -0.07 - 0.1 * Math.abs(a) ** 1.4;
+  const half = (v: number): number => (v < 0.2 ? 0.42 - 0.45 * v : 0.33 + 0.035 * (v - 0.2)), V = far ? [0.04, 1] : [0, 0.16, 0.56, 1];
+  // The front from the left round to the right, then the back: a seam at each side, so the cloth's picture is whole on both.
   for (const side of [1, -1]) {
-    const o = s.pos.length / 3;
-    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
-      const v = j / NY, a = (i / NX) * 2 - 1, fold = Math.sin(3.5 * a + 0.9) * v, top = topOf(a);
-      s.v([a * half(v), top + (-1 - top) * v, side * deep(a, v) + 0.04 * fold], B[0] + 0.01 + (B[2] - 0.02) * (side > 0 ? i / NX : 1 - i / NX), 0.012 + 0.976 * (1 - v), (0.8 + 0.2 * (1 - a * a)) * (1 + 0.06 * fold) * (1.02 - 0.1 * v) * (side > 0 ? 1 : 0.94));
+    const o = s.pos.length / 3, n = NB / 2;
+    for (const v of V) for (let i = 0; i <= n; i++) {
+      const th = Math.PI * (1 - i / n), a = Math.cos(th), out = Math.max(0, Math.sin(th)) ** 0.5, top = topOf(a), fold = Math.sin(6.2 * a + 1.1 + (side < 0 ? 2 : 0)) * v, full = v < 0.1 ? 0.15 : 0.27 + 0.08 * v;
+      s.v([a * half(v), top + (-1 - top) * v + (v === 1 ? 0.006 * Math.sin(5 * a + side) : 0), side * out * full + 0.05 * fold * out], B[0] + 0.01 + (B[2] - 0.02) * (side > 0 ? (a + 1) / 2 : (1 - a) / 2), 0.012 + 0.976 * (1 - v),
+        (0.66 + 0.34 * out) * (1 + 0.1 * fold) * (1.04 - 0.14 * v) * (side > 0 ? 1 : 0.94));
     }
-    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = o + j * (NX + 1) + i, b = a + NX + 1; if (side > 0) s.q(b, b + 1, a + 1, a); else s.q(a, a + 1, b + 1, b); }
-    // The side of it, below the sleeve's hem and between the front and the back.
-    const e = s.pos.length / 3;
-    for (const v of [0, 1]) for (const z of [1, -1]) { const f = Math.sin(3.5 * side + 0.9) * v; s.v([side * half(v), topOf(1) + (-1 - topOf(1)) * v, z * side * deep(1, v) + 0.04 * f], S[0] + S[2] * (0.5 - z * 0.3), 0.012 + 0.976 * (1 - v), 0.8 - 0.12 * v); }
-    s.q(e + 2, e + 3, e + 1, e);
+    for (let j = 0; j < V.length - 1; j++) for (let i = 0; i < n; i++) { const p = o + j * (n + 1) + i, q = p + n + 1; if (side > 0) s.q(q, q + 1, p + 1, p); else s.q(p, p + 1, q + 1, q); }
   }
-  const L = long ? 0.74 : 0.26, NS = rows.length - 1;
-  for (const sx of [-1, 1]) {
-    const o = s.pos.length / 3;
-    // Closed over at the shoulder: the top of the sleeve is a short ridge at the seam.
-    for (let j = 0; j <= NS; j++) for (let i = 0; i <= NA; i++) {
-      const v = rows[j], an = ((i / NA) * 2 - 1) * 1.9, cap = j ? 1 : 0, rx = cap ? 0.105 * (1 - 0.24 * v) : 0.02, rz = cap ? 0.4 - 0.07 * v : 0.2, cx = cap ? 0.365 - (long ? 0.045 : -0.02) * v : 0.35;
-      s.v([sx * (cx + rx * Math.cos(an)), -0.118 - L * v, rz * Math.sin(an)], S[0] + 0.01 + (S[2] - 0.02) * (i / NA), 0.012 + 0.976 * (1 - v), (0.6 + 0.44 * Math.max(0, Math.cos(an * 0.85))) * (1.05 - 0.17 * v));
+  const L = long ? 0.77 : 0.27;
+  for (const sx of [1, -1]) {
+    const best = sx > 0 && !far, R = far ? (sx > 0 ? [0, 0.13, 1] : [0.06, 1]) : best ? (long ? [0, 0.035, 0.13, 0.42, 0.72, 1, 1.004] : [0, 0.1, 0.36, 1, 1.01]) : [0, 0.12, 1], NA = best ? 6 : far && sx < 0 ? 2 : 4, o = s.pos.length / 3;
+    for (const v of R) for (let i = 0; i <= NA; i++) {
+      // Closed over at the shoulder by a short ridge at the seam, and at the cuff by the dark inside of it.
+      const an = ((i / NA) * 2 - 1) * 1.8, cap = v > 0.02, cuff = v > 1, w = Math.min(v, 1), bend = long ? Math.sin(w * 2.7) : 0, crease = best && cap ? Math.sin(w * 15 + an * 1.7) : 0;
+      const dome = Math.min(1, Math.sqrt(w / (long ? 0.13 : 0.36)));      // (it goes on from the slope of the shoulder, and rounds over)
+      const rx = cuff ? 0.03 : (0.035 + 0.09 * dome - 0.04 * w) * (1 + 0.1 * crease), rz = cuff ? 0.16 : (0.2 + 0.21 * dome - 0.12 * w) * (1 + 0.05 * crease), cx = 0.325 + 0.03 * dome - (long ? 0.03 : -0.015) * w + 0.014 * bend;
+      s.v([sx * (cx + rx * Math.cos(an)), -0.128 - L * w + 0.05 * (1 - dome) * Math.cos(an) - 0.03 * (1 - dome) + (cuff ? 0.012 : 0), rz * Math.sin(an) + 0.11 * bend], S[0] + 0.01 + (S[2] - 0.02) * (i / NA), 0.012 + 0.976 * (1 - w),
+        cuff ? 0.22 : (0.5 + 0.54 * Math.max(0, Math.cos(an * 0.84)) ** 0.8) * (1.07 - 0.2 * w) * (1 + 0.1 * Math.cos(w * 15 + an * 1.7) * (best ? 1 : 0)));
     }
-    for (let j = 0; j < NS; j++) for (let i = 0; i < NA; i++) { const a = o + j * (NA + 1) + i, b = a + NA + 1; s.q(a, a + 1, b + 1, b); }
+    for (let j = 0; j < R.length - 1; j++) for (let i = 0; i < NA; i++) { const a = o + j * (NA + 1) + i, b = a + NA + 1; s.q(a, a + 1, b + 1, b); }
   }
-  if (hook) for (const p of [[[-0.01, -0.08, 0.02], [0.012, -0.08, 0.02], [0.012, 0.045, 0.02], [-0.01, 0.045, 0.02]], [[-0.055, 0.045, 0.02], [0.012, 0.045, 0.02], [0.012, 0.032, 0.02], [-0.055, 0.032, 0.02]]] as V3[][]) s.quad(p, [0.3, 0.5, 0.05, 0.05], [0.7, 0.7, 0.9, 0.9]);
+  if (!far) for (const p of [[[-0.01, -0.08, 0.02], [0.012, -0.08, 0.02], [0.012, 0.045, 0.02], [-0.01, 0.045, 0.02]], [[-0.055, 0.045, 0.02], [0.012, 0.045, 0.02], [0.012, 0.032, 0.02], [-0.055, 0.032, 0.02]]] as V3[][]) s.quad(p, [0.3, 0.5, 0.05, 0.05], [0.7, 0.7, 0.9, 0.9]);
   return s.done();
 }
 
 /** A roll of carpet or a rug, standing: its light comes from local +z, which is up once it lies down. */
-function rollGeo(n: number): THREE.BufferGeometry {
-  const s = new Shape(), S = ROLL.side, E = ROLL.end, at = (i: number): number => (i / n) * Math.PI * 2;
-  for (const y of [0, 1]) for (let i = 0; i <= n; i++) s.v([0.5 * Math.sin(at(i)), y, -0.5 + 0.5 * Math.cos(at(i))], S[0] + 0.01 + (S[2] - 0.02) * i / n, 0.012 + 0.976 * y, 0.58 + 0.44 * Math.max(0, Math.cos(at(i)) * 0.75 + 0.25));
-  for (let i = 0; i < n; i++) s.q(i, i + 1, i + n + 2, i + n + 1);
+function rollGeo(n: number, soft = false): THREE.BufferGeometry {
+  const s = new Shape(), S = ROLL.side, E = ROLL.end, at = (i: number): number => (i / n) * Math.PI * 2, cap = soft ? 0.445 : 0.5;
+  // (`soft`: the edge at either end turned over, as carpet's is.)
+  const rows = soft ? [[0, 0.445], [0.007, 0.5], [0.993, 0.5], [1, 0.445]] : [[0, 0.5], [1, 0.5]];
+  for (const [y, R] of rows) for (let i = 0; i <= n; i++) s.v([R * Math.sin(at(i)), y, -0.5 + R * Math.cos(at(i))], S[0] + 0.01 + (S[2] - 0.02) * i / n, 0.012 + 0.976 * y, 0.58 + 0.44 * Math.max(0, Math.cos(at(i)) * 0.75 + 0.25));
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; s.q(a, a + 1, a + n + 2, a + n + 1); }
   for (const y of [0, 1]) {
     const t: number[] = [];
-    for (let i = 0; i < n; i++) { const x = Math.sin(at(i)), z = Math.cos(at(i)); t.push(s.v([0.5 * x, y, -0.5 + 0.5 * z], E[0] + E[2] * (0.5 + 0.49 * x), E[1] + E[3] * (0.5 + 0.49 * z), 0.98 + 0.08 * z)); }
+    for (let i = 0; i < n; i++) { const x = Math.sin(at(i)), z = Math.cos(at(i)); t.push(s.v([cap * x, y, -0.5 + cap * z], E[0] + E[2] * (0.5 + 0.49 * x), E[1] + E[3] * (0.5 + 0.49 * z), 0.98 + 0.08 * z)); }
     for (let i = 1; i < n - 1; i++) s.ix.push(...(y ? [t[0], t[i], t[i + 1]] : [t[0], t[i + 1], t[i]]));
   }
   return s.done();
@@ -190,13 +192,13 @@ export const SHAPES = (): Record<string, THREE.BufferGeometry> => {
   const card = new Shape(); card.quad([[-0.5, -1, 0], [0.5, -1, 0], [0.5, 0, 0], [-0.5, 0, 0]], WHOLE, [0.92, 0.92, 1.04, 1.04]);
   return {
     box: boxGeo(), bag: bagGeo(), can: canGeo(), bolt: boltGeo(), card: card.done(),
-    jar: turned([[0.5, 0, 0.85], [0.5, 0.72, 1.02], [0.41, 0.83, 1.05], [0.41, 1, 1.05]], 6, 0.3),
+    jar: turned([[0.5, 0, 0.85], [0.5, 0.72, 1.02], [0.41, 0.83, 1.05], [0.41, 1, 1.05]], 8, 0.3),
     soda: turned([[0.5, 0, 0.8], [0.5, 0.6, 1], [0.17, 0.91, 1.08], [0.17, 1, 1.05]], 4, 0.4),
     wash: turned([[0.5, 0, 0.84], [0.5, 0.72, 1.02], [0.26, 0.83, 1.08], [0.24, 1, 1.05]], 4, 0.24),
     squat: turned([[0.46, 0, 0.84], [0.5, 0.62, 1], [0.36, 0.83, 1.12], [0.36, 1, 1.05]], 4, 0.24),
     pot: turned([[0.4, 0, 0.74], [0.425, 0.06, 0.9], [0.425, 0.66, 1.02], [0.445, 0.67, 1.1], [0.3, 0.81, 1.16], [0.07, 0.865, 1.1], [0.08, 0.99, 1.2]], 8, 0.34, ears),
     lamp: turned([[0.17, 0, 0.8], [0.25, 0.09, 0.9], [0.26, 0.2, 1], [0.17, 0.31, 1.06], [0.06, 0.37, 1], [0.06, 0.44, 0.6], [0.5, 0.445, 0.92], [0.32, 1, 1.12]], 8, 0.1),
-    garment: garmentGeo(true), garmentS: garmentGeo(false), garmentF: garmentGeo(true, 2, 2, 2, [0.03, 1], false), garmentSF: garmentGeo(false, 2, 2, 2, [0.03, 1], false),
-    roll: rollGeo(14), rollF: rollGeo(8), sign: signGeo(), hang: hangGeo(1.45),
+    garment: garmentGeo(true), garmentS: garmentGeo(false), garmentF: garmentGeo(true, true), garmentSF: garmentGeo(false, true),
+    roll: rollGeo(14, true), rollF: rollGeo(8), sign: signGeo(), hang: hangGeo(1.45),
   };
 };

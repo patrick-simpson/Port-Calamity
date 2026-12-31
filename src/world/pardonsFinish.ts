@@ -138,6 +138,10 @@ const KIT = /* glsl */ `
   } else if ( fin == 6.0 ) {
     // Woven cloth, no two threads quite the same, and rubbed paler where it is sat on.
     vec4 s = fxM( q, gx, gy, vec2( 8.3 ), 0.0 ), w = fxT( q, gx, gy, vec2( 0.42 ) );
+#ifndef FX_LITE
+    // (The same sheet again, turned and a third smaller: its thick threads never fall in the same place twice, or they make a plaid.)
+    s.b = mix( s.b, fxM( q.yx + 0.37, gx.yx, gy.yx, vec2( 5.13 ), 0.0 ).b, 0.5 );
+#endif
     diffuseColor.rgb *= ( 0.9 + 0.2 * w.a ) * ( 0.7 + 1.05 * s.b );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.34 ) ) ) * 1.12, 0.14 );
     rg = ( s.rg - 0.502 ) * 0.9 + ( w.rg - 0.5 ) * 0.34;

@@ -62,7 +62,7 @@ uniform vec4 uLmT; varying vec2 vLmUv; varying vec3 vLmW;
 attribute vec4 aCell;
 #endif
 #ifdef USE_TRAY
-attribute vec4 aCell; attribute vec4 aTop; attribute vec4 aRep; varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;
+attribute vec4 aCell; attribute vec4 aTop; attribute vec4 aRep; varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB; varying vec3 vTrP; varying vec3 vTrC; varying vec3 vTrN;
 #endif
 #ifdef USE_SHELF
 #ifndef FX_ROOM
@@ -94,7 +94,11 @@ vMapUv = (aCell.xy + uv * aCell.zw) / 16.0;
     vTrU = vec4(uv.x * deep, (uv.y - 4.0) * aRep.y, aRep.zw); vTrT = vec3(2.0, -position.z, 0.0);
     float cw = (aCell.z + 0.04) / 0.68; vTrB = aRep.z == 1.0 ? aCell : vec4(aCell.x + cw * 0.69, aCell.y, cw * 0.31 - 0.04, (aCell.w + 0.04) * 0.74 - 0.04);
   } else if (uv.y > 1.5) { vTrU = vec4(uv.x * aRep.x, (uv.y - 2.0) * deep, aRep.zw); vTrT = vec3(1.0, uv.y - 2.0, 0.0); }
-  else { vTrU = vec4(uv * aRep.xy, aRep.zw); vTrT = vec3(0.0); } }
+  else { vTrU = vec4(uv * aRep.xy, aRep.zw); vTrT = vec3(0.0); }
+  // The place and the eye in facings: x along the row, y up the stack, z out of it, a facing's width to one.
+  mat4 tm = modelMatrix * instanceMatrix; vec3 e = cameraPosition - tm[3].xyz; float cw = length(tm[0].xyz) / aRep.x; vec3 k = vec3(aRep.xy, length(tm[2].xyz) / cw);
+  vTrP = vec3(position.x + 0.5, position.yz) * k; vTrN = vec3(aRep.xy, floor(k.z + 0.5));
+  vTrC = (vec3(dot(e, tm[0].xyz) / dot(tm[0].xyz, tm[0].xyz) + 0.5, dot(e, tm[1].xyz) / dot(tm[1].xyz, tm[1].xyz), dot(e, tm[2].xyz) / dot(tm[2].xyz, tm[2].xyz))) * k; }
 #endif
 `)
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -112,12 +116,61 @@ vNw = mat3(modelMatrix) * vNw;
 lw = modelMatrix * lw; vLmW = lw.xyz; vLmUv = vec2((uLmT.x - lw.x) * uLmT.z, (uLmT.y - lw.z + 62.0) * uLmT.w); }`);
     if (atlas === 'tray') sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;`)
+varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB; varying vec3 vTrP; varying vec3 vTrC; varying vec3 vTrN;
+float tagHash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+/** How wide what stands here is at height y (0 to 1), its widest 1: a can, a jar or a bottle by its shoulder and neck, a pot, a lamp. */
+float trWide(float y) {
+  if (vTrU.z == 1.0) return 1.0;
+  if (vTrU.z > 3.5) return y < 0.09 ? mix(0.34, 0.5, y / 0.09) : y < 0.2 ? 0.52 : y < 0.37 ? mix(0.52, 0.12, (y - 0.2) / 0.17) : y < 0.44 ? 0.12 : mix(1.0, 0.64, (y - 0.44) / 0.56);
+  if (vTrU.w < 0.25) return y < 0.66 ? 0.87 : y < 0.69 ? 0.92 : y < 0.81 ? mix(0.92, 0.6, (y - 0.69) / 0.12) : y < 0.865 ? mix(0.6, 0.15, (y - 0.81) / 0.055) : 0.17;
+  return y < vTrU.z ? 1.0 : mix(1.0, vTrU.w, clamp((y - vTrU.z) / ((1.0 - vTrU.z) * (vTrU.w < 0.4 ? 0.78 : 0.4)), 0.0, 1.0));
+}`)
       // A row of facings on one flat card: the cell repeated along it and up its stack (mip level from the unbroken coordinates), with
       // the outline and the roundness of what it stands for: vTrU.z is 2 a box, 3 a bag, 4 a lamp, else how high its shoulder is; w its neck.
       .replace('#include <map_fragment>', `{
   vec2 f = fract(vTrU.xy); bool top = vTrT.x > 0.5 && vTrT.x < 1.5, side = vTrT.x > 1.5;
   vec4 rc = top || side ? vTrB : vTrA; vec2 k = rc.zw / 16.0, gx = dFdx(vTrU.xy), gy = dFdy(vTrU.xy);
+  vec3 pw = fwidth(vTrP); float px = max(pw.x, pw.z);
+  bool turned = vTrU.z < 1.5 || vTrU.z > 3.5;
+  if (turned && px < 0.2) {
+    // Near enough to count them: each stands there round, found by following the eye into the row, so that a card has the
+    // sides, shoulders and lids of what it stands for from anywhere. What the eye goes between is the shelf.
+    vec3 D = vTrP - vTrC; D /= max(length(D.xz), 1e-3) * vec3(1.0); bool can = vTrU.z == 1.0, hit = false;
+    float t = 0.0, sh = 1.0; vec2 uv = vec2(0.0); vec4 cel = vTrA; const float R = 0.487;
+    vec2 dx = abs(D.xz) + 1e-5, st = vec2(D.x < 0.0 ? 0.0 : 1.0, D.z < 0.0 ? 0.0 : 1.0);
+    for (int i = 0; i < 5; i++) {
+      vec3 p = vTrP + D * (t + 0.002); float col = floor(p.x), row = floor(p.z);        // row -1 is the front one
+      if (col < 0.0 || col >= vTrN.x || row >= 0.0 || row < - vTrN.z || p.y < 0.0) break;
+      vec2 o = vTrP.xz - vec2(col + 0.5, row + 0.5); float b = dot(o, D.xz), c = dot(o, o) - b * b, lay = can ? floor(vTrP.y) : 0.0, r = R, y = 0.0, at = 0.0; bool on = c < R * R;
+      float own = tagHash2(vec2(col, row) + vTrA.xy * 7.0);
+      if (i == 0 && top && dot(o, o) < pow(R * trWide(1.0), 2.0)) {
+        hit = true; cel = vTrB; uv = 0.5 + vec2(o.x, o.y) * 0.97; sh = 1.06 * pow(0.62, - row - 1.0);
+        if (!can) { cel = vTrA; uv = vec2(0.5, 0.985); sh = 1.08; }
+        break;
+      }
+      for (int j = 0; j < 5 && on; j++) {
+        at = - b - sqrt(max(0.0, r * r - c)); y = vTrP.y + D.y * at;
+        if (can) break;
+        r = R * trWide(clamp(y, 0.0, 1.0)); on = j < 3 || c < r * r;
+      }
+      bool far = false;
+      if (!on && c < R * R && D.y < 0.0 && vTrU.z < 1.0) {        // past the neck and down on the shoulder behind it
+        at = - b + sqrt(R * R - c); y = vTrP.y + D.y * at; far = on = y < vTrU.z; r = R; if (far) y = vTrU.z + 0.03;
+      }
+      if (on && y >= 0.0 && y <= vTrN.y + 0.01 && at > - 0.02) {
+        vec2 n = (o + D.xz * at) / r; float a = atan(n.x, n.y) + (own - 0.5) * 0.3, f1 = can ? fract(min(y, vTrN.y - 0.001)) : clamp(y, 0.0, 1.0), g = (atan(n.x, n.y) + 0.62) / 0.3;
+        hit = true; uv = vec2(0.5 + clamp(a / 3.76, - 0.488, 0.488), 0.012 + 0.976 * f1);
+        sh = (0.36 + 0.64 * pow(max(0.0, cos(atan(n.x, n.y) * 0.86)), 0.75) + 0.2 * exp(- g * g)) * (0.84 + 0.18 * f1) * (0.95 + 0.1 * own) * pow(0.6, - row - 1.0);
+        if (far) sh = 0.72 * pow(0.6, - row - 1.0);
+        break;
+      }
+      vec2 w = (vec2(col, row) + st - vTrP.xz) * sign(D.xz + 1e-6) / dx; t = min(w.x, w.y);
+    }
+    if (!hit) discard;
+    vec2 q = cel.zw / 16.0; float ey = max(pw.y, 0.3 * px);
+    diffuseColor.rgb *= textureGrad(map, (cel.xy + uv * cel.zw) / 16.0, vec2(px * 0.55 * q.x, 0.0), vec2(0.0, ey * q.y)).rgb * sh;
+  } else {
+  if (turned && vTrU.z != 1.0 && (top || side)) discard;       // (from far off a row of jars is its front alone)
   float wide = smoothstep(0.1, 0.45, abs(gx.x) + abs(gy.x)), u = f.x * 2.0 - 1.0, s, out1 = 0.0;
   if (top) s = mix(1.06, 0.36, vTrT.y);
   else if (side && vTrU.z > 1.5) s = mix(0.72, 0.3, vTrT.y);
@@ -135,6 +188,7 @@ varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;`)
   else s = mix(0.5 + 0.5 * pow(1.0 - 0.92 * u * u, 0.5), 0.84, wide) * (0.8 + 0.22 * f.y);
   vec3 tc = textureGrad(map, (rc.xy + f * rc.zw) / 16.0, gx * k, gy * k).rgb * s;
   diffuseColor.rgb *= mix(tc, vec3(0.2, 0.195, 0.185), out1);
+  }
 }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -145,6 +199,9 @@ varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;`)
 #define LM_IN vec2(0.6 * uLmT.z, 0.6 * uLmT.w)
 #endif
 uniform sampler2D uLm; uniform sampler2D uWear; uniform vec4 uLmT; uniform float uLmY; uniform float uLmK; uniform float uGloss; varying vec2 vLmUv; varying vec3 vLmW;
+#ifdef LM_FLOOR
+float tagHash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+#endif
 #ifdef USE_SHELF
 varying vec3 vIn; varying vec2 vKd;${fix ? fix.HEAD : ''}
 float tagHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }${what === 'cart' && fix ? fix.WIRE : ''}
@@ -195,12 +252,16 @@ if (vKd.x > 0.5 && vKd.y == 1.0 && abs(vIn.x) > 0.6 && vIn.y > 0.08 && vIn.y < 1
   // (The lamps over the front hang a metre lower, as far back as z -9; the grid is the same one.)
   float t = (uLmY + 3.29 - vLmW.y) / max(-V.y, 0.04);
   vec2 s = vec2(uLmT.x - vLmW.x - V.x * t, uLmT.y - vLmW.z - V.z * t);
-  bool low = s.y > -9.0 && s.x < 60.0;
-  if (!low) { t = (uLmY + 4.29 - vLmW.y) / max(-V.y, 0.04); s = vec2(uLmT.x - vLmW.x - V.x * t, uLmT.y - vLmW.z - V.z * t); }
+  bool low = s.y > -9.0 && s.x < 60.0; float tro0;
+  // (No two tiles lie quite level, so a lamp comes back in pieces, and not every lamp alike.)
+  vec2 tid = floor(vLmW.xz / 0.305), off = vec2(tagHash2(tid), tagHash2(tid + 17.0)) - 0.5; s += off * 0.075 * t * smoothstep(0.12, 0.04, max(fwidth(vLmW.x), fwidth(vLmW.z)));
+  if (!low) { t = (uLmY + 4.29 - vLmW.y) / max(-V.y, 0.04); s = vec2(uLmT.x - vLmW.x - V.x * t, uLmT.y - vLmW.z - V.z * t) + off * 0.075 * t * smoothstep(0.12, 0.04, max(fwidth(vLmW.x), fwidth(vLmW.z))); }
+  tro0 = 0.62 + 0.62 * tagHash2(floor((s + vec2(-0.6, 12.0)) / vec2(3.6, 2.4)) + 5.0);
   vec2 g = vec2(mod(s.x - 0.6, 3.6) - 1.8, mod(s.y + 12.0, 2.4) - 1.2);
   float b = 0.05 + 0.025 * t;
   float tro = (1.0 - smoothstep(0.3 - b, 0.3 + b, abs(g.x))) * (1.0 - smoothstep(0.6 - b, 0.6 + b, abs(g.y)));
   tro *= step(s.y, low ? -0.3 : s.x < 60.4 ? -10.0 : -0.3) * step(low ? -7.2 : -61.0, s.y) * step(1.8, s.x) * step(s.x, 79.0);
+  tro *= tro0;
   float fr = 0.025 + 0.5 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 5.0);
   outgoingLight += (vec3(0.92, 0.94, 0.97) * tro * 1.5 + 0.08) * fr * uGloss * smoothstep(0.12, 0.42, lm.r) * (1.0 + 0.6 * wear.r) * (1.0 - 0.85 * mt);
 #elif defined(LM_CEIL)
@@ -510,7 +571,7 @@ export class PardonsStock {
       squat: { g: 'squat', cells: C.wash, w: [0.082, 0.1], h: [0.15, 0.185], d: 0.062, far: [0.62, 0.7], run: 6, turn: 0.1 },
       care: { g: 'box', cells: C.care, w: [0.13, 0.17], h: [0.085, 0.105], d: 0.22, stack: 3, far: [2, 0], run: 5 },
       carton: { g: 'box', cells: C.carton, w: [0.34, 0.42], h: [0.26, 0.31], d: 0.42, far: [2, 0], run: 2 },
-      kit: { g: 'box', cells: C.kit, w: [0.36, 0.42], h: [0.27, 0.31], d: 0.42, far: [2, 0], run: 2 },
+      kit: { g: 'box', cells: C.kit, w: [0.36, 0.42], h: [0.27, 0.31], d: 0.27, far: [2, 0], run: 2 },        // (clear of the cards on the hooks behind)
       towel: { g: 'box', cells: C.towel, w: [0.3, 0.33], h: [0.095, 0.108], d: 0.36, stack: 3, far: [2, 0], run: 2 },
       pot: { g: 'pot', cells: C.pot, w: [0.24, 0.29], h: [0.2, 0.235], d: 0.26, far: [0.67, 0.2], run: 2, turn: 0.2 },
       lamp: { g: 'lamp', cells: C.lamp, w: [0.24, 0.26], h: [0.325, 0.345], d: 0.25, far: [4, 0], run: 2 },
@@ -534,7 +595,7 @@ export class PardonsStock {
       const key = 't:' + this.chunkOf(x, z) + '::' + sh, box = fam.g === 'box', can = fam.g === 'can';
       let b = trays.get(key); if (!b) trays.set(key, b = { m: [], cell: [], col: [], rep: [], top: [] });
       const from = b.col.length / 3;
-      m4.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0, 'YXZ')), sc.set(w, h, box ? fam.d : can ? fam.d * 3 : 0.0005)).toArray(b.m, b.m.length);
+      m4.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0, 'YXZ')), sc.set(w, h, box ? fam.d : fam.far[0] === 3 ? 0.0005 : (w / nx) * (can ? 3 : 1))).toArray(b.m, b.m.length);
       b.cell.push(...(box ? part(cell, BOX.front) : can ? part(cell, CAN.label) : part(cell, WHOLE)));
       b.top.push(...(box ? part(cell, BOX.top) : can ? part(cell, CAN.lid, 0.004) : part(cell, [0.4, 0.96, 0.2, 0.03], 0)));
       b.rep.push(nx, ny, ...fam.far);
@@ -577,7 +638,7 @@ export class PardonsStock {
     };
     const sign = (i: number, x: number, y: number, z: number, rot: number, w: number, h: number) => put('sign', 'b', C.sign[i], x, y, z, rot, w, h, 1);
     const one = (a: readonly number[]): number => a[Math.floor(r() * a.length)];
-    let sec = 0;
+    let sec = 0, bill = 0;
     const LEVELS: [number, number][] = [[0.15, 0.38], [0.55, 0.38], [0.95, 0.38], [1.35, 0.45]];
     for (const [k, x, z, rot, dept] of s.fx) {
       if (sec++ % 4 === 3) yield;
@@ -621,17 +682,18 @@ export class PardonsStock {
         const g = kind === 0 ? 'garmentS' : 'garment', gh = [0.7, 0.8, 0.94][kind];
         // (Alike hang together: the design changes a few times round the rack.)
         const cellAt = (t: number): Rect => C.cloth[lo + (ci + Math.floor(t * 4 + r() * 0.25) % 3) % n0];
+        // (No two hang alike: some fuller, some a little askew on the hanger. Phones have the whole ones too, at the rack she stands at.)
         const hang = (t: number, gx: number, gy: number, gz: number, ro: number, d: number) => {
-          const h = gh * (0.97 + r() * 0.05), cc = cellAt(t), tl = (r() - 0.5) * 0.04, sh = tint * (0.96 + r() * 0.08);
-          nearOnly = true; put(g, 'b', cc, gx, gy, gz, ro, 0.52, h, d, tl, sh);
-          nearOnly = 'f'; put(g + 'F', 'b', cc, gx, gy, gz, ro, 0.52, h, d, tl, sh); nearOnly = false;
+          const h = gh * (0.96 + r() * 0.06), cc = cellAt(t), tl = (r() - 0.5) * 0.09, sh = tint * (0.93 + r() * 0.12), dd = d * (0.84 + r() * 0.32), tx = (r() - 0.5) * 0.08;
+          nearOnly = this.low ? 'xn' : true; put(g, 'b', cc, gx, gy, gz, ro, 0.52, h, dd, tl, sh, tx);
+          nearOnly = this.low ? 'xf' : 'f'; put(g + 'F', 'b', cc, gx, gy, gz, ro, 0.52, h, dd, tl, sh, tx); nearOnly = false;
         };
         if (k === 'pk_rround') {
           const n = 40;
-          for (let i = 0; i < n; i++) { if (r() < 0.06) continue; const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.04; hang(i / n, x + Math.cos(a) * 0.6, 1.33, z + Math.sin(a) * 0.6, -a, 0.105); }
+          for (let i = 0; i < n; i++) { if (r() < 0.06) continue; const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.04; hang(i / n, x + Math.cos(a) * 0.6, 1.33, z + Math.sin(a) * 0.6, -a + (r() - 0.5) * 0.12, 0.118); }
         } else {
           const along = Math.abs(Math.sin(rot)) < 0.5;
-          for (const off of [-0.27, 0.27]) for (let u = -0.7; u <= 0.7; u += 0.064) { if (r() < 0.06) continue; hang((u + 0.7) / 1.41, along ? x + u : x + off, 1.37, along ? z + off : z + u, (along ? Math.PI / 2 : 0) + (r() - 0.5) * 0.14, 0.095); }
+          for (const off of [-0.27, 0.27]) for (let u = -0.7; u <= 0.7; u += 0.064) { if (r() < 0.06) continue; hang((u + 0.7) / 1.41, along ? x + u : x + off, 1.37, along ? z + off : z + u, (along ? Math.PI / 2 : 0) + (off < 0 === along ? 0 : Math.PI) + (r() - 0.5) * 0.14, 0.1); }
         }
       } else if (k === 'pk_rack') {
         for (const ly of [0.15, 0.75, 1.35, 1.95]) for (let i = 0; i < 4; i++) {
@@ -641,13 +703,15 @@ export class PardonsStock {
         }
       } else if (k === 'pk_rugbin') {
         for (let c = 0; c < 4; c++) for (let i = 0; i < 6; i++) {
-          const rad = 0.075 + r() * 0.045, hh = 1.45 + r() * 0.8;
-          // Standing on end in the bin, inside its walls, a little out of true.
-          const rx = x - 0.9 + c * 0.6 + (r() - 0.5) * 0.28, rz = z + ((i % 3) - 1) * 0.2 + (r() - 0.5) * 0.06, ro = r() * 6.28;
-          both('roll', 'rollF', C.rug[Math.floor(r() * C.rug.length)], rx + Math.sin(ro) * rad, 0.08, rz + Math.cos(ro) * rad, ro, rad * 2, hh, rad * 2, (r() - 0.5) * 0.09);
+          const rad = 0.08 + r() * 0.035, hh = 1.45 + r() * 0.8;
+          // Standing on end in the bin, two and two between its boards, each with room of its own: none goes through another.
+          const rx = x - 0.9 + c * 0.6 + (i < 3 ? -0.13 : 0.13) + (r() - 0.5) * 0.03, rz = z + ((i % 3) - 1) * 0.235 + (r() - 0.5) * 0.02, ro = r() * 6.28;
+          both('roll', 'rollF', C.rug[Math.floor(r() * C.rug.length)], rx + Math.sin(ro) * rad, 0.08, rz + Math.cos(ro) * rad, ro, rad * 2, hh, rad * 2, (r() - 0.5) * 0.018);
         }
-      } else if (k === 'pk_sofa' && sec % 2 === 0) sign(SIGN.sofa, x + 0.7, 0.86, z - 0.3, 0, 0.42, 0.4);
-      else if (k === 'pk_matt' && sec % 2 === 1) sign(SIGN.bed, x, 0.64, z + 0.6, 0, 0.42, 0.4);
+      } else if (k === 'pk_sofa' && sec % 2 === 0) sign(SIGN.sofa[bill++ % 3 ? 0 : 1], x + 0.7, 0.86, z - 0.3, 0, 0.42, 0.4);
+      else if (k === 'pk_matt' && sec % 2 === 1) sign(SIGN.bed[bill++ % 3], x, 0.64, z + 0.6, 0, 0.42, 0.4);
+      else if (k === 'pk_dress' && sec % 3 === 0) sign(SIGN.dress, x - 0.45, 0.88, z - 0.05, 0, 0.3, 0.29);
+      else if (k === 'pk_table' && sec % 2 === 0) sign(SIGN.table, x, 0.76, z, 0, 0.3, 0.29);
     }
     // The departments' signs, over an aisle and clear of the columns, with nothing before them as you come in.
     const DS = [[9.6, -13], [9.6, -41], [31.2, -13], [31.2, -35.2], [53, -13], [67.2, -12.4], [66.8, -31], [75.6, -50.4]];
@@ -655,7 +719,7 @@ export class PardonsStock {
     // Floor signs in clothing and rugs; a sign on some runs' tops, in the middle, where nothing else is put.
     for (const [x, z0, z1, dept, h] of s.runs) if (r() < 0.3) sign(dept === 5 ? SIGN.fabric : one(SIGN.shelf), x, h, (z0 + z1) / 2, Math.PI / 2, 0.56, 0.52);
     for (let i = 0; i < 6; i++) sign(i % 3 === 1 ? SIGN.shelf[3] : SIGN.shirts, 51.3 + (i % 2) * 3.3, 0, -14 - i * 7, 0, 0.5, 1.5);
-    for (const x of [64.5, 75.5]) sign(SIGN.rugs, x, 0, -50.3, 0, 0.6, 1.4);
+    for (const [x, i] of [[64.5, SIGN.rugs], [75.5, SIGN.rug]]) sign(i, x, 0, -50.3, 0, 0.6, 1.4);
     for (const [key, b] of batches) {
       const [g, ck, n, sh] = key.split(':') as [string, string, string, 'a' | 'b'];
       if (this.low && n === 'n') continue;             // phones: the shelves stay their far cards, however near
@@ -708,6 +772,8 @@ export class PardonsStock {
   }
   /** Near goods within this many meters of the camera (to the nearest edge of their square). */
   nearD = 9;
+  /** The goods' own: their cards are round (the tray shader), so they can take over sooner. */
+  goodsD = 5;
   private lod(cx: number, cz: number): void {
     const H = PardonsStock.CH / 2, fx2 = (this.low ? 2.5 : this.nearD) ** 2;
     for (const c of this.chunks.values()) {
@@ -715,7 +781,7 @@ export class PardonsStock {
       // The fixtures have their own changeover: phones, where the shelf goods are always their far cards, do it too, at arm's length.
       if (d2 < fx2 !== c.fxOn) { c.fxOn = !c.fxOn; for (const o of c.fx) o.visible = c.fxOn; for (const o of c.fxFar) o.visible = !c.fxOn; }
       if (this.low) continue;
-      const on = d2 < this.nearD * this.nearD;
+      const on = d2 < this.goodsD * this.goodsD;
       if (on === c.on) continue;
       c.on = on;
       for (const o of c.near) o.visible = on;

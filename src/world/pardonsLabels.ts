@@ -26,9 +26,10 @@ const SALE: [string, string, string][] = [
   ['4.99', 'TRUCKLOAD BUY', 'Compare at 12.00'], ['1.29', 'DENTED, NOT DAMAGED', 'Compare at 2.79'], ['19.99', 'ONE TRUCK ONLY', 'Compare at 49.00'], ['40% OFF', 'ALL RUGS', 'Ticketed price'],
   ['2.00 yd', 'FABRIC', 'Off the bolt'], ['7.99', 'JUST IN', 'Compare at 15.00'], ['AS IS', 'FLOOR MODEL', 'All sales final'], ['299', 'SOFA', 'You haul it'],
   ['99\u00a2', 'LIMIT 6', 'Compare at 1.89'], ['3.49', 'ODD LOT', 'Compare at 8.00'], ['5.00 ea', 'ANY SHIRT', 'Mix and match'], ['149', 'QUEEN SET', 'Still in the plastic'],
+  ['99', 'TWIN SET', 'Fits one'], ['129', 'RECLINER', 'Goes back most of the way'], ['AS IS', 'DRESSER', 'All the drawers open'], ['89', 'TABLE AND CHAIRS', 'Four chairs, one table'], ['59', 'AREA RUG', 'Area not included'], ['199', 'KING SET', 'Measure the door first'],
 ];
 /** Which of them hangs where. */
-export const SIGN = { shelf: [0, 1, 2, 5, 8, 9], rugs: 3, fabric: 4, asis: 6, sofa: 7, shirts: 10, bed: 11 };
+export const SIGN = { shelf: [0, 1, 2, 5, 8, 9], rugs: 3, fabric: 4, asis: 6, sofa: [7, 6], shirts: 10, bed: [11, 12, 17], recl: 13, dress: 14, table: 15, rug: 16 };
 
 const HEAD = '"Arial Black", "Helvetica Neue", Arial, sans-serif', SANS = 'Arial, "Helvetica Neue", sans-serif', SERIF = 'Georgia, "Times New Roman", serif';
 const HAND = '"Segoe Print", "Bradley Hand", "Marker Felt", "Comic Sans MS", cursive';
@@ -61,6 +62,12 @@ export class Pen {
     const w = c.measureText(s).width;
     if (w <= maxW) { c.fillText(s, x, y); return; }
     c.save(); c.translate(x, y); c.scale(maxW / w, Math.max(maxW / w, 0.82)); c.fillText(s, 0, 0); c.restore();
+  }
+  /** A name of one or two words, a line to each: what goes round a can has to be read from where you stand. */
+  stack(s: string, x: number, y: number, size: number, col: string, font: string, maxW: number, weight: number): void {
+    const k = s.indexOf(' ', Math.floor(s.length / 4));
+    if (k < 0) { this.text(s, x, y, size, col, font, maxW, weight); return; }
+    this.text(s.slice(0, k), x, y - size * 0.44, size * 0.92, col, font, maxW, weight); this.text(s.slice(k + 1), x, y + size * 0.44, size * 0.92, col, font, maxW, weight);
   }
   /** Small print: lines of words too small to read. */
   print(x: number, y: number, w: number, lines: number, lh: number, col: string, a = 0.6): void {
@@ -231,8 +238,8 @@ export function* drawSheets(k = 1): Slices<Sheets> {
         if (t === 0) { p.rect(0, h * 0.5, w, h * 0.5, paper); p.rect(0, h * 0.49, w, 2.5, a); food(p, f, w / 2, h * 0.7, w * 0.46); }
         else if (t === 1) { p.oval(w / 2, h * 0.68, w * 0.27, h * 0.23, a); c.save(); c.beginPath(); c.ellipse(w / 2, h * 0.68, w * 0.255, h * 0.21, 0, 0, 7); c.fillStyle = paper; c.fill(); c.clip(); food(p, f, w / 2, h * 0.68, w * 0.46); c.restore(); }
         else { p.rect(0, h * 0.1, w, h * 0.36, light ? a : paper); food(p, f, w / 2, h * 0.7, w * 0.5); }
-        p.text(brand, w / 2, h * 0.18, h * 0.115, t !== 2 && light ? a : top, SERIF, w * 0.56, 700);
-        p.text(name.toUpperCase(), w / 2, h * 0.35, h * 0.15, top, HEAD, w * 0.6, 900);
+        p.text(brand, w / 2, h * 0.14, h * 0.105, t !== 2 && light ? a : top, SERIF, w * 0.38, 700);
+        p.stack(name.toUpperCase(), w / 2, h * 0.335, h * 0.15, top, HEAD, w * 0.4, 900);
         // Round the sides: what is in it, and the bars.
         p.rect(w * 0.015, h * 0.14, w * 0.16, h * 0.7, 'rgba(244,240,230,0.9)'); p.print(w * 0.03, h * 0.18, w * 0.13, 11, h * 0.055, '#2a2722');
         p.barcode(w * 0.83, h * 0.3, w * 0.15, h * 0.5);
@@ -252,8 +259,8 @@ export function* drawSheets(k = 1): Slices<Sheets> {
       const y = H * o.label[0], h2 = H * (o.label[1] - o.label[0]), pale = i % 2 === 0, x0 = o.glass ? 0.12 : 0.08, on = pale || PALE.has(o.ink) ? dk : paper;
       c.save(); c.beginPath(); c.rect(W * x0, y, W * (1 - 2 * x0), h2); c.clip();
       p.rect(0, y, W, h2, pale ? paper : g); p.rect(0, y, W, h2 * 0.06, a); p.rect(0, y + h2 * 0.94, W, h2 * 0.06, a);
-      p.text(o.brand, W / 2, y + h2 * 0.2, W * 0.1, pale ? (PALE.has(o.ink) ? a : g) : on, SERIF, W * 0.52, 700); p.text(o.title.toUpperCase(), W / 2, y + h2 * 0.42, W * 0.12, on, HEAD, W * 0.56, 900);
-      if (o.f) food(p, o.f, W / 2, y + h2 * 0.7, W * 0.36); else { p.rect(W * 0.42, y + h2 * 0.55, W * 0.16, 1.5, on); p.print(W * 0.3, y + h2 * 0.63, W * 0.4, 3, h2 * 0.08, on, 0.6); }
+      p.text(o.brand, W / 2, y + h2 * 0.15, W * 0.085, pale ? (PALE.has(o.ink) ? a : g) : on, SERIF, W * 0.36, 700); p.stack(o.title.toUpperCase(), W / 2, y + h2 * 0.375, W * 0.105, on, HEAD, W * 0.37, 900);
+      if (o.f) food(p, o.f, W / 2, y + h2 * 0.74, W * 0.32); else { p.rect(W * 0.42, y + h2 * 0.6, W * 0.16, 1.5, on); p.print(W * 0.34, y + h2 * 0.67, W * 0.32, 3, h2 * 0.08, on, 0.6); }
       p.print(W * 0.13, y + h2 * 0.2, W * 0.1, 8, h2 * 0.08, on, 0.5); p.barcode(W * 0.78, y + h2 * 0.34, W * 0.1, h2 * 0.4);
       c.restore();
     });
@@ -315,8 +322,8 @@ export function* drawSheets(k = 1): Slices<Sheets> {
       const sw = ['#a9b7a2', '#c2a98a', '#8296a3', '#ded6c2', '#9a4f3e', '#5e6b62'][i];
       at(CAN.label, W, H, (w, h) => {
         p.rect(0, 0, w, h, '#e6e2d8'); p.rect(0, h * 0.56, w, h * 0.32, sw); p.rect(0, h * 0.1, w, h * 0.17, ['#2f4560', '#7a3327', '#2f4560'][i % 3]);
-        p.text(TOOL[i % TOOL.length], w / 2, h * 0.19, h * 0.12, '#f0ece2', HEAD, w * 0.6, 900); p.text(['INTERIOR SATIN', 'EXTERIOR FLAT', 'PORCH & FLOOR'][i % 3], w / 2, h * 0.36, h * 0.1, '#2a2f36', HEAD, w * 0.6, 900);
-        p.text('ONE GALLON', w / 2, h * 0.48, h * 0.07, '#2a2f36', SANS, w * 0.5, 700); p.rect(w * 0.34, h * 0.63, w * 0.32, h * 0.18, '#efece2'); p.text(['Sage', 'Oat', 'Harbor', 'Linen', 'Barn', 'Spruce'][i], w / 2, h * 0.72, h * 0.1, '#2a2f36', SERIF, w * 0.3, 700);
+        p.text(TOOL[i % TOOL.length], w / 2, h * 0.19, h * 0.12, '#f0ece2', HEAD, w * 0.42, 900); p.text(['INTERIOR SATIN', 'EXTERIOR FLAT', 'PORCH & FLOOR'][i % 3], w / 2, h * 0.36, h * 0.1, '#2a2f36', HEAD, w * 0.42, 900);
+        p.text('ONE GALLON', w / 2, h * 0.48, h * 0.07, '#2a2f36', SANS, w * 0.4, 700); p.rect(w * 0.34, h * 0.63, w * 0.32, h * 0.18, '#efece2'); p.text(['Sage', 'Oat', 'Harbor', 'Linen', 'Barn', 'Spruce'][i], w / 2, h * 0.72, h * 0.1, '#2a2f36', SERIF, w * 0.3, 700);
         p.print(w * 0.04, h * 0.32, w * 0.14, 5, h * 0.045, '#2a2f36'); p.barcode(w * 0.82, h * 0.32, w * 0.15, h * 0.2);
         for (const y of [0, h * 0.93]) p.rect(0, y, w, h * 0.07, p.grad(0, y, 0, y + h * 0.07, [0, '#8a8f93'], [0.4, '#dfe1e2'], [1, '#6a6f73']));
       });
@@ -358,8 +365,15 @@ export function* drawSheets(k = 1): Slices<Sheets> {
     const jersey = (col: string, heather = 0.05): Draw => (w, h) => { p.rect(0, 0, w, h, col); p.grain(w, h, w * h * 0.03, heather, 1.5); for (let x = 0; x < w; x += 2) p.rect(x, 0, 0.7, h, 'rgba(0,0,0,0.05)'); };
     const plaid = (bg: string, bands: [number, number, string][], n: number): Draw => (w, h) => { p.rect(0, 0, w, h, bg); for (const [x, d, col] of bands) for (let q = -n; q < Math.max(w, h) + n; q += n) { p.rect(q + x * n, 0, d * n, h, col); p.rect(0, q + x * n, w, d * n, col); } twill(w, h, 0.1); p.grain(w, h, w * h * 0.012, 0.05); };
     const denim = (col: string): Draw => (w, h) => { p.rect(0, 0, w, h, col); twill(w, h, 0.16); p.grain(w, h, w * h * 0.03, 0.07, 1.4); };
-    const quilt = (col: string): Draw => (w, h) => { p.rect(0, 0, w, h, col); for (let y = 0; y < h; y += 26) p.rect(0, y, w, 26, p.grad(0, y, 0, y + 26, [0, 'rgba(0,0,0,0.2)'], [0.14, 'rgba(255,255,255,0.03)'], [0.38, 'rgba(255,255,255,0.1)'], [0.8, 'rgba(0,0,0,0.03)'], [1, 'rgba(0,0,0,0.2)'])); };
+    const quilt = (col: string): Draw => (w, h) => { p.rect(0, 0, w, h, col); for (let y = 0; y < h; y += 26) p.rect(0, y, w, 26, p.grad(0, y, 0, y + 26, [0, 'rgba(0,0,0,0.12)'], [0.1, 'rgba(255,255,255,0.02)'], [0.4, 'rgba(255,255,255,0.05)'], [0.85, 'rgba(0,0,0,0.02)'], [1, 'rgba(0,0,0,0.1)'])); };
     const word = (s: string, t: string, col: string): Draw => (w, h) => { p.text(s, w / 2, h * 0.3, w * 0.13, col, SERIF, w * 0.56, 700); p.rect(w * 0.28, h * 0.355, w * 0.44, 1.6, col); p.text(t, w / 2, h * 0.395, w * 0.06, col, SANS, w * 0.5, 700); };
+    /** How cloth hangs: long soft folds that open toward the hem; `arm`, the creases a sleeve has inside the elbow. Each is a dark side and a light one, laid on in passes from wide to narrow. */
+    const folds = (w: number, h: number, n: number, arm: boolean): void => {
+      c.lineCap = 'round';
+      const line = (pts: number[], wide: number, a: number): void => { for (const [o, col] of [[-0.32, '0,0,0'], [0.32, '255,250,240']] as const) for (const k of [1, 0.6, 0.28]) { c.strokeStyle = `rgba(${col},${a * (o < 0 ? 0.5 : 0.22)})`; c.lineWidth = wide * k; c.beginPath(); c.moveTo(pts[0] + o * wide, pts[1]); c.quadraticCurveTo(pts[2] + o * wide, pts[3], pts[4] + o * wide, pts[5]); c.stroke(); } };
+      for (let i = 0; i < n; i++) { const x = w * (i + 0.3 + r() * 0.4) / n, y = h * (0.1 + r() * 0.35), d = (r() - 0.5) * w * 0.12; line([x, y, x + d, h * 0.6, x + d * 0.4, h * 1.02], w * (0.1 + r() * 0.08), arm ? 0.07 : 0.13); }
+      if (arm) for (let i = 0; i < 5; i++) { const y = h * (0.2 + i * 0.12 + r() * 0.07), s = i % 2 ? 1 : -1; line([w * (0.5 - s * 0.5), y, w * (0.5 - s * 0.2), y + h * 0.045, w * (0.5 + s * 0.05), y + h * (0.05 + r() * 0.05)], h * 0.03, 0.09); }
+    };
     type Cut = 'tee' | 'crew' | 'shirt' | 'coat';
     // Tees 0-4, shirts and a sweatshirt 5-9, coats 10-13: a rack takes a few neighbours (pardonsStock.ts).
     const CUTS: [Cut, Draw, string, Draw?][] = [
@@ -372,14 +386,14 @@ export function* drawSheets(k = 1): Slices<Sheets> {
       at(CLOTH.body, W, H, (w, h) => {
         weave(w, h); print?.(w, h);
         p.rect(0, 0, w, h, p.grad(0, 0, w, 0, [0, 'rgba(0,0,0,0.16)'], [0.2, 'rgba(0,0,0,0)'], [0.8, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.16)']));
-        seam(0, h * 0.955, w, 1); if (cut === 'crew') { p.rect(0, h * 0.93, w, h * 0.07, trim); for (let x = 0; x < w; x += 3) p.rect(x, h * 0.93, 1, h * 0.07, 'rgba(0,0,0,0.2)'); }
+        folds(w, h, 4, false); seam(0, h * 0.955, w, 1); if (cut === 'crew') { p.rect(0, h * 0.93, w, h * 0.07, trim); for (let x = 0; x < w; x += 3) p.rect(x, h * 0.93, 1, h * 0.07, 'rgba(0,0,0,0.2)'); }
         if (cut === 'tee' || cut === 'crew') { c.lineWidth = cut === 'tee' ? 6 : 9; c.strokeStyle = trim; c.beginPath(); c.ellipse(w / 2, 0, w * 0.17, h * 0.07, 0, 0, Math.PI); c.stroke(); c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,0.35)'; c.stroke(); p.oval(w / 2, 0, w * 0.155, h * 0.058, 'rgba(20,16,12,0.72)'); p.rect(w * 0.47, 2, w * 0.06, 6, '#e6e2d6'); return; }
         const pl = w * 0.05; p.rect(w / 2 - pl, 0, pl * 2, h, 'rgba(255,255,255,0.05)'); seam(w / 2 - pl, 0, 1, h); seam(w / 2 + pl, 0, 1, h);
         for (const s of [-1, 1]) { c.fillStyle = trim; c.beginPath(); c.moveTo(w / 2, h * 0.05); c.lineTo(w / 2 + s * w * 0.2, 0); c.lineTo(w / 2 + s * w * 0.21, h * 0.085); c.lineTo(w / 2 + s * w * 0.06, h * 0.13); c.closePath(); c.fill(); c.strokeStyle = 'rgba(0,0,0,0.4)'; c.lineWidth = 1.2; c.stroke(); }
         if (cut === 'shirt') { for (let y = h * 0.16; y < h * 0.95; y += h * 0.11) { p.oval(w / 2, y + 0.8, 2.6, 2.6, 'rgba(0,0,0,0.5)'); p.oval(w / 2, y, 2.4, 2.4, '#ded6c4'); } for (const s of [0.16, 0.64]) { c.strokeStyle = 'rgba(0,0,0,0.38)'; c.strokeRect(w * s, h * 0.27, w * 0.2, h * 0.16); p.rect(w * s, h * 0.27, w * 0.2, h * 0.035, 'rgba(0,0,0,0.13)'); } }
         else { p.rect(w / 2 - 2.5, h * 0.06, 5, h, '#33322f'); for (let y = h * 0.06; y < h; y += 3) p.rect(w / 2 - 2, y, 4, 1.2, '#a59a7c'); p.rect(w / 2 - 2.5, h * 0.2, 5, 12, '#c9c2ae'); for (const s of [0.1, 0.62]) { seam(w * s, h * 0.66, w * 0.28, 1.4); p.rect(w * s, h * 0.66, w * 0.28, h * 0.06, 'rgba(0,0,0,0.12)'); } }
       });
-      at(CLOTH.sleeve, W, H, (w, h) => { weave(w, h); seam(0, h * 0.035, w, 1.4); p.rect(0, h * 0.93, w, h * 0.07, cut === 'tee' ? 'rgba(0,0,0,0.06)' : trim); seam(0, h * 0.93, w, 1.2); if (cut === 'crew' || cut === 'coat') for (let x = 0; x < w; x += 3) p.rect(x, h * 0.93, 1, h * 0.07, 'rgba(0,0,0,0.22)'); });
+      at(CLOTH.sleeve, W, H, (w, h) => { weave(w, h); folds(w, h, 2, true); seam(0, h * 0.035, w, 1.4); p.rect(0, h * 0.93, w, h * 0.07, cut === 'tee' ? 'rgba(0,0,0,0.06)' : trim); seam(0, h * 0.93, w, 1.2); if (cut === 'crew' || cut === 'coat') for (let x = 0; x < w; x += 3) p.rect(x, h * 0.93, 1, h * 0.07, 'rgba(0,0,0,0.22)'); });
     }); }
     // Bolts of cloth: the print small, as it is, and the end of the bolt with its board.
     const F: [string, string, string][] = [['#7d8b84', '#e2dccb', '#a5574a'], ['#b5a78c', '#6b4f3a', '#e8e0cc'], ['#4d5a70', '#c9c2ae', '#a98a52'], ['#8b4a44', '#dccdb0', '#4a3a34'], ['#c9bfa8', '#5f7566', '#a25c48'], ['#5f6c50', '#d8cda8', '#8a4636'], ['#a08a96', '#e6ded0', '#5a4a58'], ['#ded7c6', '#7b8fa0', '#b98a58'], ['#6a4a3a', '#cbb184', '#8a9a88'], ['#8ea0a8', '#f0eade', '#44586a'], ['#3e4440', '#a8a08c', '#8a5a44'], ['#c4a26a', '#7a4a34', '#efe6cf'], ['#70505c', '#cdb8a8', '#3e2e38'], ['#b8b4a8', '#58605e', '#93684e'], ['#55707a', '#dcd2b8', '#9c5a48'], ['#947a5a', '#ece2cc', '#4a5a4a']];
@@ -414,13 +428,13 @@ export function* drawSheets(k = 1): Slices<Sheets> {
         p.rect(0, 0, w, h, back); for (let y = 0; y < h; y += 1.5) p.rect(0, y, w, 0.6, 'rgba(60,40,20,0.13)'); for (let x = 0; x < w; x += 3) p.rect(x, 0, 1, h, `rgba(50,34,18,${0.06 + r() * 0.1})`);
         const sx = w * 0.3, sw = w * 0.3; p.rect(sx, 0, sw, h, a); p.rect(sx + sw * 0.1, 0, sw * 0.12, h, b); p.rect(sx + sw * 0.78, 0, sw * 0.12, h, b);
         for (let y = 0; y < h; y += 7) { c.fillStyle = Math.floor(y / 7) % 2 ? b : d; c.beginPath(); c.moveTo(sx + sw * 0.5, y); c.lineTo(sx + sw * 0.7, y + 3.5); c.lineTo(sx + sw * 0.5, y + 7); c.lineTo(sx + sw * 0.3, y + 3.5); c.fill(); }
-        p.rect(sx - 3, 0, 3, h, 'rgba(20,12,6,0.45)'); for (const y of [0.3, 0.68]) p.rect(0, h * y, w, 1.6, 'rgba(200,190,168,0.6)'); for (const y of [0, h * 0.982]) p.rect(0, y, w, h * 0.018, '#e0d6bf');
+        p.rect(sx - 3, 0, 3, h, 'rgba(20,12,6,0.45)'); for (const y of [0.27, 0.7]) { p.rect(0, Math.round(h * y), w, 1, '#5b4a34'); p.rect(0, Math.round(h * y) + 1, w, 1, 'rgba(30,20,10,0.4)'); } for (const y of [0, h * 0.982]) p.rect(0, y, w, h * 0.018, '#e0d6bf');
       });
       at(ROLL.end, W, H, (w, h) => end(w, h, back, back, 7));
     }); }
     const FLOORS: [string, string][] = [['#8f8674', '#a89d88'], ['#6f7780', '#8a929a'], ['#7a6a58', '#94836e'], ['#5c6656', '#768070'], ['#9c8f7a', '#b9ac94'], ['#a37c50', '#b98f60']];
     for (let i = 0; i < FLOORS.length; i++) { yield; const [a, b] = FLOORS[i]; cell('floor', 2.28, 0.9, (W, H) => {
-      at(ROLL.side, W, H, (w, h) => { p.rect(0, 0, w, h, a); p.grain(w, h, 1600, 0.1, 1.6); p.rect(w * 0.5, 0, 2, h, 'rgba(20,14,8,0.5)'); for (const y of [0.25, 0.75]) p.rect(0, h * y, w, 1.6, 'rgba(200,190,168,0.5)'); });
+      at(ROLL.side, W, H, (w, h) => { p.rect(0, 0, w, h, a); p.grain(w, h, 1600, 0.1, 1.6); p.rect(w * 0.5, 0, 2, h, 'rgba(20,14,8,0.5)'); for (const y of [0.25, 0.75]) { p.rect(0, Math.round(h * y), w, 1, '#4a4034'); p.rect(0, Math.round(h * y) + 1, w, 1, 'rgba(20,14,8,0.35)'); } });
       at(ROLL.end, W, H, (w, h) => end(w, h, b, '#a88a62', 9));
     }); }
     dull(0.34);
