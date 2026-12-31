@@ -942,7 +942,7 @@ def lb_porch(m):
     y0, y1 = 5.52, 6.02; cx = 21.0
     if cut:
         m.box(cx - 2.95, cx + 2.95, y0, y1, z, z + 0.05, 'granite', skip='k'); m.frame(cx - 2.95, cx + 2.95, y0, y1, z + 0.05, z + 0.075, 0.04, 'granite', 0, flat=True)
-        text(m, 'LIBRARY OF MILD INTEREST', 0.25, Matrix.Translation((cx, 5.645, z + 0.05)), 0x5c574f, 0.0, extrude=0.012 if lod == 0 else 0.0, res=1 if lod == 0 else 0, font='georgiab.ttf', space=1.02)
+        text(m, 'LIBRARY OF MILD INTEREST', 0.25, Matrix.Translation((cx, 5.645, z + (0.056 if lod == 0 else 0.07))), 0x5c574f, 0.0, extrude=0.012 if lod == 0 else 0.0, res=1 if lod == 0 else 0, font='georgiab.ttf', space=1.02)
         for k in (-1, 1):
             c = cx + k * 3.25; rockbox(m, c - 0.3, c + 0.3, y0 - 0.09, y1 + 0.07, z, 0.08, 340 + k)
             if lod == 0: m.poly([(c + a, 5.77 + b, z + 0.12) for a, b in ((-0.15, 0.2), (0.15, 0.2), (0.15, -0.05), (0, -0.23), (-0.15, -0.05))], 'granite', (0, 0, 1), None, 0, (0.7, 0.69, 0.67))
@@ -1105,7 +1105,7 @@ def ap_door(m):
         if lod == 0: m.frame(a + 0.14, b - 0.14, 0.7, yb - 0.5, zz, zz + 0.02, 0.05, CREAM, 0, flat=True); m.box(a + 0.12, b - 0.12, yt - 0.33, yt, zz, zz + 0.4, CREAM, skip='kt')
         m.poly([(c + k * 1.0, 0.16, -0.45), (c + k * 1.0, 0.16, zz), (c + k * 1.0, yb, zz), (c + k * 1.0, yb, -0.45)], CREAM, (-k, 0, 0))
     m.box(c - 1.7, c + 1.7, yb, yt - 0.02, 0, zz + 0.02, CREAM, skip='k'); m.box(c - 1.95, c + 1.95, yt, yt + 0.16, 0, zz + 0.5, CREAM, skip='k'); m.box(c - 2.02, c + 2.02, yt + 0.16, yt + 0.26, 0, zz + 0.58, CREAM, skip='k'); m.poly([(c - 1.0, yb, -0.45), (c + 1.0, yb, -0.45), (c + 1.0, yb, 0), (c - 1.0, yb, 0)], CREAM, (0, -1, 0))
-    text(m, 'THE BENEFIT OF THE DOUBT', 0.155, Matrix.Translation((c, 4.27, zz + 0.022)), 0x2b3b33, 1.0, extrude=0.0, res=1, font='georgiab.ttf', space=1.0)
+    text(m, 'THE BENEFIT OF THE DOUBT', 0.142, Matrix.Translation((c, 4.28, zz + (0.028 if lod == 0 else 0.038))), 0x2b3b33, 1.0, extrude=0.0, res=1, font='georgiab.ttf', space=0.98)
     curtain(m, c - 1.0, c + 1.0, 2, (0.16, 2.75, yb), -0.4, lambda i, j: True, 0x4a3224)
     with m.at(Matrix.Translation((0, 0.16, 0))): doors(m, c, 1.7, 2.3, -0.4, 0x4a3224, pull=0xa8873f)
     with m.small(): m.bar((c, yb, 0.1), (c, yb - 0.22, 0.1), 0.03); m.ball(c, yb - 0.36, 0.1, 0.15, LAMP, 0.92, n=10 if lod == 0 else 6)
