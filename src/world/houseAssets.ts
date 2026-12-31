@@ -16,8 +16,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Game } from '../core/game';
 import { obbSlices } from './obbSlices';
 import { assets } from '../core/assets';
-import { progress } from './progress';
-import { BRIDGE_SPANS } from './plan';
+import { mainlandWanted } from './mainlandLoad';
 import { loadTexture, wallMaps } from './mainStreetAssets';
 import { URBM_ON, urbanModelHook, windowUV, glassHouse } from './urbanDetail';
 
@@ -209,7 +208,7 @@ export class Houses {
   update(): void {
     if (!this.stats.placed) return;
     const cam = this.game.camera.getWorldPosition(this.cam);
-    if (this.state === 'idle' && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; void this.load(); }
+    if (this.state === 'idle' && mainlandWanted(this.game, cam.z, 'houses')) { this.state = 'loading'; void this.load(); }
     const see = cam.z < -975 + this.game.quality.drawDist + 60;
     if (see !== this.shown) { this.shown = see; this.group.visible = see; }
     if (this.state !== 'done' || !see) return;

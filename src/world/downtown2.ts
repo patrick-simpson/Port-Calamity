@@ -21,8 +21,8 @@ import type { Game } from '../core/game';
 import { assets } from '../core/assets';
 import { obbSlices } from './obbSlices';
 import { plantExtra } from './floraAssets';
-import { progress } from './progress';
-import { BRIDGE_SPANS, type Rect } from './plan';
+import { mainlandWanted } from './mainlandLoad';
+import { type Rect } from './plan';
 import { loadTexture, modelHi, modelLite, modelQuality } from './mainStreetAssets';
 import { URBM_ON, glassBld, urbanModelHook, windowUV } from './urbanDetail';
 import { STREETS_NEW } from './streets';
@@ -200,7 +200,7 @@ export class Downtown2 {
 
   update(): void {
     const cam = this.game.camera.getWorldPosition(this.cam);
-    if (this.state === 'idle' && performance.now() >= this.again && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; this.load().catch(() => this.missing()); }
+    if (this.state === 'idle' && performance.now() >= this.again && mainlandWanted(this.game, cam.z, 'downtown2')) { this.state = 'loading'; this.load().catch(() => this.missing()); }
     const see = cam.z < -975 + this.game.quality.drawDist + 60;
     if (see !== this.shown) { this.shown = see; this.group.visible = see; }
     const env = this.env();

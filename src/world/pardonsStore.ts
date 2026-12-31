@@ -19,8 +19,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Game } from '../core/game';
 import { assets } from '../core/assets';
-import { progress } from './progress';
-import { BRIDGE_SPANS, groundAt } from './plan';
+import { mainlandWanted } from './mainlandLoad';
+import { groundAt } from './plan';
 import { CORRALS, DRIVES_N, LOT_COLS, LOT_LAMPS, PD, POSTS, ROAD_SIGN, STALL, pdRect } from './pardonsSite';
 import { PardonsStock, bakedLight, liftBlack } from './pardonsStock';
 import { PardonsFinds } from './pardonsFinds';
@@ -274,7 +274,7 @@ export class PardonsStore {
 
   update(): void {
     const cam = this.game.camera.getWorldPosition(this.cam);
-    if (this.state === 'idle' && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; void this.load(); }
+    if (this.state === 'idle' && mainlandWanted(this.game, cam.z, 'pardons')) { this.state = 'loading'; void this.load(); }
     const dx = cam.x - (PD.XE - PD.SW / 2), dz = cam.z - (PD.ZF + PD.SD / 2);
     const see = dx * dx + dz * dz < (this.game.quality.drawDist + 120) ** 2;
     if (see !== this.shown) { this.shown = see; this.group.visible = see; }

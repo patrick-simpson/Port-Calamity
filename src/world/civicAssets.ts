@@ -21,8 +21,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Game } from '../core/game';
 import { obbSlices } from './obbSlices';
 import { assets } from '../core/assets';
-import { progress } from './progress';
-import { BRIDGE_SPANS, type Rect } from './plan';
+import { mainlandWanted } from './mainlandLoad';
+import { type Rect } from './plan';
 import { STREETS_NEW } from './streets';
 import { brickUV, buildingMaterial, loadTexture, modelQuality, modelLite, modelHi } from './mainStreetAssets';
 import { URBM_ON, urbanModelHook, windowUV, glassBld } from './urbanDetail';
@@ -169,7 +169,7 @@ export class Civic {
   update(): void {
     if (!this.placed.length) return;
     const cam = this.game.camera.getWorldPosition(this.cam);
-    if (this.state === 'idle' && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; void this.load(); }
+    if (this.state === 'idle' && mainlandWanted(this.game, cam.z, 'civic')) { this.state = 'loading'; void this.load(); }
     const see = cam.z < -975 + this.game.quality.drawDist + 60;
     if (see !== this.shown) { this.shown = see; this.group.visible = see; }
     const env = this.env();

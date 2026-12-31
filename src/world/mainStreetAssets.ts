@@ -6,8 +6,8 @@
 // fill the lot exactly. The builder still owns collision and the shop signs (drawn from its own sign sheet onto the
 // fascia every design carries at a known height); everything else of these buildings is in the file.
 //
-// The files are fetched through the download queue only once the mainland is wanted (the bridge's last spans, or a
-// camera over the channel), so the island never pays for them:
+// The files are fetched through the download queue only once the mainland is wanted (world/mainlandLoad.ts: near
+// the bridge, or after the first minute), so nobody's start waits for them:
 //   high / medium: models/mainst.glb (three levels of detail per design) + the brick maps and the occlusion atlas;
 //   low (phones):  models/mainst_far.glb alone, the far level of every design, vertex colour only.
 // Every building is a THREE.LOD at (near 0 m, street NEAR1, far NEAR2); the shopfront glass is a child of the near two.
@@ -19,8 +19,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Game } from '../core/game';
 import { assets } from '../core/assets';
 import { loadKtx } from '../core/ktx';
-import { progress } from './progress';
-import { BRIDGE_SPANS } from './plan';
+import { mainlandWanted } from './mainlandLoad';
 import { STREETS_NEW } from './streets';
 import { URBM_ON, urbanModelHook, windowUV, glassBld } from './urbanDetail';
 
@@ -258,7 +257,7 @@ export class MainStreet {
   update(): void {
     if (!this.placed.length) return;
     const cam = this.game.camera.getWorldPosition(this.cam);
-    if (this.state === 'idle' && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; void this.load(); }
+    if (this.state === 'idle' && mainlandWanted(this.game, cam.z, 'mainStreet')) { this.state = 'loading'; void this.load(); }
     const see = cam.z < -975 + this.game.quality.drawDist + 60;
     if (see !== this.shown) { this.shown = see; this.group.visible = see; }
     const env = this.env();

@@ -16,8 +16,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Game } from '../core/game';
 import { assets } from '../core/assets';
-import { progress } from './progress';
-import { BRIDGE_SPANS, WATER_Y } from './plan';
+import { mainlandWanted } from './mainlandLoad';
+import { WATER_Y } from './plan';
 import { DAM_Z, FOOTBRIDGE, FOOTBRIDGE_Z, MAIN_Y, POND_Y, RIVER_HW, riverX } from './mainland';
 import { brickUV, buildingMaterial, loadTexture, modelQuality } from './mainStreetAssets';
 import { URBM_ON, windowUV, glassBld } from './urbanDetail';
@@ -97,7 +97,7 @@ export class Riverfront {
   update(): void {
     if (!this.placed.length) return;
     const cam = this.game.camera.getWorldPosition(this.cam);
-    if (this.state === 'idle' && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; void this.load(); }
+    if (this.state === 'idle' && mainlandWanted(this.game, cam.z, 'riverfront')) { this.state = 'loading'; void this.load(); }
     const see = cam.z < -975 + this.game.quality.drawDist + 60;
     if (see !== this.shown) { this.shown = see; this.group.visible = see; }
     if (see) this.time.value = performance.now() / 1000 % 1000;

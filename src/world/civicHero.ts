@@ -11,8 +11,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Game } from '../core/game';
 import { assets } from '../core/assets';
-import { progress } from './progress';
-import { BRIDGE_SPANS } from './plan';
+import { mainlandWanted } from './mainlandLoad';
 import { brickUV, loadTexture } from './mainStreetAssets';
 import { URBM_ON, windowUV, glassHero } from './urbanDetail';
 import { civicMaterial, setCivicNight } from './civicAssets';
@@ -110,7 +109,7 @@ export class CivicHero {
   update(): void {
     if (!this.specs.length) return;
     const cam = this.game.camera.getWorldPosition(this.cam);
-    if (this.state === 'idle' && (progress.spans >= BRIDGE_SPANS - 1 || cam.z < -900)) { this.state = 'loading'; void this.load(); }
+    if (this.state === 'idle' && mainlandWanted(this.game, cam.z, 'civicHero')) { this.state = 'loading'; void this.load(); }
     const see = cam.z < -975 + this.game.quality.drawDist + 60;
     if (see !== this.shown) { this.shown = see; this.group.visible = see; }
     const env = this.env();
