@@ -44,6 +44,7 @@ import { RIVER_ON } from './riverfrontAssets';
 import { campusFree } from './dithersPlan';
 import { PD, ROAD_SIGN } from './pardonsSite';
 import { SQUARE_TREES } from './downtown3';
+import { elmDoorway } from './elmStreet';
 import { ADDED_WALLS, LOST_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
 
@@ -2448,8 +2449,8 @@ class Ground implements WorldPart {
           // Where shopfronts stand at the back of the walk the trees are young ones, and every other spot is left open:
           // a full crown would stand in the windows and signs.
           const shops = (e.name === 'Main St' && z > -2070 && z < -1635) || buildingNear(p.x - p.dz * sg * (e.hw + WALK_W + 2.5), p.z + p.dx * sg * (e.hw + WALK_W + 2.5), 2.5);
-          if (shops) { if (alt < 0.45) this.tree(alt < 0.1 ? 'birch' : 'sugarmaple', x, z, rs, 0.58); continue; }
-          this.tree(main ? (alt < 0.5 ? 'elm' : alt < 0.9 ? 'sugarmaple' : 'redoak') : alt < 0.12 ? 'birch' : alt > 0.88 ? 'redoak' : 'sugarmaple', x, z, rs);
+          if (shops) { if (alt < 0.45) this.tree(alt < 0.1 ? 'birch' : 'sugarmaple', x, z, rs, 0.58, elmDoorway(x, z)); continue; }
+          this.tree(main ? (alt < 0.5 ? 'elm' : alt < 0.9 ? 'sugarmaple' : 'redoak') : alt < 0.12 ? 'birch' : alt > 0.88 ? 'redoak' : 'sugarmaple', x, z, rs, 1, elmDoorway(x, z));
         }
       }
       // Quorum Square's own (their dice are theirs, so no other tree changes).

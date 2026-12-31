@@ -101,7 +101,7 @@ export class Downtown3 {
     const [ox, oz] = MONUMENT, [wx, wz] = MEMORIAL;
     for (const [h, top] of [[2.2, 0.4], [1.7, 0.8], [1.3, 3.3], [0.7, 8.8]]) block(ox, oz, h * 2, h * 2, 0, top);
     block(wx, wz, 8.8, 3.6, 0, 0.34); block(wx, wz, 1.6, 0.6, 0, 3.6);
-    for (const k of [-1, 1]) { const a = Math.PI / 10; block(wx + k * (0.85 + 1.5 * Math.cos(a)), wz - 1.5 * Math.sin(a), 3, 0.44, k * a, 1.94); col.addProp(cx + wx + k * 2.9, cz + wz - 1.3, 0.12, y + 9.5, 'post', false); }
+    for (const k of [-1, 1]) { const a = Math.PI / 10; block(wx + k * (0.85 + 1.5 * Math.cos(a)), wz - 1.5 * Math.sin(a), 3, 0.44, k * a, 1.94); }
     for (const [x, z] of LAMPS) col.addProp(cx + x, cz + z, 0.24, y + 4.6, 'post', false);
     // Benches, long planters, hedges, the flagpole and the bronze by the south walk.
     const seat = (x: number, z: number): void => { col.addProp(cx + x, cz + z, 0.7, y + 0.9, 'bench', false); };
@@ -195,9 +195,11 @@ export class Downtown3 {
       const g = geo.get(wall ? name + '_2' : 'sh_2');
       if (g) cast.push(bare(g, p));
     }
-    // One mesh throws the shadow of them all.
+    // One mesh throws the shadow of them all. It is only wanted in the shadow map: for the picture itself it hands over no triangles.
     const caster = new THREE.Mesh(mergeGeometries(cast), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     caster.name = 'downtown3-shadow'; caster.castShadow = true;
+    caster.onBeforeRender = () => { caster.geometry.setDrawRange(0, 0); };
+    caster.onAfterRender = () => { caster.geometry.setDrawRange(0, Infinity); };
     this.group.add(caster);
     this.state = 'done';
   }

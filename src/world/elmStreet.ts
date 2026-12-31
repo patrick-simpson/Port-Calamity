@@ -46,6 +46,13 @@ export const ELM_GROUND: Ori[] = ELM_ON ? (['lb', 'ap', 'fs'] as ElmName[]).map(
   return { cx, cz, h: Math.atan2(e.n[0], e.n[1]), w: e.w, d: e.d };
 }) : [];
 
+/** Whether a tree here would stand before the door of the flats. */
+export function elmDoorway(x: number, z: number): boolean {
+  if (!ELM_ON) return false;
+  const [cx, cz] = elmPoint('ap', 17.5, 0), [nx, nz] = ELM.ap.n, out = (x - cx) * nx + (z - cz) * nz, side = (x - cx) * nz - (z - cz) * nx;
+  return out > 0 && out < 9 && Math.abs(side) < 5;
+}
+
 /** The doors of a lot the models took, moved to where the models have them. */
 export function elmDoors(b: ElmName, doors: Door[]): void {
   const put = (d: Door, x: number, z: number, bare: boolean): void => {
