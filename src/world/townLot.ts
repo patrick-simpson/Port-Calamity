@@ -223,6 +223,15 @@ export function inTownLot(x: number, z: number, m = 0): boolean {
   return x > 21 ? x < 48.6 + m : x < 4.6 + m && z > -1860.3 - m && z < -1806.5 + m;
 }
 
+/** Whether the plough's ridge at (x, z) would lie across the lot's stalls or one of its ways in: beside the lanes it is left only along the green, which is at (ox, oz) from it. */
+export function bankInLot(e: RoadEdge, g: StreetGraph, x: number, z: number, ox: number, oz: number, half: number): boolean {
+  if (openLane(e, g)) {
+    const l = Math.hypot(ox, oz), ax = (oz / l) * half, az = (-ox / l) * half;
+    return !(onIsland(x + ox + ax, z + oz + az) && onIsland(x + ox - ax, z + oz - az));
+  }
+  return townLot().ways.some(([x0, z0, x1, z1]) => x > x0 && x < x1 + 4 && z > z0 - half - 0.6 && z < z1 + half + 0.6);
+}
+
 let boxes: { p: Pt[]; x0: number; z0: number; x1: number; z1: number }[] | null = null;
 /** True on a raised island, bed or walk of the lot. */
 export function onIsland(x: number, z: number): boolean {

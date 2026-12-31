@@ -17,6 +17,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { assets } from '../core/assets';
 import { flip, sendRange } from '../core/flip';
 import { groundAt } from '../world/plan';
+import { bankInLot } from '../world/townLot';
 import { treeSeason } from '../world/floraAssets';
 import { season } from '../world/season';
 import { ROOF_GLSL } from '../world/indoors';
@@ -352,7 +353,7 @@ export class Snowfall {
           while (t < t1 - 1.5) {
             const len = Math.min(2.4 + rnd() * 1.8, t1 - t), c = SG.pointAt(e, t + len / 2);
             const x = c.x - c.dz * side * off, z = c.z + c.dx * side * off, y = groundAt(x, z);
-            if (y > -0.5 && SG.clearOfOthers(x, z, 0.3, e.id)) out.push(x, z, 0, len, y, Math.atan2(-c.dz, c.dx));
+            if (y > -0.5 && SG.clearOfOthers(x, z, 0.3, e.id) && !bankInLot(e, SG, x, z, c.dz * side * -1.5, c.dx * side * 1.5, len / 2)) out.push(x, z, 0, len, y, Math.atan2(-c.dz, c.dx));
             t += len + (rnd() < 0.18 ? 3 + rnd() * 4 : 0.3 + rnd() * 0.6);
           }
         }
