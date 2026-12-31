@@ -31,9 +31,8 @@ import { URBM_ON, urbanModelHook, windowUV, glassBld } from './urbanDetail';
 export const CIVIC_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('civic') !== '0';
 
 /** Where the fixed civic buildings stand (world meters; the model's front-left corner and its frontage). */
-// New streets (tepid-streets unit 4): the hall north of Quorum Square, now east of Main St at Bobbin St (real City Hall and
-// Castonguay Square at Main x Common St); the post office at the north end of downtown between Tuition Ave and Front St (the
-// real federal building), facing west; Our Lady beside Gumdrop St, facing it, set square to it.
+// New streets (tepid-streets unit 4): the hall north of Quorum Square, now east of Main St at Bobbin St; the post office at the north end of downtown between Tuition Ave and Front St,
+// facing west; Our Lady beside Gumdrop St, facing it, set square to it.
 export const CIVIC = {
   /** Postponement Hall: front wall on z = -1518 facing south over the square, x 0..40, 24 m deep. */
   hall: STREETS_NEW ? { x0: 111, z: -1839.5, W: 40, D: 24 } : { x0: 0, z: -1518, W: 40, D: 24 },

@@ -466,7 +466,7 @@ const KEEP_OPEN: Rect[] = EXTRA_LOTS.filter((l) => l.name.includes('Fort Relucta
 
 /** The set pieces' sites under the new streets. */
 export const NEW_SITES = {
-  /** Quorum Square: east of Main St at Bobbin St (real Castonguay Square, Main x Common St), behind the east row. */
+  /** Quorum Square: east of Main St at Bobbin St, behind the east row. */
   square: { x0: 103, z0: -1839, x1: 159.5, z1: -1776.5 } as Rect,
   /** Postponement Hall and its forecourt, north of the square across its north walk, facing south over it. */
   hall: { x0: 109, z0: -1866, x1: 153, z1: -1837.5 } as Rect,
