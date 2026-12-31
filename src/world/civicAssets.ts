@@ -58,10 +58,11 @@ export const CIVIC = {
 const BOXES: Record<string, number[][]> = {
   // The hall: walls, the middle bays (the upper floor stands back behind its columns, the doorway is 1.25 m deep), the tower;
   // the landing at the doors, its two flights of ten and the wall in front of them, the side door's steps.
-  ph: [[0, 40, -24, 0, 17.9], [14, 18.7, 0, 1.5, 6.6], [21.3, 26, 0, 1.5, 6.6], [18.7, 21.3, 0, 0.3, 6.6], [18.7, 21.3, 0.3, 1.5, 1.75], [18.7, 21.3, 0.3, 1.5, 6.6, 5.2],
+  // (Two risers of 17.4 cm are what a person can have in front of her feet at once: player.ts STEP_BOX.)
+  ph: [[0, 40, -24, 0, 17.9], [14, 18.7, 0, 1.5, 6.6], [21.3, 26, 0, 1.5, 6.6], [18.7, 21.3, 0, 0.3, 6.6], [18.7, 21.3, 0.3, 1.5, 1.74], [18.7, 21.3, 0.3, 1.5, 6.6, 5.2],
     [14, 26, 0, 0.5, 17.9, 6.5], [14, 15.15, 0.5, 1.5, 17.9, 6.5], [24.85, 26, 0.5, 1.5, 17.9, 6.5], [15.15, 24.85, 0.5, 1.5, 17.9, 12.3], [17.76, 18.64, 0.6, 1.46, 12.3, 6.5], [21.36, 22.24, 0.6, 1.46, 12.3, 6.5],
-    [16.8, 23.2, -15.2, -8.8, 36], [17.7, 22.3, 1.5, 3.4, 1.75], [17.7, 22.3, 3.1, 3.4, 2.7],
-    ...[-1, 1].flatMap((k) => { const e = 20 + k * 2.3, B = (a: number, b: number, z0: number, z1: number, t: number): number[] => [Math.min(e + k * a, e + k * b), Math.max(e + k * a, e + k * b), z0, z1, t]; return [...Array.from({ length: 9 }, (_, i) => B(0.31 * i, 0.31 * (i + 1), 1.6, 3.1, 1.75 - 0.175 * (i + 1))), B(0, 1.4, 3.1, 3.4, 1.97), B(1.4, 3.05, 3.1, 3.4, 1.05)]; }),
+    [16.8, 23.2, -15.2, -8.8, 36], [17.7, 22.3, 1.5, 3.4, 1.74], [17.7, 22.3, 3.1, 3.4, 2.7],
+    ...[-1, 1].flatMap((k) => { const e = 20 + k * 2.3, B = (a: number, b: number, z0: number, z1: number, t: number): number[] => [Math.min(e + k * a, e + k * b), Math.max(e + k * a, e + k * b), z0, z1, t]; return [...Array.from({ length: 9 }, (_, i) => B(0.31 * i, 0.31 * (i + 1), 1.6, 3.1, 1.74 - 0.174 * (i + 1))), B(0, 1.4, 3.1, 3.4, 1.97), B(1.4, 3.05, 3.1, 3.4, 1.05)]; }),
     ...Array.from({ length: 5 }, (_, i) => [-0.4 - 0.3 * i, 0, -13.35, -10.65, 0.87 - 0.174 * i])],
   dlo: [[0, 30, -22, 0.8, 11.3]],
   chw: [[0, 13, -20, 0, 11.5], [4, 9, -2, 3, 22], [5.4, 7.6, -0.6, 1.6, 38]],

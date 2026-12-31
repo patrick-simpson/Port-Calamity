@@ -556,9 +556,9 @@ def bandstand(m):
     # the steps on the open side: the floor's edge is 3.88 out there
     t = (V[ST] + V[ST + 1]) / 2
     with m.at(turn(0, 0, 0, 90 - degrees(t))):
-        for i in range(4): m.box(-1.2, 1.2, 0, F - 0.22 * (i + 1), 3.9 + 0.34 * i, 4.24 + 0.34 * i, 'granite', skip='kb')
+        for i in range(4): m.box(-1.2, 1.2, 0, F - 0.22 * (i + 1), 3.9 + 0.36 * i, 4.26 + 0.36 * i, 'granite', skip='kb')
         for k in (-1, 1):
-            m.box(*sorted((k * 1.2, k * 1.42)), 0, 0.62, 3.9, 5.3, 'granite', skip='kb')
+            m.box(*sorted((k * 1.2, k * 1.42)), 0, 0.62, 3.9, 5.36, 'granite', skip='kb')
             if lod < 2:
                 with m.small(): m.bar((k * 1.31, F + 0.95, 3.85), (k * 1.31, 1.3, 5.15), 0.05, IRON); m.bar((k * 1.31, 1.3, 5.15), (k * 1.31, 0.62, 5.15), 0.05, IRON)
 

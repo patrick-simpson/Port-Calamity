@@ -36,7 +36,7 @@ export const SQUARE_TREES: ['sugarmaple' | 'elm' | 'redoak', number, number, num
   ['sugarmaple', -20.5, 24, 0.9], ['elm', -11, 26.5, 0.85], ['sugarmaple', 12.5, 27, 0.9], ['redoak', 24.5, 9.5, 0.85], ['sugarmaple', 24.6, -8, 0.9], ['elm', 23.5, -23.5, 0.8], ['sugarmaple', -20, -17.5, 0.9],
 ].map(([k, x, z, s]) => [k, SQUARE.x + (x as number), SQUARE.z + (z as number), s] as ['sugarmaple' | 'elm' | 'redoak', number, number, number]) : [];
 
-const NEAR: Record<string, [number, number]> = { th: [54, 170], sq: [38, 100] }, NEAR_LOW: Record<string, number> = { th: 46, sq: 30 };
+const NEAR: Record<string, [number, number]> = { th: [48, 150], sq: [31, 85] }, NEAR_LOW: Record<string, number> = { th: 46, sq: 30 };
 
 export class Downtown3 {
   readonly group = new THREE.Group();
@@ -72,11 +72,23 @@ export class Downtown3 {
       if (Math.abs(s) < 1e-3 || Math.abs(c) < 1e-3) { const e = Math.abs(s) < 1e-3; col.addBox(cx + x - (e ? w : d) / 2, cz + z - (e ? d : w) / 2, cx + x + (e ? w : d) / 2, cz + z + (e ? d : w) / 2, y + top, y - 1); return; }
       obbSlices(q, (ax, az, bx, bz) => col.addBox(ax, az, bx, bz, y + top, y - 1));
     };
-    // The bandstand: the drum to its floor, eight posts, four steps up. It is open; the rail is too low to stop anybody.
-    block(0, 0, 7.2, 7.2, 0, 1.1);
+    // The bandstand: the drum to its floor in strips, eight posts, four steps up. It is open; the rail is too low to stop anybody.
+    for (let i = -10; i < 10; i++) {
+      const x = i * 0.42, o = Math.max(-x, x + 0.42), h = o <= 2.97 ? 4.2 - 0.414 * o : (4.2 - o) * 2.414;
+      if (h > 0.05) col.addBox(cx + x, cz - h, cx + x + 0.42, cz + h, y + 1.1, y - 1);
+    }
     for (let i = 0; i < 8; i++) col.addProp(cx + Math.cos((i / 8) * TAU) * 3.9, cz + Math.sin((i / 8) * TAU) * 3.9, 0.12, y + 4.1, 'post', false);
     const sa = (1.5 / 8) * TAU;
-    for (let i = 0; i < 4; i++) { const r = 4.07 + 0.34 * i; block(Math.cos(sa) * r, Math.sin(sa) * r, 2.4, 0.34, Math.PI / 2 - sa, 0.88 - 0.22 * i); }
+    // The steps lie askew to the axes, and turned boxes a tread deep stop her at the first riser (player.ts STEP_BOX): a slope
+    // of 10 cm rises through the middle of the treads instead, in strips 30 cm wide.
+    const ca = Math.cos(sa), si = Math.sin(sa);
+    for (let x = 0.3; x < 3.1; x += 0.3) {
+      const m = x + 0.15, lo = Math.max((3.5 - m * ca) / si, (m * si - 1.2) / ca), side = (m * si + 1.2) / ca;
+      for (let k = 0; k < 11; k++) {
+        const hi = Math.min((5.36 - 0.164 * k - m * ca) / si, side);
+        if (hi - lo > 0.05) col.addBox(cx + x, cz + lo, cx + x + 0.3, cz + hi, y + 0.1 * (k + 1), y - 1);
+      }
+    }
     // The soldier's monument, and the names of the war on their own ground east of the walk: steps, die and shaft; platform, stone and two wings swung back.
     const [ox, oz] = MONUMENT, [wx, wz] = MEMORIAL;
     for (const [h, top] of [[2.2, 0.4], [1.7, 0.8], [1.3, 3.3], [0.7, 8.8]]) block(ox, oz, h * 2, h * 2, 0, top);
