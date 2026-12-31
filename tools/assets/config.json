@@ -3,6 +3,7 @@
     "^cars_wheel_",
     "^flora_mask\\.",
     "^card-",
+    "^pardons_(fix|pics)\\.",
     "^people_[cn]\\.",
     "^(bolt|bus|cmax|coupe|cruiser|engine|f150|hatch|muscle|outback|pickup|rav4|sedan|sports|taxi|tow|van)_[no]\\."
   ],

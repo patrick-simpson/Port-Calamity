@@ -459,7 +459,7 @@ def room(coll, words):
     mark('columns')
     # The low ceiling over the front, its lip rounded, the name on the side that faces the store and on the side that faces the doors.
     FZ, C, r = -9.0, 0xebe9e3, 0.05
-    s.grid(lambda u, v: (u, 3.3, v), cuts(i0, 60, 5), (FZ + r, -4.6, -0.3), 0xe8e6e0, PLAIN, (0, -1, 0))
+    # (Its underside is in pd_ceil: it is tiled like the rest, and its light is the ceiling's.)
     for k in range(3):
         (z0, y0, c0, s0), (z1, y1, c1, s1) = ((FZ + r - r * sin(t), 3.3 + r - r * cos(t), cos(t), sin(t)) for t in (k * pi / 6, (k + 1) * pi / 6))
         s.face([(i0, y0, z0), (60, y0, z0), (60, y1, z1), (i0, y1, z1)], BAND, PAINT, (0, -c0 - c1, -s0 - s1), [(0, -c0, -s0), (0, -c0, -s0), (0, -c1, -s1), (0, -c1, -s1)])

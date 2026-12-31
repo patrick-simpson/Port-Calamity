@@ -1027,11 +1027,9 @@ def text_into(m, s, height, maxw, place, face_hex, side_hex, extrude=0.06, res=N
 
 def store_build():
     """The floor, the ceiling and the lamps' lenses. (The room itself is in pardons_room.py, the outside in pardons_out.py.)"""
+    from pardons_light import lamps
     fl, ce, li = Mesh(), Mesh(), Mesh()
-    Z, i0, i1, d0, SZ = SBZ, 0.3, SW - 0.3, -SD + 0.3, -9.0
-    for k in range(int((60 - 2) / 3)):
-        for zz in (-2.4, -6.4):
-            x = 2 + k * 3; li.face([(x - 0.13, 3.29, zz - 0.13), (x + 0.13, 3.29, zz - 0.13), (x + 0.13, 3.29, zz + 0.13), (x - 0.13, 3.29, zz + 0.13)], 0xffffff, 0.0, (0, -1, 0))
+    Z, i0, i1, d0 = SBZ, 0.3, SW - 0.3, -SD + 0.3
     # The mats inside the doors.
     for a, b in S_DOORS: fl.face([(a - 0.8, 0.008, -3.0), (b + 0.8, 0.008, -3.0), (b + 0.8, 0.008, Z - 0.14), (a - 0.8, 0.008, Z - 0.14)], 0x26282b, 0.5, (0, 1, 0))
     # Floor and ceiling (the game tiles them); the lamp lenses in rows of 2x4 troffers past the soffit.
@@ -1039,18 +1037,8 @@ def store_build():
     fl.face([(i0, 0, -0.3), (SEW - 0.3, 0, -0.3), (SEW - 0.3, 0, Z - 0.12), (i0, 0, Z - 0.12)], 0xffffff, 1.0, (0, 1, 0))
     ce.face([(i0, SCH, d0), (i1, SCH, d0), (i1, SCH, -0.3), (i0, SCH, -0.3)], 0xffffff, 1.0, (0, -1, 0))
     ce.face([(i0, SCH, -0.3), (SEW - 0.3, SCH, -0.3), (SEW - 0.3, SCH, Z - 0.12), (i0, SCH, Z - 0.12)], 0xffffff, 1.0, (0, -1, 0))
-    x = 2.4
-    while x < SW - 1.5:
-        z = -10.8
-        while z > -SD + 1.5:
-            if not (x < 60 and z > SZ - 0.5):
-                li.face([(x - 0.3, SCH - 0.01, z - 0.6), (x + 0.3, SCH - 0.01, z - 0.6), (x + 0.3, SCH - 0.01, z + 0.6), (x - 0.3, SCH - 0.01, z + 0.6)], 0xffffff, 0.0, (0, -1, 0))
-            z -= 2.4
-        x += 3.6
-    for k in range(int((SW - 2 - 61) / 3) + 1):
-        for zz in (-2.4, -6.4):
-            x = 62 + k * 3
-            li.face([(x - 0.3, SCH - 0.01, zz - 0.6), (x + 0.3, SCH - 0.01, zz - 0.6), (x + 0.3, SCH - 0.01, zz + 0.6), (x - 0.3, SCH - 0.01, zz + 0.6)], 0xffffff, 0.0, (0, -1, 0))
+    ce.face([(i0, 3.3, -8.95), (60, 3.3, -8.95), (60, 3.3, -0.3), (i0, 3.3, -0.3)], 0xffffff, 1.0, (0, -1, 0))          # the low one over the front
+    for x, y, z in lamps(): li.face([(x - 0.3, y - 0.01, z - 0.6), (x + 0.3, y - 0.01, z - 0.6), (x + 0.3, y - 0.01, z + 0.6), (x - 0.3, y - 0.01, z + 0.6)], 0xffffff, 0.0, (0, -1, 0))
     return dict(pd_floor=fl, pd_ceil=ce, pd_lights=li)
 
 
@@ -1104,11 +1092,7 @@ def store_main():
 #               stand (top at 1.12 m), pk_candy an impulse rack stocked, pk_bags a bag carousel (on the 0.82 m shelf)
 #   pardons_stock.json the layout in the store frame: fx [kit, x, z, rot, dept] and runs [x, z0, z1, dept, height]
 #                      (each run of gondolas is one collision box in the game); the game stocks the shelves from it
-#   pardons_lm.webp    the floor's light, baked in Cycles (GPU) from the troffers and soffit lights with the fixtures,
-#                      counters and columns in place: R = the floor (contact shadows under the runs), G = the same
-#                      room with no fixtures (what lights the goods and fixtures); 0.5 = the median of G; B = the
-#                      ceiling's light (the underside, lit from below by the floor and goods; 0.5 = its median).
-#                      u = x / SW, v = (z + SD) / (SD + SBZ), 20 px a meter.
+#   pardons_lm.webp    the light on the floor, on the goods and on the ceiling, baked in Cycles: pardons_light.py
 PK_DEPTS = [('grocery', 1.5, 21, -40, -11, 'gondola'), ('hba', 1.5, 21, -57, -42, 'gondola'),
             ('house', 24, 45, -34, -11, 'gondola'), ('hardware', 24, 45, -57, -36, 'gondola'),
             ('clothing', 48, 58, -57, -11, 'racks'), ('fabric', 61, 80, -30, -11, 'gondola'),
@@ -1184,128 +1168,13 @@ def cycles_gpu(sc):
     sc.cycles.device = 'CPU'; return 'CPU'
 
 
-def stock_bake(fx, runs, coll, samples):
-    """The floor's light: R with the fixtures, G without. Returns the stats."""
-    import numpy as np, time
-    sc = bpy.context.scene
-    dev = cycles_gpu(sc)
-    sc.cycles.samples = samples; sc.cycles.use_denoising = False
-    w = bpy.data.worlds.new('stockworld'); sc.world = w
-    w.use_nodes = True
-    try: w.node_tree.nodes['Background'].inputs[1].default_value = 0.0
-    except Exception: pass
-    i0, i1, d0, Z = 0.3, SW - 0.3, -SD + 0.3, SBZ
-    fl, room, blk, li, ce = Mesh(), Mesh(), Mesh(), Mesh(), Mesh()
-    ce.face([(i0, SCH - 0.01, -0.3), (i1, SCH - 0.01, -0.3), (i1, SCH - 0.01, d0), (i0, SCH - 0.01, d0)], 0xffffff, 0, (0, -1, 0))
-    fl.face([(i0, 0, d0), (i1, 0, d0), (i1, 0, -0.3), (i0, 0, -0.3)], 0xffffff, 0, (0, 1, 0))
-    fl.face([(i0, 0, -0.3), (SEW - 0.3, 0, -0.3), (SEW - 0.3, 0, Z - 0.12), (i0, 0, Z - 0.12)], 0xffffff, 0, (0, 1, 0))
-    room.box(i0, i1, 0, SCH, d0, Z - 0.12, 0xffffff, skip='')
-    for f in room.f: pass
-    # Turn the room box inside out (normals inward): rebuild with reversed winding.
-    room.f = [list(reversed(f)) for f in room.f]
-    room.box(i0, 60, 3.3, SCH, -9.0, -0.3, 0xffffff)
-    for cx, cz in PK_COLS: room.box(cx - 0.15, cx + 0.15, 0, SCH, cz - 0.15, cz + 0.15, 0xffffff, skip='tb')
-    for lx in S_LANES:
-        room.box(lx, lx + 0.82, 0, 0.93, -7.22, -3.0, 0xffffff, skip='b'); room.box(lx, lx + 0.8, 0, 1.12, -3.0, -2.3, 0xffffff, skip='b')
-        room.box(lx + 0.8, lx + 1.5, 0, 0.82, -3.6, -2.3, 0xffffff, skip='b')
-    room.box(1.0, 7.0, 0, 1.1, -6.45, -5.55, 0xffffff, skip='b'); room.box(6.2, 7.0, 0, 1.05, -9.0, -6.4, 0xffffff, skip='b')
-    SIZE = {'pk_gond': (1.2, 1.83, GL), 'pk_gondp': (1.2, 2.13, GL), 'pk_low': (1.2, 1.1, GL), 'pk_end': (1.2, 1.83, 0.5),
-            'pk_rround': (1.25, 1.35, 1.25), 'pk_rline': (1.6, 1.4, 0.65), 'pk_sofa': (2.1, 0.88, 0.92), 'pk_recl': (0.9, 1.05, 0.9),
-            'pk_matt': (1.56, 0.64, 2.06), 'pk_dress': (1.54, 0.88, 0.54), 'pk_table': (1.5, 0.76, 1.6), 'pk_rugbin': (2.4, 1.6, 0.8),
-            'pk_cart': (0.95, 1.0, 0.58), 'pk_candy': (0.36, 1.6, 1.6)}
-    for k, x, z, r, d in fx:
-        if k not in SIZE: continue
-        sx, sy, sz = SIZE[k]
-        if abs(sin(r)) > 0.7: sx, sz = sz, sx
-        y0 = 0.12 if k in ('pk_rround', 'pk_rline') else (0.0 if k != 'pk_low' else 0.55)
-        if k in ('pk_rround', 'pk_rline'): y0 = 0.45      # hanging clothes: open below
-        blk.box(x - sx / 2, x + sx / 2, y0, sy, z - sz / 2, z + sz / 2, 0xffffff, skip='b' if y0 == 0 else '')
-        if k in ('pk_rround', 'pk_rline'): blk.box(x - 0.05, x + 0.05, 0, y0, z - 0.05, z + 0.05, 0xffffff, skip='b')
-    for k, x, z, r, d in fx:
-        if k == 'pk_rack': blk.box(x - 1.2, x + 1.2, 0.05, 2.2, z - 3.6, z, 0xffffff, skip='')
-    x = 2.4
-    while x < SW - 1.5:
-        z = -10.8
-        while z > -SD + 1.5:
-            if not (x < 60 and z > -9.5):
-                li.face([(x - 0.3, SCH - 0.02, z - 0.6), (x + 0.3, SCH - 0.02, z - 0.6), (x + 0.3, SCH - 0.02, z + 0.6), (x - 0.3, SCH - 0.02, z + 0.6)], 0xffffff, 0, (0, -1, 0))
-            z -= 2.4
-        x += 3.6
-    for k in range(19):
-        for zz in (-2.4, -6.4):
-            x = 2 + k * 3; li.face([(x - 0.36, 3.28, zz - 0.36), (x + 0.36, 3.28, zz - 0.36), (x + 0.36, 3.28, zz + 0.36), (x - 0.36, 3.28, zz + 0.36)], 0xffffff, 0, (0, -1, 0))
-    for k in range(7):
-        for zz in (-2.4, -6.4):
-            x = 62 + k * 3; li.face([(x - 0.3, SCH - 0.02, zz - 0.6), (x + 0.3, SCH - 0.02, zz - 0.6), (x + 0.3, SCH - 0.02, zz + 0.6), (x - 0.3, SCH - 0.02, zz + 0.6)], 0xffffff, 0, (0, -1, 0))
-
-    def mat(name, col, emit=0.0):
-        m = bpy.data.materials.new(name); m.use_nodes = True
-        b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED')
-        b.inputs['Base Color'].default_value = (col, col, col, 1); b.inputs['Roughness'].default_value = 0.9
-        if emit:
-            b.inputs['Emission Color'].default_value = (1, 1, 1, 1); b.inputs['Emission Strength'].default_value = emit
-            # The troffers light only downward (a mesh light is two-sided): strength times (1 - backfacing).
-            nt_ = m.node_tree; gm = nt_.nodes.new('ShaderNodeNewGeometry'); mm = nt_.nodes.new('ShaderNodeMath')
-            mm.operation = 'MULTIPLY_ADD'; mm.inputs[1].default_value = -emit; mm.inputs[2].default_value = emit
-            nt_.links.new(gm.outputs['Backfacing'], mm.inputs[0]); nt_.links.new(mm.outputs[0], b.inputs['Emission Strength'])
-        return m
-    obs = {}
-    for name, m, mt in (('bk_floor', fl, mat('bkf', 0.62)), ('bk_room', room, mat('bkr', 0.78)), ('bk_blk', blk, mat('bkb', 0.55)), ('bk_li', li, mat('bkl', 0.8, 40.0)), ('bk_ceil', ce, mat('bkc', 0.8))):
-        o = m.to_object(name, coll); o.data.materials.append(mt); obs[name] = o
-    W_, H_ = int(SW * 20), int((SD + SBZ) * 20)
-    for nm in ('bk_floor', 'bk_ceil'):
-        me = obs[nm].data; uvl = me.uv_layers.new(name='LM')
-        for lp in me.loops:
-            co = me.vertices[lp.vertex_index].co
-            uvl.data[lp.index].uv = (co.x / SW, (-co.y + SD) / (SD + SBZ))
-    out = {'device': dev, 'px': [W_, H_], 'samples': samples}
-    res = []
-    for tag, hide in (('R', False), ('G', True), ('B', False)):
-        tgt = obs['bk_ceil' if tag == 'B' else 'bk_floor']
-        img = bpy.data.images.new('lm' + tag, W_, H_, alpha=False, float_buffer=True); img.colorspace_settings.name = 'Non-Color'
-        nt = tgt.data.materials[0].node_tree
-        nd = nt.nodes.new('ShaderNodeTexImage'); nd.image = img
-        for x in nt.nodes: x.select = False
-        nd.select = True; nt.nodes.active = nd
-        obs['bk_blk'].hide_render = hide
-        bpy.ops.object.select_all(action='DESELECT'); tgt.select_set(True); bpy.context.view_layer.objects.active = tgt
-        try: bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=1)
-        except Exception: pass
-        t0 = time.time()
-        sc.render.bake.use_pass_direct = True; sc.render.bake.use_pass_indirect = True; sc.render.bake.use_pass_color = False
-        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=6, use_clear=True)
-        out['bake_s_' + tag] = round(time.time() - t0, 1)
-        a = np.empty(W_ * H_ * 4, dtype=np.float32); img.pixels.foreach_get(a)
-        a = a.reshape(H_, W_, 4)[:, :, :3].mean(axis=2)
-        r = 2 if tag == 'R' else 4
-        if tag == 'B': out['B_raw_median'] = float(np.median(a[a > 1e-4]))
-        acc = np.zeros_like(a); n = 0
-        for dy in range(-r, r + 1):
-            for dx in range(-r, r + 1): acc += np.roll(np.roll(a, dy, 0), dx, 1); n += 1
-        res.append(acc / n)
-        nt.nodes.remove(nd)
-    R, G, C = res
-    ref = float(np.median(G[G > 1e-4]))
-    out['ref'] = ref
-    refc = float(np.median(C[C > 1e-4])); out['refc'] = refc
-    rgb = np.zeros((H_, W_, 4), dtype=np.float32)
-    rgb[:, :, 0] = np.clip(R / ref * 0.5, 0, 1); rgb[:, :, 1] = np.clip(G / ref * 0.5, 0, 1); rgb[:, :, 2] = np.clip(C / refc * 0.5, 0, 1); rgb[:, :, 3] = 1
-    out['B_p5_p50_p95'] = [round(float(np.percentile(rgb[:, :, 2], q)), 3) for q in (5, 50, 95)]
-    out['R_p5_p50_p95'] = [round(float(np.percentile(rgb[:, :, 0], q)), 3) for q in (5, 50, 95)]
-    im = bpy.data.images.new('pardons_lm', W_, H_, alpha=False); im.colorspace_settings.name = 'Non-Color'
-    im.pixels.foreach_set(rgb.ravel())
-    p = os.path.join(OUT, 'pardons_lm.webp'); im.filepath_raw = p; im.file_format = 'WEBP'; im.save(quality=90)
-    out['lm_kB'] = round(os.path.getsize(p) / 1000)
-    return out
-
-
 def stock_main():
     for ob in list(bpy.data.objects): bpy.data.objects.remove(ob)
     coll = bpy.context.scene.collection
     os.makedirs(OUT, exist_ok=True)
     fx, runs = stock_layout()
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import pardons_in, pardons_room
+    import pardons_in, pardons_room, pardons_light
     obs, stats = pardons_in.objects(coll)
     more, tris = pardons_room.kit(coll); obs.update(more); stats.update(tris)
     out = {'faces': stats, 'fixtures': len(fx), 'runs': len(runs)}
@@ -1317,7 +1186,7 @@ def stock_main():
         out['kit_kB'] = export(list(obs.values()), os.path.join(OUT, 'pardons_kit.glb'))
     for i, o in enumerate(obs.values()): o.location = ((i % 6) * 4.0, -(i // 6) * 5.0 - 80, 0)
     if '--no-bake' not in FLAGS:
-        out.update(stock_bake(fx, runs, coll, int(os.environ.get('PK_SAMPLES', '128'))))
+        out.update(pardons_light.bake(Mesh, fx, obs, PK_COLS, S_LANES, coll, int(os.environ.get('PK_SAMPLES', '256')), os.path.join(OUT, 'pardons_lm.webp'), cycles_gpu))
     if os.environ.get('BLD_SAVE'): bpy.ops.wm.save_as_mainfile(filepath=os.environ['BLD_SAVE'])
     print('BLD_STATS ' + json.dumps(out))
 
