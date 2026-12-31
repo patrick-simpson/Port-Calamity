@@ -27,7 +27,7 @@ import { railOff } from './streetTraffic';
 import type { Traffic } from './traffic';
 
 /** A mainland kerb place as progress.ts keeps it (its Parked). */
-export interface FarKerb { x: number; z: number; h: number; kind: VehicleKind; tint: number; edge: number; v: Vehicle | null; roll: number }
+export interface FarKerb { x: number; z: number; h: number; kind: VehicleKind; tint: number; edge: number; v: Vehicle | null; roll: number; lot?: boolean }
 /** progress.ts fills this in: its kerb places, the share of them that are parked, and the street graph's edges (closed or not). */
 export const farKerbs: { list: readonly FarKerb[]; share: number; edges: readonly RoadEdge[] } = { list: [], share: 0, edges: [] };
 
@@ -512,7 +512,8 @@ export class FarTraffic {
     let n = 0;
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
-      if (s.v || !(s.roll < share)) continue;
+      // (The parking lot's cars are behind Main Street from anywhere this far off: not drawn.)
+      if (s.v || s.lot || !(s.roll < share)) continue;
       const cx = s.x - cam.x, cz = s.z - cam.z;
       if (cx * cx + cz * cz > K2) continue;
       const px = s.x - pl.x, pz = s.z - pl.z;

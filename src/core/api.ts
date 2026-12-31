@@ -132,6 +132,8 @@ export interface Vehicle {
    * to the town when they get out, and the others are shown it as this player's (net/held.ts).
    */
   held?: boolean;
+  /** Standing in a stall of the big parking lot (world/progress.ts), one of dozens: drawn plainer from close by than a car in the street (ent/rowCars.ts). Off once somebody takes it. */
+  row?: boolean;
   /**
    * Multiplayer (net/crew.ts): another player's mission car this player's browser has been lent, as a helper on that
    * mission. It is driven and simulated here, and goes back to its starter (not to the town) when they get out.

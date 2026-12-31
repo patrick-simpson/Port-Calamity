@@ -26,6 +26,7 @@ import { MAIN_SPLIT_Z, coastSD, riverX, waterDist, type MainDistrict } from './m
 import { PD } from './pardonsSite';
 import { PLAN_JUNCTIONS, PLAN_ROADS, PLAN_ROUNDABOUTS, PLAN_SIGNALS, type RoadKind } from './streetData';
 import type { ParkSpot, RoadEdge, RoadNode } from './plan';
+import { openLane, townLot } from './townLot';
 
 /**
  * The new graph is the default since step 2 unit 2 (owner: rebuild the live map in place, glitches and all);
@@ -538,7 +539,7 @@ export class StreetGraph {
           if (Math.abs(waterDist(x, z)) < 40) continue;
           // Never in another street's lane or a junction's pad (curved roads run close together).
           if (!this.clearOfOthers(x, z, 1.3, e.id)) continue;
-          this.parking.push({ x, z, h: side > 0 ? Math.atan2(p.dx, p.dz) : Math.atan2(-p.dx, -p.dz) });
+          this.parking.push({ x, z, h: side > 0 ? Math.atan2(p.dx, p.dz) : Math.atan2(-p.dx, -p.dz), ...(openLane(e, this) ? { lot: true } : {}) });
         }
       }
     }
@@ -569,6 +570,18 @@ export class StreetGraph {
    * edge. A car needs its whole footprint clear of every road. Appended last, so no earlier spot or roll moves.
    */
   private buildLotParking(): void {
+    // The stalls as townLot.ts lays them out take the places the lot and its lanes had in the list, in its order, and the rest
+    // come after everything: no other spot moves and no other spot's dice change.
+    const stalls = townLot().stalls.slice(), lanes = this.parking.filter((p) => p.lot);
+    const oldLot = this.oldLotParking();
+    this.parking.push(...oldLot);
+    for (const p of [...lanes, ...oldLot]) { const s = stalls.shift(); if (s) { p.x = s.x; p.z = s.z; p.h = s.h; p.lot = true; } }
+    for (const s of stalls) this.parking.push({ ...s, lot: true });
+  }
+
+  /** The stalls the lot had until Dec 31: only how many there were matters now. */
+  private oldLotParking(): { x: number; z: number; h: number; lot?: boolean }[] {
+    const out: { x: number; z: number; h: number; lot?: boolean }[] = [];
     const R = { x0: 15, z0: -1935, x1: 48, z1: -1772 };
     const ok = (x: number, z: number): boolean => this.clearOfRoads(x, z, 1.2);
     for (let z = Math.ceil(R.z0 / 2.75) * 2.75 + 1.4; z < R.z1 - 2; z += 2.75) {
@@ -582,11 +595,12 @@ export class StreetGraph {
           if (xb - xa < 5.6) continue;
           // A stall on every other row, so the lot is half empty like a real one.
           if (Math.round(z / 2.75) % 2) continue;
-          this.parking.push({ x: xa + 2.8, z, h: -Math.PI / 2 });
-          if (xb - xa >= 11.4 && Math.round(z / 2.75) % 4 === 0) this.parking.push({ x: xb - 2.8, z, h: Math.PI / 2 });
+          out.push({ x: xa + 2.8, z, h: -Math.PI / 2 });
+          if (xb - xa >= 11.4 && Math.round(z / 2.75) % 4 === 0) out.push({ x: xb - 2.8, z, h: Math.PI / 2 });
         }
       }
     }
+    return out;
   }
 
   // ── Queries (the same shape as CityPlan's, so callers can take either) ─────

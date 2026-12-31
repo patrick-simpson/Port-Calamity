@@ -37,6 +37,7 @@ import { heaveAt } from '../world/seasonData';
 import { indoors, inStore } from '../world/indoors';
 import type { Box, Prop } from '../world/collide';
 import { DentTable } from './dentTex';
+import { ROW, RowCars } from './rowCars';
 import { DENT_N, fold, foldAt, pushAt, ROW_N, WIDE, type CarShape } from './dents';
 import type { Crumple } from './crumple';
 import { CarDamage, LooseParts, countsOf, doorOf, drawHurt, damageShader, dent, landMark, partCaps, rowValues, scrape, smoothNose, FRONT, REAR, LEFT, RIGHT, HEAD_L, HEAD_R, TAIL_L, TAIL_R, DROP_DOOR_L, DROP_DOOR_R, DROP_HOOD, DROP_WHEEL } from './carDamage';
@@ -302,6 +303,7 @@ class Car implements Vehicle {
   shared = false;
   /** A mission or job of this player's holds it (core/api.ts): only the network reads this (src/net/held.ts). */
   held = false;
+  row = false;
   removed = false;
   /** Another player's car (src/net/remote.ts): placed by the network, solid, and never moved from here. See Vehicles.ghost. */
   puppet = false;
@@ -1245,6 +1247,8 @@ export class Vehicles implements VehiclesApi {
   private wheelGeo: THREE.BufferGeometry;
   private wheelMat: THREE.MeshStandardMaterial;
   private glow: Sprites;
+  /** The parking lot's rows, from forty metres off (rowCars.ts). */
+  private rowCars: RowCars;
   private pool: Sprites;
   private shadow: Sprites;
   private marks: Sprites;
@@ -1398,6 +1402,8 @@ export class Vehicles implements VehiclesApi {
       this.lowBase = low && (LOW_BASE_CARS || new URLSearchParams(location.search).get('lowbase') === '1');
       if (!this.lowBase) this.late = cars.late;
     }
+    this.rowCars = new RowCars(game.quality.shadows, low);
+    game.scene.add(this.rowCars.mesh);
     this.glow = new Sprites(1024, GLOW_VS, glowTexture(), 6);
     this.pool = new Sprites(160, POOL_VS, poolTexture(), 5);
     this.shadow = new Sprites(480, GROUND_VS, shadowTexture(), 2, new THREE.Color(0x0b1322));
@@ -2969,7 +2975,7 @@ export class Vehicles implements VehiclesApi {
     hidden.length = 0;
     for (const b of this.batchList) for (const st of b.sets) for (const m of st.body) this.envHide(m);
     for (const w of this.wheelSets) this.envHide(w.mesh);
-    this.envHide(this.glow.mesh); this.envHide(this.pool.mesh); this.envHide(this.shadow.mesh);
+    this.envHide(this.glow.mesh); this.envHide(this.pool.mesh); this.envHide(this.shadow.mesh); this.envHide(this.rowCars.mesh);
     this.envHide(this.marks.mesh); this.envHide(this.smoke.mesh);
     // The sun's shadow map from the frame before is as good as new for this.
     r.shadowMap.autoUpdate = false;
@@ -3043,7 +3049,7 @@ export class Vehicles implements VehiclesApi {
     hidden.length = 0;
     for (const b of this.batchList) for (const st of b.sets) for (const m of st.body) this.envHide(m);
     for (const w of this.wheelSets) this.envHide(w.mesh);
-    this.envHide(this.glow.mesh); this.envHide(this.pool.mesh); this.envHide(this.shadow.mesh);
+    this.envHide(this.glow.mesh); this.envHide(this.pool.mesh); this.envHide(this.shadow.mesh); this.envHide(this.rowCars.mesh);
     this.envHide(this.marks.mesh); this.envHide(this.smoke.mesh);
     const prev = r.getRenderTarget(), auto = r.shadowMap.autoUpdate, clear = r.autoClear, calls = r.info.render.calls;
     r.shadowMap.autoUpdate = false; r.autoClear = true;
@@ -3376,6 +3382,7 @@ export class Vehicles implements VehiclesApi {
     for (const b of this.batchList) for (const s of b.sets) { s.n = 0; s.dirty = 0; }
     for (const w of this.wheelSets) { w.n = 0; w.dirty = 0; }
     glow.n = 0; pool.n = 0; shadow.n = 0;
+    this.rowCars.begin();
 
     // Two passes so the cars near enough to throw a shadow into view come first in every buffer: the shadow pass
     // then draws only that head of the list (see makeMeshes), and everything farther is culled against the view.
@@ -3413,10 +3420,25 @@ export class Vehicles implements VehiclesApi {
         _sphere.center.set(c.x, c.y + 1, c.z); _sphere.radius = c.spec.length * 0.5 + 1.5;
         if (!_frustum.intersectsSphere(_sphere)) continue;
       }
+      const rowed = c.row && c.driver === null && !c.wreck && c.seen === null && !c.lights;
+      // (Far enough from the focus its shadow falls out of the picture too: a lot of them behind the camera costs nothing.)
+      if (rowed && near && !shop && fx * fx + fz * fz > 1600) {
+        _sphere.center.set(c.x, c.y + 1, c.z); _sphere.radius = 7;
+        if (!_frustum.intersectsSphere(_sphere)) continue;
+      }
       if (c.stale) this.pose(c);
       const b = c.batch;
+      if (rowed && d3 > (c.lod === 3 ? ROW.in2 : ROW.out2)) {
+        if (c.color !== c.shown) { _col.setHex(c.color); c.cr = _col.r; c.cg = _col.g; c.cb = _col.b; c.shown = c.color; }
+        if (this.rowCars.add(c.id, c.spec.kind, c.mat, c.cr, c.cg, c.cb)) {
+          c.lod = 3;
+          if (d3 < 10000) shadow.add(c.x, c.y + c.lift + 0.03, c.z, Math.sin(c.h) * (c.spec.length + 0.7), Math.cos(c.h) * (c.spec.length + 0.7), c.spec.width + 0.6, 0.46 * (1 - smooth((d3 - 3600) / 6400)));
+          continue;
+        }
+      }
+      if (c.lod === 3) c.lod = 2;
       if (c.nearest === stamp && !c.cab && d3 < (c.lod === 0 ? NEAR_OUT2 : NEAR_IN2)) c.lod = 0;
-      else c.lod = c.cab ? 2 : d3 > (c.lod === 2 ? LOD_IN2 : LOD_OUT2) ? 2 : 1;
+      else c.lod = c.cab ? 2 : d3 > (rowed ? (c.lod === 2 ? ROW.near2 : ROW.nearOut2) : c.lod === 2 ? LOD_IN2 : LOD_OUT2) ? 2 : 1;
       const s = b.draw[c.lod], f = b.fit[c.lod];
       if (s.n >= s.cap) this.growSet(s);
       const i = s.n++;
@@ -3509,6 +3531,7 @@ export class Vehicles implements VehiclesApi {
       if (w.n && w.dirty & D_RIM) sendRange(w.mesh.instanceColor!, w.n * 3);
     }
     this.dents?.flush();
+    this.rowCars.end(this.paintMat.envMap, this.paintMat.envMapIntensity);
     glow.flush(); pool.flush(); shadow.flush();
   }
 

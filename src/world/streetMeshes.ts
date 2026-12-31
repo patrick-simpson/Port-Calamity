@@ -19,6 +19,7 @@ import { CURB_H, StreetSurface, WALK_W, inRiver } from './streetGround';
 import type { Junction } from './streetGround';
 import { mainlandTerrain } from './mainland';
 import type { RoadEdge } from './plan';
+import { layTownLot } from './townLotMesh';
 import { DRESS, GRANITE, PAVED, PAVER_M, dressed } from './mainStreetDress';
 
 const PAINT = 0xefe9da, YEL = 0xe0b13a, STONE = 0xd6cfbe, CONC = 0xc4bdab, DARK = 0x16181a, STEEL = 0xa7acb0, APRON = 0xc9a892;
@@ -801,5 +802,6 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
     }
   }
 
+  layTownLot(S, B, mats);
   return B;
 }

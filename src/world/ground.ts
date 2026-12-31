@@ -45,6 +45,7 @@ import { campusFree } from './dithersPlan';
 import { PD, ROAD_SIGN } from './pardonsSite';
 import { ADDED_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
+import { LANE_LAMPS, inTownLot, townLot } from './townLot';
 import { BUS_Z, DRESS, GLOBE_H, PostDress, RACKS, acornGeo, barrelGeo, dressed, grateTo, hoopTo, offDoors, paverMaterial, type Post } from './mainStreetDress';
 
 // Palette (see PLAN.md).
@@ -1096,6 +1097,7 @@ class Ground implements WorldPart {
     this.primeLots();
     this.trees();
     this.dressMain();
+    this.dressLot();
     this.finish();
 
     this.lamps.build(this.root, true);
@@ -1605,6 +1607,8 @@ class Ground implements WorldPart {
     // Never in a carriageway or on a junction's pad (roadqa: a lamp of one street stood in a side street's lane).
     const surf = streetSurface();
     for (const [x, z, h] of this.newLamps) if (!keepOutLamp(x, z) && !(surf && surf.probe(x, z).kind === 'road') && this.claim(x, z, 0.6)) this.lamp(x, z, h);
+    // (Where the parking lot's lanes had lamps of the street's: the spots stay taken, or the dice of every tree after them would fall otherwise.)
+    if (surf) for (const [x, z] of LANE_LAMPS) this.claim(x, z, 0.6);
     this.lanternPosts();
     for (const e of plan.edges) {
       if (e.deck || (e.land && this.newPlan)) continue;
@@ -1675,6 +1679,26 @@ class Ground implements WorldPart {
     for (const [x, z] of this.grates) grateTo(iron, x, y0(x, z), z, fine);
     this.dress = new PostDress(this.posts, iron.build(), this.mats);
     this.root.add(this.dress.mesh);
+  }
+
+  /** The big parking lot's maples and globe lamps (townLot.ts). The same models as Main Street's, so the same draw calls. */
+  private dressLot(): void {
+    const surf = streetSurface();
+    if (!surf || !surf.edges.some((e) => surf.lane(e))) return;
+    const L = townLot(), rng = new RNG(9163);
+    for (const [x, z, k] of L.trees) this.tree('sugarmaple', x, z, rng, k);
+    const R = 10, hx = 0xffd9a6, k = this.mats.pbr ? 0.5 : 0.7;
+    for (const [x, z] of L.lamps) {
+      const y = groundAt(x, z), n = this.halos.length / 3;
+      xf(x, y, z, 0);
+      const li = this.acorns.add(x, z), lp = this.game.col.addProp(x, z, 0.18, y + 6.5, 'lamp', false);
+      lp.hard = true;
+      this.felled.set(lp, { inst: this.acorns, i: li, axis: 2, halo: n, sig: -1 });
+      this.halos.push(x, y + GLOBE_H, z);
+      this.lower.set(n, LAMP_H - GLOBE_H);
+      lampHeads.put(n, x, y + GLOBE_H, z);
+      gqh(this.pools, x, z, 0, -R, R, -R, R, 0.03, hx, 0, 0, 1, 1, k);
+    }
   }
 
   private lamp(x: number, z: number, h: number): void {
@@ -1863,7 +1887,9 @@ class Ground implements WorldPart {
     if (!surf || !G) return;
     const rn = new RNG(7321);
     for (const e of surf.edges) {
-      if (!surf.walks(e) || e.deck) continue;
+      // (In the parking lot's lanes the dice roll and nothing is put down: townLot.ts has laid that out.)
+      const lane = surf.lane(e);
+      if ((!lane && !surf.walks(e)) || e.deck) continue;
       const s0 = surf.trim(e, false) + 6, s1 = e.len - surf.trim(e, true) - 6;
       for (const sg of [-1, 1]) {
         let busStop = false;
@@ -1880,7 +1906,7 @@ class Ground implements WorldPart {
           if (keepOutLamp(x, z) || !G.clearOfRoads(x, z, 0.4) || surf.covered(x, z, e) || !this.claim(x, z, (kind === BENCH ? 0.75 : FURN[kind][1]) + 0.5)) continue;
           if (kind === POST) busStop = true;
           if (kind === BIN && dressed(x, z)) kind = BARREL;
-          this.putFurn(kind, x, z, Math.atan2(nx, nz) + turn, tint);
+          if (!lane) this.putFurn(kind, x, z, Math.atan2(nx, nz) + turn, tint);
         }
       }
     }
@@ -2518,7 +2544,8 @@ class Ground implements WorldPart {
     if (surf && G) {
       const rs = new RNG(9141);
       for (const e of surf.edges) {
-        if (!surf.walks(e) || e.deck) continue;
+        const lane = surf.lane(e);
+        if ((!lane && !surf.walks(e)) || e.deck) continue;
         const main = e.kind === 'arterial', gap = main ? 17 : 15;
         const s0 = surf.trim(e, false) + 7, s1 = e.len - surf.trim(e, true) - 7;
         for (const sg of [-1, 1]) for (let s = s0 + (sg > 0 ? gap * 0.5 : 0); s < s1; s += gap) {
@@ -2534,11 +2561,11 @@ class Ground implements WorldPart {
             if (alt >= 0.45) continue;
             const main = dressed(x, z);
             if (main) { this.grates.push([x, z]); this.slim = 0.64; }
-            this.tree(alt < 0.1 ? 'birch' : 'sugarmaple', x, z, rs, 0.58);
+            this.tree(alt < 0.1 ? 'birch' : 'sugarmaple', x, z, rs, 0.58, lane);
             this.slim = 1;
             continue;
           }
-          this.tree(main ? (alt < 0.5 ? 'elm' : alt < 0.9 ? 'sugarmaple' : 'redoak') : alt < 0.12 ? 'birch' : alt > 0.88 ? 'redoak' : 'sugarmaple', x, z, rs);
+          this.tree(main ? (alt < 0.5 ? 'elm' : alt < 0.9 ? 'sugarmaple' : 'redoak') : alt < 0.12 ? 'birch' : alt > 0.88 ? 'redoak' : 'sugarmaple', x, z, rs, 1, lane);
         }
       }
       return;
@@ -2604,7 +2631,8 @@ class Ground implements WorldPart {
       return hit;
     };
     const site = (x: number, z: number): boolean => RESERVED.some((q) => x > q.x0 - 3 && x < q.x1 + 3 && z > q.z0 - 3 && z < q.z1 + 3);
-    const STEP = 13;
+    const STEP = 13, surf = streetSurface();
+    if (surf) surf.beforeLot = true;
     for (let x = -950; x < 1000; x += STEP) for (let z = -2975; z < -1000; z += STEP) {
       const px = x + rng.range(0, STEP - 2.5), pz = z + rng.range(0, STEP - 2.5), roll = rng.next(), alt = rng.next();
       const cs = coastSD(px, pz);
@@ -2620,8 +2648,9 @@ class Ground implements WorldPart {
       if (!G.clearOfRoads(px, pz, 8) || keepOut(px, pz) || inExtraLot(px, pz, 4) || this.inLotCore(px, pz) || buildingNear(px, pz, 4) || site(px, pz) || blocked(px, pz, 2.6)) continue;
       this.tree(wild || cs > -125
         ? (alt < 0.3 ? 'pine' : alt < 0.5 ? 'spruce' : alt < 0.68 ? 'birch' : alt < 0.86 ? 'sugarmaple' : 'redoak')
-        : (alt < 0.42 ? 'sugarmaple' : alt < 0.62 ? 'redoak' : alt < 0.76 ? 'birch' : alt < 0.86 ? 'elm' : alt < 0.95 ? 'pine' : 'spruce'), px, pz, rng, 1, addedNear(this.plan, px, pz, 3));
+        : (alt < 0.42 ? 'sugarmaple' : alt < 0.62 ? 'redoak' : alt < 0.76 ? 'birch' : alt < 0.86 ? 'elm' : alt < 0.95 ? 'pine' : 'spruce'), px, pz, rng, 1, addedNear(this.plan, px, pz, 3) || inTownLot(px, pz, 3));
     }
+    if (surf) surf.beforeLot = false;
 
     // The river walk: a stone-dust path along the top of the west bank from the railway down to the dam, benches facing the water.
     const path = new Batch(), benches = new Inst(benchGeo(), this.propFar, REGION);
