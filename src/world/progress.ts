@@ -426,7 +426,7 @@ const MAINLAND_SHARE = 0.6;
  * The cars outside Pardon's (their place in the queue for a stall is Parked.lot): how many alone, by preset, and in a shared town, where
  * everybody sees the phones' few.
  */
-const LOT_CARS: Record<string, number> = { high: 7, medium: 7, low: 6 }, LOT_TOWN = LOT_CARS.low;
+const LOT_CARS: Record<string, number> = { high: 5, medium: 5, low: 5 }, LOT_TOWN = LOT_CARS.low;
 /** They all stand in one view, so they take the far level from 26 m, not 64. */
 const LOT_CROWD = 6;
 /** ?lotcars=n: a probe for measuring. */
@@ -444,6 +444,9 @@ export class ProgressWorks {
   private prompting = false;
   private lastPay = -9;
   private parked: Parked[] = [];
+  /** Where the player was when the kerbs were last looked at (parking). */
+  private seenX = NaN;
+  private seenZ = NaN;
   private parkT = 0;
   /** The stage of the street behind each barrier standing now (for the tests). */
   private readonly barrierStages: number[] = [];
@@ -498,23 +501,26 @@ export class ProgressWorks {
     const share = progress.mine ? MAINLAND_TOWN_SHARE : MAINLAND_SHARE * game.quality.density;
     const lot = LOT_N >= 0 ? LOT_N : progress.mine ? LOT_TOWN : LOT_CARS[game.quality.name] ?? LOT_TOWN;
     let budget = 8;
+    // Come from somewhere else at a stroke (a bus, a cab, a load, waking up): nobody saw the lot before, so its cars may be there already.
+    const came = !(Math.hypot(pl.x - this.seenX, pl.z - this.seenZ) < 60);
+    this.seenX = pl.x; this.seenZ = pl.z;
     for (const s of this.parked) {
       if (s.lot !== undefined) s.roll = s.lot < lot ? 0 : 2;
       if (!s.v && !(s.roll < share)) continue;
-      const dx = s.x - pl.x, dz = s.z - pl.z, d2 = dx * dx + dz * dz;
+      const dx = s.x - pl.x, dz = s.z - pl.z, d2 = dx * dx + dz * dz, now = came && s.lot !== undefined;
       if (s.v) {
         const v = s.v;
         // Driven off, stolen, sunk or shunted: it is an ordinary car now and no longer this spot's.
         const moved = v.driver !== null || v.sunk || Math.abs(v.x - s.x) + Math.abs(v.z - s.z) > 1.5 || game.vehicles.list.indexOf(v) < 0;
         if (moved) { v.crowd = 1; s.v = null; }
         else if (d2 > 380 * 380 || (s.lot !== undefined && s.roll > 1)) { game.vehicles.remove(v); s.v = null; }
-      } else if (d2 < 300 * 300 && d2 > 45 * 45 && budget > 0 && !edges[s.edge].closed) {
+      } else if (d2 < 300 * 300 && d2 > (now ? 64 : 45 * 45) && (now || budget > 0) && !edges[s.edge].closed) {
         if (game.vehicles.nearest(s.x, s.z, s.lot === undefined ? 5 : 2)) continue;   // (stalls stand 2.74 m apart)
         const v = game.vehicles.spawn(s.kind, s.x, s.z, s.h);
         v.color = v.spec.colors[Math.floor(s.tint * v.spec.colors.length)];
         s.v = v;
         if (s.lot !== undefined) v.crowd = LOT_CROWD;
-        budget--;
+        if (!now) budget--;
       }
     }
   }

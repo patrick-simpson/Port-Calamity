@@ -84,7 +84,9 @@ export function lotCars(n: number): { x: number; z: number; h: number }[] {
   const doors = PD.DOORS.map(([a, b]) => pdWorld((a + b) / 2, PD.SBZ + 4));
   return pardonsStalls().map((s) => ({ s, k: Math.min(...doors.map(([x, z]) => Math.hypot(s.x - x, s.z - z))) * (0.45 + 1.5 * r()) }))
     .filter(({ s }) => !CORRALS.some((q) => Math.abs(q.x - s.x) < 7 && Math.abs(q.z - s.z) < 4) && !LOOSE.some(([x, z]) => Math.abs(x - s.x) < 4.5 && Math.abs(z - s.z) < 3)
-      && !LOT_LAMPS.some(([x, z]) => Math.abs(x - s.x) < 4 && Math.abs(z - s.z) < 2.6))
+      && !LOT_LAMPS.some(([x, z]) => Math.abs(x - s.x) < 4 && Math.abs(z - s.z) < 2.6)
+      // Not the first stalls across from the way in: two cars right beside whoever stops there to look at the front cost 2 to 3 ms, the rest nothing.
+      && !(s.x > -612 && s.z > -1200))
     .sort((a, b) => a.k - b.k).map(({ s }) => s)
     // In ones and twos, not in a block: no more than one other within 9 m.
     .reduce<{ x: number; z: number; h: number }[]>((out, s) => (out.length < n && out.filter((o) => Math.hypot(o.x - s.x, o.z - s.z) < 9).length < 2 && out.push(s), out), []);
