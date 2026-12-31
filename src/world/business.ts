@@ -1,6 +1,9 @@
 // The business directory, placed: every named place in Tepid Falls (directory.ts, plus the game's own landmarks) given a
 // building and a door.
 //
+// Houses and other buildings added since (footprintData.ts ADDED_FOOTPRINTS) are given no business unless one is moved there by hand (mainlandBuildings.ts
+// GONE), so filling a street in never carries a shop off to somebody's porch.
+//
 // Placement runs at load, against whatever buildings the town has then: the lots the mainland builder stands buildings on
 // (mainlandLots), Dithers College's buildings (dithersPlan.ts) and the hand-fixed landmarks below. A business goes to the
 // nearest building within SNAP metres of where it stands in the real town, with its door on the street side of that building,
@@ -9,7 +12,7 @@
 // is near. Signs: world/shopSigns.ts.
 
 import { CATEGORIES, CATEGORY_NAME, DIRECTORY, type Category } from './directory';
-import { mainlandLots, PLACE_FIX, type Door, type OLot } from './mainlandBuildings';
+import { GONE, mainlandLots, PLACE_FIX, type Door, type OLot } from './mainlandBuildings';
 import { CAMPUS_BUILDINGS } from './dithersPlan';
 import { CIVIC } from './civicAssets';
 import { HQ } from './speedscanHQ';
@@ -50,7 +53,7 @@ export interface Place {
   fascia?: Door;
 }
 
-interface Bld { name: string; cx: number; cz: number; kind: 'lot' | 'campus'; x0: number; z0: number; x1: number; z1: number; face: number; w: number; d: number; a: number; pen: number; lot?: OLot }
+interface Bld { name: string; cx: number; cz: number; kind: 'lot' | 'campus'; x0: number; z0: number; x1: number; z1: number; face: number; w: number; d: number; a: number; pen: number; lot?: OLot; added?: boolean }
 
 const dirOf = (face: number): [number, number] => (face === 0 ? [0, -1] : face === 1 ? [1, 0] : face === 2 ? [0, 1] : [-1, 0]);
 
@@ -92,10 +95,11 @@ export function places(plan: CityPlan, again = false): Place[] {
   // The buildings there are.
   const blds: Bld[] = [];
   for (const l of mainlandLots(plan)) {
+    if (l.gone) continue;
     if (l.doors) for (const d of l.doors) d.used = false;
     const r = l.rect, [fx, fz] = dirOf(l.face);
     void fx; void fz;
-    blds.push({ name: 'lot', kind: 'lot', cx: (r.x0 + r.x1) / 2, cz: (r.z0 + r.z1) / 2, x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, face: l.face, w: r.x1 - r.x0, d: r.z1 - r.z0, a: 0, pen: l.district === 'stacks' && !(l.osm && l.osm.t !== 0) ? 10 : 0, lot: l.ori ? l : undefined });
+    blds.push({ name: 'lot', kind: 'lot', cx: (r.x0 + r.x1) / 2, cz: (r.z0 + r.z1) / 2, x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, face: l.face, w: r.x1 - r.x0, d: r.z1 - r.z0, a: 0, pen: l.district === 'stacks' && !(l.osm && l.osm.t !== 0) ? 10 : 0, lot: l.ori ? l : undefined, added: l.added });
   }
   const campus: Bld[] = [];
   for (const [, , , name, rr] of CAMPUS_BUILDINGS) {
@@ -139,9 +143,10 @@ export function places(plan: CityPlan, again = false): Place[] {
   }
 
   // The street directory.
-  const near = (x: number, z: number): { b: Bld | null; d: number } => {
+  const near = (x: number, z: number, byHand = false): { b: Bld | null; d: number } => {
     let best: Bld | null = null, bd = SNAP + 1;
     for (const b of blds) {
+      if (b.added && !byHand) continue;
       let dx = Math.max(b.x0 - x, 0, x - b.x1), dz = Math.max(b.z0 - z, 0, z - b.z1);
       const o = b.lot?.ori;
       if (o) {
@@ -155,6 +160,7 @@ export function places(plan: CityPlan, again = false): Place[] {
     for (const b of campus) { const d = cdist(b, x, z); if (d < bd) { bd = d; best = b; } }
     return { b: best, d: bd };
   };
+  const moved = new Set(GONE.flatMap((g) => g.moved.map((m) => m[0])));
   // No two places in town go by one name: where the directory repeats one (the college's four "Stands"), the later ones take their street's name too.
   const named = new Set(out.map((p) => p.name));
   for (const [name0, ci, x0, z0, open] of DIRECTORY) {
@@ -174,7 +180,7 @@ export function places(plan: CityPlan, again = false): Place[] {
       push({ ...base, x, z, nx: 0, nz: 0, wx: x, wz: z, placed: ne.d <= 55, sign: false, at: 'open ground' });
       continue;
     }
-    const { b } = near(x, z);
+    const { b } = near(x, z, moved.has(name0));
     if (!b) { push({ ...base, x, z, nx: 0, nz: 1, wx: x, wz: z, placed: false, sign: false, at: '' }); continue; }
     if (b.kind === 'campus') {
       const d = campusDoor(b);

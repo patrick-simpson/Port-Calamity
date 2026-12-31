@@ -780,3 +780,10 @@ export const FOOTPRINTS: readonly number[] = [
 500,-1470,66,52,0.9,7,117,
 654,-1763,11,9,-0.52,0,0
 ];
+/**
+ * Buildings put in later, same columns. The town places them after every other lot, so nothing that stood before moves or changes its looks.
+ * APPEND ONLY: a building's looks come from its row number. To take one out, set its kit to -1 and leave the row. Before a row goes in, run
+ * tools/town/check.mjs: it must stand clear of everything on the keep-clear list (tools/town/keepclear.json).
+ */
+export const ADDED_FOOTPRINTS: readonly number[] = [
+];

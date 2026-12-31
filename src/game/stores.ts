@@ -141,7 +141,8 @@ export class Stores {
     const g = this.game, taken = new Set<Door>();
     for (const p of places(g.plan)) if (p.placed && p.fascia) taken.add(p.fascia);
     const cand: { d: Door; dist: number }[] = [];
-    for (const l of mainlandLots(g.plan)) for (const d of l.doors ?? []) {
+    // (Not in buildings added since: the shop in a save is known by its place in this list.)
+    for (const l of mainlandLots(g.plan)) if (!l.added) for (const d of l.doors ?? []) {
       if (taken.has(d) || d.opt || d.sw < 1.6 || d.sh < 0.3) continue;
       const x = d.x + d.nx * 2.5, z = d.z + d.nz * 2.5;
       if (g.plan.streetAt(x, z) === '') continue;
