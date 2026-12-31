@@ -317,6 +317,20 @@ function propMaterial(mats: CityMaterials, cut: { value: THREE.Vector2 } | null 
 const PAINTED = [0.5, 0.3], GALV = [0.46, 0.85], IRON = [0.62, 0.35], TIMBER = [0.82, 0], ENAMEL = [0.42, 0.15];
 const STEEL = 0x9aa1a6;
 
+/** A lantern on a fluted post, the lamp of the river bridge. */
+function lanternGeo(): THREE.BufferGeometry {
+  const p = new Parts(), [r, m] = PAINTED, H = 6.1;
+  p.lathe([0.19, 0, 0.19, 0.12, 0.15, 0.2, 0.13, 0.75, 0.15, 0.8, 0.1, 0.9, 0.075, 1.0, 0.055, H - 0.45, 0.09, H - 0.42, 0.09, H - 0.36, 0.05, H - 0.32, 0.05, H - 0.24, 0.13, H - 0.18, 0.15, H - 0.14], 10, INK, r, m);
+  // The glass, six panes wider at the top, its bars, then the hood and finial.
+  p.lathe([0.12, H - 0.14, 0.2, H + 0.3], 6, 0xf6e7b4, 0.25, 0);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a);
+    p.add(new THREE.BoxGeometry(0.022, 0.46, 0.022), INK, r, m, s * 0.163, H + 0.08, c * 0.163, 0, a, 0);
+  }
+  p.lathe([0.24, H + 0.29, 0.24, H + 0.33, 0.13, H + 0.5, 0.05, H + 0.58, 0.03, H + 0.62, 0.035, H + 0.68, 0, H + 0.74], 6, INK, r, m);
+  return p.build();
+}
+
 function lampGeo(): THREE.BufferGeometry {
   const p = new Parts(), [r, m] = PAINTED;
   p.lathe([0.2, 0, 0.2, 0.07, 0.15, 0.13, 0.125, 0.7, 0.1, 0.78, 0.085, 0.82], 6, INK, r, m);
@@ -999,6 +1013,8 @@ class Ground implements WorldPart {
   /** The new street plan (streets.ts) is on: the old mainland grid's surfaces, signals, lamps and furniture are not drawn. */
   private readonly newPlan = streetSurface() !== null;
   private newLamps: [number, number, number][] = [];
+  /** The river bridge's lantern posts: x, foot, z, heading of the road. */
+  private lanterns: [number, number, number, number][] = [];
   /** The stand-in trees (blobs on trunks), retired when the models arrive. */
   private standIns: Inst[] = [];
   /** New streets: the mainland's woods wait for dressTown(), and the tree models wait for them. */
@@ -1566,6 +1582,7 @@ class Ground implements WorldPart {
     // Never in a carriageway or on a junction's pad (roadqa: a lamp of one street stood in a side street's lane).
     const surf = streetSurface();
     for (const [x, z, h] of this.newLamps) if (!keepOutLamp(x, z) && !(surf && surf.probe(x, z).kind === 'road') && this.claim(x, z, 0.6)) this.lamp(x, z, h);
+    this.lanternPosts();
     for (const e of plan.edges) {
       if (e.deck || (e.land && this.newPlan)) continue;
       const A = plan.nodes[e.a], B = plan.nodes[e.b];
@@ -1609,6 +1626,22 @@ class Ground implements WorldPart {
     }
     gq(this.pools, x, z, h, -R, R, STRIP, n1, 0, LAMPLIGHT, 0, cut, 1, 1, 0.5);
     gq(this.pools, x, z, h, -R, R, n0, STRIP, y, LAMPLIGHT, 0, 0, 1, cut, 0.5);
+  }
+
+  /** The bridge's lanterns: outside its rail, so nothing can knock one down. They light like the street lamps, all round the post. */
+  private lanternPosts(): void {
+    if (!this.lanterns.length) return;
+    const posts = new Inst(lanternGeo(), this.propMat);
+    for (const [x, y, z, h] of this.lanterns) {
+      xf(x, y, z, h);
+      posts.add(x, z);
+      const head = y + LAMP_H - 0.2, R = 9, road = y - 0.22 - CURB;
+      this.halos.push(x, head, z);
+      lampHeads.put(this.halos.length / 3 - 1, x, head - 0.25, z);
+      // On the walk from the rail in, then on the road.
+      for (const [n0, n1, py] of [[0.6, 0.14 + 3.8, road + CURB + 0.02], [0.14 + 3.8, R, road + 0.02]]) gq(this.pools, x, z, h, -R, R, n0, n1, py, LAMPLIGHT, 0, 0.5 + n0 / (2 * R), 1, 0.5 + n1 / (2 * R), 0.5);
+    }
+    posts.build(this.root, this.game.quality.shadows);
   }
 
   /** Light pools and halos: both invisible by day, faded in by setNight. */
@@ -2154,6 +2187,7 @@ class Ground implements WorldPart {
     this.roadWear(b.marks, true);
     this.meshM(b.marks, mats.marks);
     this.newLamps = b.lamps;
+    this.lanterns = b.lanterns;
   }
 
   /** Tepid Falls' streets, paint and blocks: the island's recipe, laid at the plateau's height and bent over the hill. */

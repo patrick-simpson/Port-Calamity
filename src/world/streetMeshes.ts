@@ -3,7 +3,8 @@
 // is the same shape, bare asphalt with painted lines where it is not), junction pads, roundabouts with their
 // islands, sidewalks and curbs with the corners between them, crosswalks and stop lines, medians and the
 // Thruway's barrier, overpasses (parapets, walls down to the ground, the open span over the road below with its
-// abutments), Trestle St's bridge over the river (any road over the channel gets a deck on piers) and culvert
+// abutments), Trestle St's bridge over the river (any road over the channel gets a deck on girders and piers, open steel rails
+// and lantern posts) and culvert
 // headwalls where a road's fill crosses a stream.
 //
 // Everything is merged into one Batch per material; ground.ts makes the meshes (the same road materials as the
@@ -30,6 +31,8 @@ export interface StreetBatches {
   street: Batch; avenue: Batch; asphalt: Batch; marks: Batch; sidewalk: Batch; grass: Batch; curb: Batch; concrete: Batch;
   /** Lamp spots along the streets: x, z and the heading the arm points (toward the road). */
   lamps: [number, number, number][];
+  /** The river bridge's lantern posts: x, y of the foot, z and the heading of the road from there. */
+  lanterns: [number, number, number, number][];
 }
 
 /** Quad a-b-c-d facing `want` (flipped if it does not), UVs as Batch.quad. */
@@ -51,7 +54,7 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
   const g = S.g;
   const B: StreetBatches = {
     street: new Batch(), avenue: new Batch(), asphalt: new Batch(), marks: new Batch(), sidewalk: new Batch(),
-    grass: new Batch(), curb: new Batch(), concrete: new Batch(), lamps: [],
+    grass: new Batch(), curb: new Batch(), concrete: new Batch(), lamps: [], lanterns: [],
   };
   const tm = MARKS.tileM;
   /** Phones (the governor's lean preset) get the plain versions: no rail posts or backs, no signs, coarser rings. */
@@ -66,6 +69,9 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
     line: mats.tex.marks.rect('line'), solid: mats.tex.marks.rect('solid'), cross: mats.tex.marks.rect('crosswalk'),
     stop: mats.tex.marks.rect('stopline'), arrow: mats.tex.marks.rect('arrow'), manhole: mats.tex.marks.rect('manhole'),
   };
+
+  /** Where a road over the river stands clear of the bank: it is a bridge there. */
+  const overWater = (x: number, z: number): boolean => inRiver(x, z, 30) && mainlandTerrain(x, z) < S.flat(x, z) - 1.0;
 
   // ── Sampling along an edge ─────────────────────────────────────────────────
 
@@ -162,7 +168,10 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
       wall(B.concrete, sm, t1, bot, top, 1, CONC, 0.9);
       band(B.concrete, sm, t0, t1, h, CONC, 0, 1, 1);
     }
-    if (!hard) return;
+    if (hard) stop(sm, t0, t1, h, bot);
+  };
+  /** What stops people and cars at a rail or a low wall along the road from t0 to t1. */
+  const stop = (sm: Smp[], t0: number, t1: number, h: number, bot: (m: Smp, p: V) => number): void => {
     const tc = (t0 + t1) / 2, sz = Math.max(0.5, t1 - t0);
     for (let i = 0; i + 1 < sm.length; i++) {
       const m = sm[i], n = sm[i + 1], L = n.s - m.s, k = Math.max(1, Math.ceil(L / 1.4));
@@ -316,7 +325,8 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
           if (run.length >= 2) {
             for (let i = 0; i + 1 < run.length; i++) wquad(B.sidewalk, P(run[i], a, CURB_H), P(run[i], c, CURB_H), P(run[i + 1], c, CURB_H), P(run[i + 1], a, CURB_H), T);
             wall(B.curb, run, a, (_m, p) => p[1] - 0.05, (_m, p) => p[1] + CURB_H, -sg, STONE, 0.78);
-            wall(B.curb, run, c, (_m, p) => Math.min(p[1] - 0.25, mainlandTerrain(p[0], p[2]) - 0.1), (_m, p) => p[1] + CURB_H, sg, STONE, 0.7);
+            // Not down to the river bed under a bridge: that is open underneath. Deeper on the steep banks, where the grass between two points lies lower.
+            wall(B.curb, run, c, (m, p) => (overWater(m.x, m.z) ? p[1] - 0.25 : Math.min(p[1] - 0.25, mainlandTerrain(p[0], p[2]) - (inRiver(p[0], p[2], 40) ? 2 : 0.1))), (_m, p) => p[1] + CURB_H, sg, STONE, 0.7);
           }
           run = [];
         };
@@ -578,12 +588,37 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
 
   // ── Bridges over the river ─────────────────────────────────────────────────
 
+  /** The slab's thickness at its edge, and how far below the road the girders reach. */
+  const SLAB = 0.42, DEEP = 1.55, WALL = 0xd3cfc4, GIRDER = 0xa3abae, RAILS = 0x8b98a0;
+  /** The bridge's open steel rail on its concrete kerb: posts at the samples, three rails over a row of pickets. It stops what the old wall stopped. */
+  const bridgeRail = (e: RoadEdge, sm: Smp[], sg: number, W: number, bot: (m: Smp, p: V) => number): void => {
+    const ti = sg * (W - 0.4), tc = sg * (W - 0.2), foot = CURB_H + 0.22;
+    wall(B.concrete, sm, ti, (_m, p) => p[1], (_m, p) => p[1] + foot, -sg, WALL, 0.95);
+    wall(B.concrete, sm, sg * W, (_m, p) => p[1] + CURB_H, (_m, p) => p[1] + foot, sg, WALL, 0.95);
+    band(B.concrete, sm, ti, sg * W, foot, WALL, 0, 1, 1);
+    // [bottom, height, half width] of each rail above the road.
+    const bars = simple ? [[1.17, 0.1, 0.05], [0.93, 0.07, 0.03], [0.69, 0.07, 0.03]] : [[1.17, 0.1, 0.05], [0.99, 0.06, 0.03], [0.8, 0.06, 0.03], [foot + 0.07, 0.05, 0.025]];
+    for (const [y, h, w] of bars) {
+      for (const sd of [-1, 1]) wall(B.concrete, sm, tc + sd * w, (_m, p) => p[1] + y, (_m, p) => p[1] + y + h, sd, RAILS, 0.92);
+      band(B.concrete, sm, tc - w, tc + w, y + h, RAILS, 0, 1, 1);
+    }
+    for (let i = 0; i < sm.length; i++) {
+      const m = sm[i], h = Math.atan2(m.dx, m.dz), last = i === 0 || i === sm.length - 1, p = P(m, tc, 0);
+      if (last) { B.concrete.box(p[0], p[1], p[2], 0.44, 1.38, 0.6, WALL, h, 5, 0.97); continue; }
+      B.concrete.box(p[0], p[1] + foot, p[2], 0.17, 1.33 - foot, 0.17, RAILS, h, 5, 0.95);
+    }
+    if (!simple) for (let s = sm[0].s + 0.42; s < sm[sm.length - 1].s - 0.4; s += 0.17) {
+      const m = sampleAt(e, s), p = P(m, tc, 0);
+      B.curb.box(p[0], p[1] + foot + 0.1, p[2], 0.022, 0.8 - foot - 0.1, 0.022, RAILS, Math.atan2(m.dx, m.dz), 4, 0.85);
+    }
+    stop(sm, sg > 0 ? W - 0.4 : -W, sg > 0 ? W : -W + 0.4, 1.15, bot);
+  };
   for (const e of S.edges) {
     const end = S.end(e);
     const spans: [number, number][] = [];
     let a = -1;
     for (let s = 0; s <= end + 0.01; s += 2) {
-      const m = sampleAt(e, Math.min(s, end)), low = inRiver(m.x, m.z, 30) && mainlandTerrain(m.x, m.z) < S.flat(m.x, m.z) - 1.0;
+      const m = sampleAt(e, Math.min(s, end)), low = overWater(m.x, m.z);
       if (low && a < 0) a = s;
       if (!low && a >= 0) { spans.push([a, s]); a = -1; }
     }
@@ -592,21 +627,70 @@ export function buildStreetMeshes(S: StreetSurface, mats: CityMaterials, col: Ga
     for (const [s0, s1] of spans) {
       const x0 = Math.max(0, s0 - 3), x1 = Math.min(end, s1 + 3);
       const sm = samples(e, x0, x1, 4);
-      band(B.concrete, sm, -W, W, -1.2, CONC, 0, 1, 1, DOWN);
-      // Parapets, kept out of the mouths of the junctions at either end.
+      // Rails, kept out of the mouths of the junctions at either end.
       const p0 = Math.max(x0, S.trim(e, false)), p1 = Math.min(x1, e.len - S.trim(e, true));
       const ps = samples(e, p0, p1, 3);
       const base = (_m: Smp, p: V): number => p[1] - 1.2;
-      if (ps.length >= 2) for (const sg of [-1, 1]) rail(ps, sg > 0 ? W - 0.4 : -W, sg > 0 ? W : -W + 0.4, 1.15, base, true, e);
-      // The deck's edge is a plate girder: weathered steel, not more concrete.
-      for (const sg of [-1, 1]) wall(B.concrete, sm, sg * W, base, (_m, p) => p[1] + CURB_H, sg, 0x4b4f52, 0.8);
+      for (const sg of [-1, 1]) {
+        // The slab's edge stands a little proud of the outer girder; both ends of the walk are closed to the edge.
+        wall(B.concrete, sm, sg * W, (_m, p) => p[1] - SLAB, (_m, p) => p[1] + CURB_H, sg, WALL, 0.95);
+        band(B.concrete, sm, sg * (e.hw + WALK_W - 0.02), sg * W, CURB_H, WALL, 0, 1, 1);
+        const tc = sg * (W - 0.2);
+        let run: Smp[] = [];
+        const flush = (): void => { if (run.length >= 2) bridgeRail(e, run, sg, W, base); run = []; };
+        for (const m of ps) if (S.covered(m.x + m.rx * tc, m.z + m.rz * tc, e)) flush(); else run.push(m);
+        flush();
+      }
+      // Under the deck: painted plate girders, the outer two deep enough to be the bridge's whole side from the bank.
+      const girders = simple ? [-W + 0.7, W - 0.7] : [-W + 0.7, -W * 0.47, 0, W * 0.47, W - 0.7];
+      band(B.concrete, sm, -W, W, simple ? -SLAB - 0.35 : -SLAB, WALL, 0, 1, 1, DOWN);
+      for (const t of girders) {
+        const out = Math.abs(t) > W - 1;
+        for (const sd of simple ? [Math.sign(t)] : [-1, 1]) wall(B.curb, sm, t + sd * 0.02, (_m, p) => p[1] - DEEP, (_m, p) => p[1] - SLAB, sd, GIRDER, sd * t > 0 && out ? 0.92 : 0.7);
+        band(B.curb, sm, t - 0.24, t + 0.24, -DEEP - 0.05, GIRDER, 0, 1, 1, DOWN);
+        if (!out) continue;
+        const sd = Math.sign(t);
+        band(B.curb, sm, t, t + sd * 0.24, -DEEP, GIRDER, 0, 1, 1);
+        wall(B.curb, sm, t + sd * 0.24, (_m, p) => p[1] - DEEP - 0.05, (_m, p) => p[1] - DEEP, sd, GIRDER, 1);
+        // The stiffeners down its web.
+        if (!simple) for (let s = x0 + 1.5; s < x1; s += 3) {
+          const p = P(sampleAt(e, s), t + sd * 0.12, 0), m = sampleAt(e, s);
+          B.curb.box(p[0], p[1] - DEEP, p[2], 0.2, DEEP - SLAB, 0.05, GIRDER, Math.atan2(m.dx, m.dz), 4, 0.88);
+        }
+      }
+      // The joints across the deck: a dark gap between two steel lips, at each end and over the middle pier.
+      const mids = [s0 + 0.4, s0 + 8 + 24 * Math.round((s1 - s0 - 12) / 48), s1 - 0.4];
+      for (const s of mids) {
+        if (s < p0 || s > p1) continue;
+        for (const [a, b, hex] of simple ? [[-0.08, 0.08, 0x1d1f20]] : [[-0.17, -0.07, 0x8d9296], [-0.07, 0.07, 0x141516], [0.07, 0.17, 0x8d9296]]) {
+          const m = sampleAt(e, s + a), n = sampleAt(e, s + b), r = R.solid;
+          for (const [t0, t1, dy] of [[-e.hw, -1.02, 0.03], [1.02, e.hw, 0.03], [-W + 0.4, -e.hw, CURB_H + 0.03], [e.hw, W - 0.4, CURB_H + 0.03]]) {
+            quad(B.marks, P(m, t0, dy), P(m, t1, dy), P(n, t1, dy), P(n, t0, dy), hex, 0, r.v0, (t1 - t0) / tm, r.v1, UP);
+          }
+        }
+      }
+      // Lantern posts, on brackets just outside the rail.
+      const along = p1 - p0, k = Math.max(1, Math.round(along / 21));
+      for (let i = 0; i < k; i++) for (const sg of [-1, 1]) {
+        const m = sampleAt(e, p0 + (along * (i + 0.5)) / k), p = P(m, sg * (W + 0.14), CURB_H + 0.22);
+        if (S.covered(p[0], p[2], e)) continue;
+        B.concrete.box(p[0], p[1] - 0.8, p[2], 0.56, 0.8, 0.56, WALL, Math.atan2(m.dx, m.dz), 7, 0.95);
+        B.lanterns.push([p[0], p[1], p[2], Math.atan2(-sg * m.rx, -sg * m.rz)]);
+      }
       for (let s = s0 + 8; s < s1 - 4; s += 24) {
         const m = sampleAt(e, s);
         for (const k of [-0.55, 0.55]) {
           const x = m.x + m.rx * k * e.hw, z = m.z + m.rz * k * e.hw, top = S.flat(x, z) - 1.2;
-          B.concrete.box(x, -6, z, 1.6, top + 6, 1.6, CONC, Math.atan2(m.dx, m.dz), 4, 0.85);
+          if (simple) B.concrete.box(x, -6, z, 1.6, S.flat(x, z) - DEEP + 5.5, 1.6, WALL, Math.atan2(m.dx, m.dz), 4, 0.9);
+          else B.concrete.cyl(x, -6, z, 0.85, 0.85, S.flat(x, z) - DEEP + 5.5, WALL, 14, false, 0.95);
           col.addBoxC(x, z, 1.6, 1.6, top, -6);
         }
+        // The cap the girders sit on, its ends cut back underneath.
+        const h = 0.55, T = W - 0.35, a = -DEEP - 0.05, F = (t: number, d: number, dy: number): V => { const p = P(m, t, dy); return [p[0] + m.dx * d, p[1], p[2] + m.dz * d]; };
+        for (const d of [-0.75, 0.75]) quad(B.concrete, F(-T, d, a), F(T, d, a), F(T - 2.2, d, a - h), F(-T + 2.2, d, a - h), WALL, 0, 0, 1, 1, [m.dx * d, 0, m.dz * d], 0.95);
+        quad(B.concrete, F(-T, -0.75, a), F(T, -0.75, a), F(T, 0.75, a), F(-T, 0.75, a), WALL, 0, 0, 1, 1, UP);
+        quad(B.concrete, F(-T + 2.2, -0.75, a - h), F(T - 2.2, -0.75, a - h), F(T - 2.2, 0.75, a - h), F(-T + 2.2, 0.75, a - h), WALL, 0, 0, 1, 1, DOWN, 0.7);
+        for (const sg of [-1, 1]) quad(B.concrete, F(sg * T, -0.75, a), F(sg * T, 0.75, a), F(sg * (T - 2.2), 0.75, a - h), F(sg * (T - 2.2), -0.75, a - h), WALL, 0, 0, 1, 1, [m.rx * sg, -1, m.rz * sg], 0.8);
       }
     }
   }
