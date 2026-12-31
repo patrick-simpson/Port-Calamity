@@ -1148,7 +1148,8 @@ def store_main():
 
 # ── Pardon's stock (`-- --stock`): the fixture kit, the sales-floor layout and the baked floor light (store unit 2) ──
 # Writes, in public/models:
-#   pardons_kit.glb    one mesh per fixture, at the origin, vertex colour times occlusion (the game instances them):
+#   pardons_kit.glb    one mesh per fixture, at the origin, vertex colour times occlusion (the game instances them).
+#     The shelving and the furniture are made in pardons_in.py, near and far (<name>_f); the rest is still here:
 #     pk_gond   gondola section, 1.22 m long (z) x 1.2 m deep (x), 1.83 m, red base deck, white pegboard, three shelves
 #               a side (goods stand at y = GOND_LEVELS); pk_gondp the hardware version (one shelf, pegboard and hooks
 #               to 2.13 m); pk_end an endcap facing +z (0.5 m deep); pk_low a fabric table (bolts at 0.75 m)
@@ -1171,7 +1172,7 @@ PK_DEPTS = [('grocery', 1.5, 21, -40, -11, 'gondola'), ('hba', 1.5, 21, -57, -42
 PK_COLS = [(cx, cz) for cx in (11, 23, 35, 47, 59, 71) for cz in (-14, -26, -38, -50)]
 GL = 1.22
 GOND_H = {'pk_gond': 1.83, 'pk_gondp': 2.13, 'pk_low': 1.1}
-GOND_RED, GOND_WHITE, SHELF = 0xc22430, 0xefefeb, 0xe3e3df
+GOND_RED = 0xc22430
 
 
 def stock_layout():
@@ -1224,48 +1225,6 @@ def stock_layout():
     return fx, runs
 
 
-def kit_gond(m, kit):
-    H = GOND_H[kit]; hz = GL / 2
-    if kit == 'pk_low':
-        for sx in (-1, 1):
-            for sz in (-1, 1): m.box(sx * 0.55 - 0.03, sx * 0.55 + 0.03, 0, 0.7, sz * 0.55 - 0.03, sz * 0.55 + 0.03, 0x8a8c8f, skip='b')
-        m.box(-0.6, 0.6, 0.55, 0.7, -hz, hz, GOND_RED, skip='t')
-        m.box(-0.6, 0.6, 0.7, 0.75, -hz, hz, 0xe6e4de)
-        m.box(-0.025, 0.025, 0.75, H, -hz, hz, GOND_WHITE, skip='b')
-        m.box(-0.6, 0.6, 0.04, 0.08, -hz + 0.05, hz - 0.05, 0x8a8c8f)
-        return
-    m.box(-0.6, 0.6, 0, 0.14, -hz, hz, GOND_RED, skip='tb')
-    m.face([(-0.6, 0.14, -hz), (0.6, 0.14, -hz), (0.6, 0.14, hz), (-0.6, 0.14, hz)], SHELF, 0.0, (0, 1, 0))
-    m.box(-0.03, 0.03, 0.14, H, -hz, hz, GOND_WHITE, skip='b')
-    for sz in (-1, 1): m.box(-0.045, 0.045, 0.0, H + 0.02, sz * hz - 0.02, sz * hz + 0.02, 0xa9abad, skip='b')
-    levels = (0.55,) if kit == 'pk_gondp' else (0.55, 0.95, 1.35)
-    for sx in (-1, 1):
-        for y in levels:
-            m.box(sx * 0.03, sx * 0.58, y - 0.025, y, -hz + 0.02, hz - 0.02, SHELF)
-            m.box(sx * 0.58, sx * 0.605, y - 0.06, y + 0.012, -hz + 0.02, hz - 0.02, 0xf6f6f2)
-            for t in range(3):
-                tz = -hz + 0.2 + t * 0.4 + (0.05 if sx > 0 else -0.03)
-                m.box(sx * 0.606, sx * 0.607, y - 0.052, y + 0.004, tz, tz + 0.06, 0xf2d03a if t == 1 and y == 0.95 else 0xffffff, skip='b')
-        m.box(sx * 0.58, sx * 0.605, 0.11, 0.15, -hz + 0.02, hz - 0.02, 0xf6f6f2)
-        if kit == 'pk_gondp':
-            for y in (1.0, 1.32, 1.64, 1.96):
-                for i in range(5):
-                    hz0 = -hz + 0.16 + i * 0.225
-                    m.box(sx * 0.03, sx * 0.3, y - 0.006, y + 0.006, hz0 - 0.004, hz0 + 0.004, 0xb5b8bb, skip='b')
-    m.box(-0.07, 0.07, H, H + 0.03, -hz, hz, 0xd8d8d4, skip='b')
-
-
-def kit_end(m):
-    m.box(-0.6, 0.6, 0, 0.14, -0.25, 0.25, GOND_RED, skip='tbk')
-    m.face([(-0.6, 0.14, -0.22), (0.6, 0.14, -0.22), (0.6, 0.14, 0.25), (-0.6, 0.14, 0.25)], SHELF, 0.0, (0, 1, 0))
-    m.box(-0.6, 0.6, 0.14, 1.83, -0.25, -0.22, GOND_WHITE, skip='bk')
-    for sx in (-1, 1): m.box(sx * 0.6 - 0.02, sx * 0.6 + 0.02, 0, 1.85, -0.25, -0.2, 0xa9abad, skip='b')
-    for y in (0.55, 0.95, 1.35):
-        m.box(-0.58, 0.58, y - 0.025, y, -0.22, 0.23, SHELF)
-        m.box(-0.58, 0.58, y - 0.06, y + 0.012, 0.23, 0.255, 0xf6f6f2)
-    m.box(-0.58, 0.58, 0.11, 0.15, 0.23, 0.255, 0xf6f6f2)
-
-
 def kit_rack(m, round_):
     G = 0xb8bbbe
     if round_:
@@ -1287,53 +1246,6 @@ def kit_rack(m, round_):
             m.box(sx - 0.03, sx + 0.03, 0.0, 0.05, -0.32, 0.32, G)
         for sz in (-0.27, 0.27): m.box(-0.78, 0.78, 1.33, 1.36, sz - 0.012, sz + 0.012, G)
         m.box(-0.75, 0.75, 0.12, 0.15, -0.015, 0.015, G)
-
-
-def kit_furniture():
-    U, D = 0xe2e0dc, 0x2b2420
-    so, re, ma, dr, ta = Mesh(), Mesh(), Mesh(), Mesh(), Mesh()
-    for sx in (-1, 1):
-        for sz in (-1, 1): so.box(sx * 0.95 - 0.03, sx * 0.95 + 0.03, 0, 0.1, sz * 0.38 - 0.03, sz * 0.38 + 0.03, D, skip='b')
-    so.box(-1.05, 1.05, 0.1, 0.42, -0.46, 0.46, shade(U, 0.92), skip='b')
-    so.box(-1.05, 1.05, 0.42, 0.88, -0.46, -0.24, U)
-    for sx in (-1, 1): so.box(sx * 1.05 - sx * 0.18, sx * 1.05, 0.42, 0.66, -0.46, 0.46, U)
-    for i in range(3):
-        x0 = -0.87 + i * 0.58
-        so.box(x0 + 0.01, x0 + 0.57, 0.42, 0.55, -0.24, 0.45, shade(U, 1.04) if i != 1 else U)
-        so.box(x0 + 0.03, x0 + 0.55, 0.55, 0.84, -0.24, -0.1, shade(U, 1.02))
-    so.box(0.6, 0.8, 0.85, 0.86, -0.3, -0.29, 0xf4f4f4)
-    re.box(-0.42, 0.42, 0.0, 0.12, -0.4, 0.4, D, skip='b')
-    re.box(-0.45, 0.45, 0.12, 0.48, -0.45, 0.45, shade(U, 0.94), skip='b')
-    re.box(-0.33, 0.33, 0.48, 0.58, -0.25, 0.42, U)
-    re.box(-0.36, 0.36, 0.48, 1.05, -0.45, -0.22, U)
-    for sx in (-1, 1): re.box(sx * 0.45 - sx * 0.12, sx * 0.45, 0.48, 0.7, -0.45, 0.45, U)
-    ma.box(-0.78, 0.78, 0, 0.36, -1.03, 1.03, 0x3c3e42, skip='b')
-    ma.box(-0.76, 0.76, 0.36, 0.64, -1.0, 1.0, 0xf3f2ee, skip='b')
-    ma.box(-0.765, 0.765, 0.43, 0.47, -1.005, 1.005, 0x8a9db8, skip='tb')
-    for i in range(6):
-        for j in range(8):
-            ma.box(-0.66 + i * 0.25, -0.64 + i * 0.25, 0.64, 0.645, -0.9 + j * 0.25, -0.88 + j * 0.25, 0xd8d6d0, skip='b')
-    ma.box(0.5, 0.75, 0.25, 0.6, 1.035, 1.04, 0xfafafa)
-    ma.box(0.52, 0.73, 0.5, 0.58, 1.041, 1.042, 0xcc2229)
-    W = 0x9a6b44
-    dr.box(-0.75, 0.75, 0.05, 0.85, -0.25, 0.25, W, skip='b')
-    dr.box(-0.77, 0.77, 0.85, 0.88, -0.27, 0.27, shade(W, 1.08))
-    for r in range(3):
-        for c in range(2):
-            x0, y0 = -0.72 + c * 0.73, 0.1 + r * 0.25
-            dr.box(x0, x0 + 0.7, y0, y0 + 0.23, 0.25, 0.262, shade(W, 1.1))
-            dr.box(x0 + 0.3, x0 + 0.4, y0 + 0.1, y0 + 0.13, 0.262, 0.28, 0xc9b27a)
-    for sx in (-1, 1):
-        for sz in (-1, 1): dr.box(sx * 0.7 - 0.03, sx * 0.7 + 0.03, 0, 0.05, sz * 0.2 - 0.03, sz * 0.2 + 0.03, shade(W, 0.7), skip='b')
-    ta.box(-0.75, 0.75, 0.72, 0.76, -0.45, 0.45, W)
-    for sx in (-1, 1):
-        for sz in (-1, 1): ta.box(sx * 0.68 - 0.03, sx * 0.68 + 0.03, 0, 0.72, sz * 0.38 - 0.03, sz * 0.38 + 0.03, shade(W, 0.85), skip='b')
-    for cx, cz, f in ((-0.35, 0.62, 1), (0.35, 0.62, 1), (-0.35, -0.62, -1), (0.35, -0.62, -1)):
-        ta.box(cx - 0.2, cx + 0.2, 0.44, 0.48, cz - 0.2, cz + 0.2, shade(W, 0.95))
-        ta.box(cx - 0.2, cx + 0.2, 0.48, 0.95, cz + f * 0.17, cz + f * 0.2, shade(W, 0.95))
-        for sx in (-1, 1):
-            for sz in (-1, 1): ta.box(cx + sx * 0.17 - 0.015, cx + sx * 0.17 + 0.015, 0, 0.44, cz + sz * 0.17 - 0.015, cz + sz * 0.17 + 0.015, shade(W, 0.85), skip='b')
-    return dict(pk_sofa=so, pk_recl=re, pk_matt=ma, pk_dress=dr, pk_table=ta)
 
 
 def kit_misc():
@@ -1537,12 +1449,12 @@ def stock_main():
     os.makedirs(OUT, exist_ok=True)
     fx, runs = stock_layout()
     kit = {}
-    for k in ('pk_gond', 'pk_gondp', 'pk_low'): kit[k] = Mesh(); kit_gond(kit[k], k)
-    kit['pk_end'] = Mesh(); kit_end(kit['pk_end'])
     kit['pk_rround'] = Mesh(); kit_rack(kit['pk_rround'], True)
     kit['pk_rline'] = Mesh(); kit_rack(kit['pk_rline'], False)
-    kit.update(kit_furniture()); kit.update(kit_misc())
-    obs, stats = {}, {}
+    kit.update(kit_misc())
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pardons_in
+    obs, stats = pardons_in.objects(coll)
     for i, (name, m) in enumerate(kit.items()):
         obs[name] = m.to_object(name, coll); stats[name] = len(m.f)
         obs[name].location = ((i % 6) * 4.0, -(i // 6) * 5.0 - 80, 0)
@@ -1560,6 +1472,7 @@ def stock_main():
     for i, o in enumerate(obs.values()): o.location = ((i % 6) * 4.0, -(i // 6) * 5.0 - 80, 0)
     if '--no-bake' not in FLAGS:
         out.update(stock_bake(fx, runs, coll, int(os.environ.get('PK_SAMPLES', '128'))))
+    if os.environ.get('BLD_SAVE'): bpy.ops.wm.save_as_mainfile(filepath=os.environ['BLD_SAVE'])
     print('BLD_STATS ' + json.dumps(out))
 
 
