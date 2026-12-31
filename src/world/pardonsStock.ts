@@ -473,7 +473,8 @@ export class PardonsStock {
       const tints = KIT_TINT[k], c = new THREE.Color(tints ? tints[Math.floor(this.r() * tints.length)] : 0xffffff);
       b.col.push(c.r, c.g, c.b);
     }
-    const make = (close: boolean) => bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj', 'shelf', this.art, close, this.low || !close), mat = make(true), matFar = make(false);
+    // (Medium does without the shine and the bumps on the fixtures: with them a shelf close up cost it 1 to 2 ms more than before.)
+    const plain = this.low || this.game.quality.name === 'medium', make = (close: boolean) => bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj', 'shelf', this.art, close, plain || !close), mat = make(true), matFar = make(false);
     // The carts by the doors, two rows in one draw, whole wires close by; the ones being pushed and Doreen's: people() and cart().
     this.cartKit = ['pk_cart', 'pk_cart_m', 'pk_cart_f'].flatMap((k) => { const g = kit.get(k); return g ? [shelfIn(g, k)] : []; });
     const cm = this.cartMat = this.cartPaint(!this.low), rows: Batch = { m: [], cell: [], col: [] };
@@ -771,7 +772,7 @@ export class PardonsStock {
     return c;
   }
   /** Near goods within this many meters of the camera (to the nearest edge of their square). */
-  nearD = 9;
+  nearD = 7;
   /** The goods' own: their cards are round (the tray shader), so they can take over sooner. */
   goodsD = 5;
   private lod(cx: number, cz: number): void {
