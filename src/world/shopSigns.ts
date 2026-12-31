@@ -115,7 +115,7 @@ export class ShopSigns {
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
       idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
     };
-    jobs.forEach((j, i) => quad(j.d.sx, j.d.sy, j.d.sz, j.d.nx, j.d.nz, j.d.sw, j.d.sh, i + 1, 0));
+    jobs.forEach((j, i) => { if (!j.d.bare) quad(j.d.sx, j.d.sy, j.d.sz, j.d.nx, j.d.nz, j.d.sw, j.d.sh, i + 1, 0); });
     for (const d of lamps) quad(d.x + d.nx * 0.07, d.ly ?? 0, d.z + d.nz * 0.07, d.nx, d.nz, 0.36, 0.13, 0, 0.3);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

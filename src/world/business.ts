@@ -12,7 +12,8 @@
 // is near. Signs: world/shopSigns.ts.
 
 import { CATEGORIES, CATEGORY_NAME, DIRECTORY, type Category } from './directory';
-import { GONE, mainlandLots, PLACE_FIX, type Door, type OLot } from './mainlandBuildings';
+import { ELM_DOORS } from './elmStreet';
+import { GONE, MOVED, mainlandLots, PLACE_FIX, type Door, type OLot } from './mainlandBuildings';
 import { CAMPUS_BUILDINGS } from './dithersPlan';
 import { CIVIC } from './civicAssets';
 import { NEW_DOORS } from './downtown2';
@@ -161,7 +162,7 @@ export function places(plan: CityPlan, again = false): Place[] {
     for (const b of campus) { const d = cdist(b, x, z); if (d < bd) { bd = d; best = b; } }
     return { b: best, d: bd };
   };
-  const moved = new Set(GONE.flatMap((g) => g.moved.map((m) => m[0])));
+  const moved = new Set([...GONE.flatMap((g) => g.moved.map((m) => m[0])), ...MOVED.map((m) => m[0])]);
   // No two places in town go by one name: where the directory repeats one (the college's four "Stands"), the later ones take their street's name too.
   const named = new Set(out.map((p) => p.name));
   for (const [name0, ci, x0, z0, open] of DIRECTORY) {
@@ -215,7 +216,7 @@ export function places(plan: CityPlan, again = false): Place[] {
       push({ ...base, x: wx + nx * 2.5, z: wz + nz * 2.5, nx, nz, wx, wz, placed: true, sign: true, at: lo.osm ? 'footprint' : 'lot' });
       continue;
     }
-    const [nx, nz] = dirOf(b.face), own = NEW_DOORS.get(name0);
+    const [nx, nz] = dirOf(b.face), own = NEW_DOORS.get(name0) ?? ELM_DOORS.get(name0);
     if (own) { push({ ...base, ...own, nx, nz, placed: true, sign: true, at: 'lot' }); continue; }
     // Door along the frontage at the business's own position, kept clear of the corners.
     let dx: number, dz: number, wx: number, wz: number;

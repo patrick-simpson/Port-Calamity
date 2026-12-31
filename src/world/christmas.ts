@@ -409,8 +409,9 @@ export class Christmas {
     // Postponement Hall's doors and the Dead Letter Office's loggia.
     const hall = CIVIC.hall, dlo = CIVIC.dlo;
     const hgy = groundAt(hall.x0 + hall.W / 2, hall.z + 4);
-    for (const dx of [-6, 0, 6]) wreaths.add(hall.x0 + hall.W / 2 + dx, hgy + 4.8, hall.z + 0.35, [1, 1, 1], 1.0);
-    string(sc, hall.x0, hgy + 3.4, hall.z + 0.4, hall.x0 + hall.W, hgy + 3.4, hall.z + 0.4, 0.4, 0.35, 2.5, [WARM], 0);
+    // A wreath in each tall window behind the columns; the lights run along the ledge over the ground floor, round the middle bays.
+    for (const dx of [-3.6, 0, 3.6]) wreaths.add(hall.x0 + hall.W / 2 + dx, hgy + 9.9, hall.z + 0.62, [1, 1, 1], 0.9);
+    for (const [a, b, z] of [[0, 14, 0.36], [14, 26, 1.86], [26, 40, 0.36]]) string(sc, hall.x0 + a, hgy + 6.62, hall.z + z, hall.x0 + b, hgy + 6.62, hall.z + z, 0.4, 0.12, 2, [WARM], 0);
     // The new streets turned it to face west (frontage x = dlo.x, z0..z0+W); the old grid had it facing east (z0..z0-W).
     const dsx = STREETS_NEW ? -1 : 1, dsz = STREETS_NEW ? 1 : -1;
     const dgy = groundAt(dlo.x + 3 * dsx, dlo.z0 + dsz * dlo.W / 2);

@@ -1,7 +1,8 @@
 // Tepid Falls' churches and civic buildings as Blender models (tools/blender/buildings.py `-- --civic`; its header is the contract).
 //
 //   Postponement Hall (after the 1902 city hall and opera house) on the north side of Quorum Square, across Bobbin St: red
-//     brick and limestone, a pedimented pavilion, a cupola with four working clock faces and a copper dome.
+//     brick and limestone, a cupola with four working clock faces and a copper dome. The hall itself is drawn by downtown3.ts;
+//     what is solid, and the clocks' hands, are here.
 //   The Dead Letter Office (after the 1911 federal post office) facing the square from the west: granite, a loggia of six
 //     columns between end pavilions, broad steps.
 //   Our Lady of Perpetual Hesitation (twin-towered brick and granite) on the same block, facing Quorum St.
@@ -30,9 +31,8 @@ import { URBM_ON, urbanModelHook, windowUV, glassBld } from './urbanDetail';
 export const CIVIC_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('civic') !== '0';
 
 /** Where the fixed civic buildings stand (world meters; the model's front-left corner and its frontage). */
-// New streets (tepid-streets unit 4): the hall north of Quorum Square, now east of Main St at Bobbin St (real City Hall and
-// Castonguay Square at Main x Common St); the post office at the north end of downtown between Tuition Ave and Front St (the
-// real federal building), facing west; Our Lady beside Gumdrop St, facing it, set square to it.
+// New streets (tepid-streets unit 4): the hall north of Quorum Square, now east of Main St at Bobbin St; the post office at the north end of downtown between Tuition Ave and Front St,
+// facing west; Our Lady beside Gumdrop St, facing it, set square to it.
 export const CIVIC = {
   /** Postponement Hall: front wall on z = -1518 facing south over the square, x 0..40, 24 m deep. */
   hall: STREETS_NEW ? { x0: 111, z: -1839.5, W: 40, D: 24 } : { x0: 0, z: -1518, W: 40, D: 24 },
@@ -53,9 +53,16 @@ export const CIVIC = {
   chs: { W: 11, D: 22, SB: 3.0 },
 };
 
-/** Boxes in each model's own frame (x0, x1, z0, z1, top): collision, and the shadow the model casts. */
+/** Boxes in each model's own frame (x0, x1, z0, z1, top, and a foot when it hangs): collision, and the shadow the model casts (the hall casts its own). */
 const BOXES: Record<string, number[][]> = {
-  ph: [[0, 40, -24, 0, 20.4], [14, 26, 0, 1.5, 18.4], [16.8, 23.2, -15.2, -8.8, 36]],
+  // The hall: walls, the middle bays (the upper floor stands back behind its columns, the doorway is 1.25 m deep), the tower;
+  // the landing at the doors, its two flights of ten and the wall in front of them, the side door's steps.
+  // (Two risers of 17.4 cm are what a person can have in front of her feet at once: player.ts STEP_BOX.)
+  ph: [[0, 40, -24, 0, 17.9], [14, 18.7, 0, 1.5, 6.6], [21.3, 26, 0, 1.5, 6.6], [18.7, 21.3, 0, 0.3, 6.6], [18.7, 21.3, 0.3, 1.5, 1.74], [18.7, 21.3, 0.3, 1.5, 6.6, 5.2],
+    [14, 26, 0, 0.5, 17.9, 6.5], [14, 15.15, 0.5, 1.5, 17.9, 6.5], [24.85, 26, 0.5, 1.5, 17.9, 6.5], [15.15, 24.85, 0.5, 1.5, 17.9, 12.3], [17.76, 18.64, 0.6, 1.46, 12.3, 6.5], [21.36, 22.24, 0.6, 1.46, 12.3, 6.5],
+    [16.8, 23.2, -15.2, -8.8, 36], [17.7, 22.3, 1.5, 3.4, 1.74], [17.7, 22.3, 3.1, 3.4, 2.7],
+    ...[-1, 1].flatMap((k) => { const e = 20 + k * 2.3, B = (a: number, b: number, z0: number, z1: number, t: number): number[] => [Math.min(e + k * a, e + k * b), Math.max(e + k * a, e + k * b), z0, z1, t]; return [...Array.from({ length: 9 }, (_, i) => B(0.31 * i, 0.31 * (i + 1), 1.6, 3.1, 1.74 - 0.174 * (i + 1))), B(0, 1.4, 3.1, 3.4, 1.97), B(1.4, 3.05, 3.1, 3.4, 1.05)]; }),
+    ...Array.from({ length: 5 }, (_, i) => [-0.4 - 0.3 * i, 0, -13.35, -10.65, 0.87 - 0.174 * i])],
   dlo: [[0, 30, -22, 0.8, 11.3]],
   chw: [[0, 13, -20, 0, 11.5], [4, 9, -2, 3, 22], [5.4, 7.6, -0.6, 1.6, 38]],
   chb: [[0, 22, -34, 0, 17], [-0.6, 5.9, -5.6, 1, 30.5], [16.1, 22.6, -5.6, 1, 30.5], [0.6, 4.7, -4.4, -0.2, 42], [17.3, 21.4, -4.4, -0.2, 42]],
@@ -135,20 +142,20 @@ export class Civic {
     const m = new THREE.Matrix4().makeBasis(V(tx, 0, tz), UP, V(nx, 0, nz)).setPosition(x, y, z);
     this.placed.push({ name, m });
     const col = this.game.col, p = new THREE.Vector3(), q = new THREE.Vector3();
-    for (const [x0, x1, z0, z1, top] of BOXES[name] ?? []) {
+    for (const [x0, x1, z0, z1, top, foot = -1] of BOXES[name] ?? []) {
       p.set(x0, 0, z0).applyMatrix4(m); q.set(x1, 0, z1).applyMatrix4(m);
       // The shadow caster is a box in the model's own frame, so it is right at any angle (an angled building cast none).
-      this.casters.push(new THREE.BoxGeometry(x1 - x0, top - 0.6, z1 - z0).translate((x0 + x1) / 2, (top - 0.6) / 2, (z0 + z1) / 2)
+      if (name !== 'ph') this.casters.push(new THREE.BoxGeometry(x1 - x0, top - 0.6, z1 - z0).translate((x0 + x1) / 2, (top - 0.6) / 2, (z0 + z1) / 2)
         .applyMatrix4(m).deleteAttribute('uv').deleteAttribute('normal'));
       if (Math.abs(tx) > 1e-6 && Math.abs(tz) > 1e-6) {
         // Set at an angle, however slight: slices inside the true oriented footprint (collide.ts has only axis boxes).
         // A box through two corners stood past the walls of a building turned under half a degree.
         const cs: number[] = [];
         for (const [u, w] of [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]) { p.set(u, 0, w).applyMatrix4(m); cs.push(p.x, p.z); }
-        obbSlices(cs, (ax, az, bx, bz) => col.addBox(ax, az, bx, bz, y + top, y - 1));
+        obbSlices(cs, (ax, az, bx, bz) => col.addBox(ax, az, bx, bz, y + top, y + foot));
         continue;
       }
-      col.addBox(Math.min(p.x, q.x), Math.min(p.z, q.z), Math.max(p.x, q.x), Math.max(p.z, q.z), y + top, y - 1);
+      col.addBox(Math.min(p.x, q.x), Math.min(p.z, q.z), Math.max(p.x, q.x), Math.max(p.z, q.z), y + top, y + foot);
     }
     const c = CLOCKS[name];
     if (c) {

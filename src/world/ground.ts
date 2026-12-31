@@ -43,7 +43,9 @@ import { CUT_FAR, CUT_NEAR, CUT_VERTEX, PropField, loadProps } from './propAsset
 import { RIVER_ON } from './riverfrontAssets';
 import { campusFree } from './dithersPlan';
 import { PD, ROAD_SIGN } from './pardonsSite';
-import { ADDED_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
+import { SQUARE_TREES } from './downtown3';
+import { elmDoorway } from './elmStreet';
+import { ADDED_WALLS, LOST_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
 
 // Palette (see PLAN.md).
@@ -2447,10 +2449,13 @@ class Ground implements WorldPart {
           // Where shopfronts stand at the back of the walk the trees are young ones, and every other spot is left open:
           // a full crown would stand in the windows and signs.
           const shops = (e.name === 'Main St' && z > -2070 && z < -1635) || buildingNear(p.x - p.dz * sg * (e.hw + WALK_W + 2.5), p.z + p.dx * sg * (e.hw + WALK_W + 2.5), 2.5);
-          if (shops) { if (alt < 0.45) this.tree(alt < 0.1 ? 'birch' : 'sugarmaple', x, z, rs, 0.58); continue; }
-          this.tree(main ? (alt < 0.5 ? 'elm' : alt < 0.9 ? 'sugarmaple' : 'redoak') : alt < 0.12 ? 'birch' : alt > 0.88 ? 'redoak' : 'sugarmaple', x, z, rs);
+          if (shops) { if (alt < 0.45) this.tree(alt < 0.1 ? 'birch' : 'sugarmaple', x, z, rs, 0.58, elmDoorway(x, z)); continue; }
+          this.tree(main ? (alt < 0.5 ? 'elm' : alt < 0.9 ? 'sugarmaple' : 'redoak') : alt < 0.12 ? 'birch' : alt > 0.88 ? 'redoak' : 'sugarmaple', x, z, rs, 1, elmDoorway(x, z));
         }
       }
+      // Quorum Square's own (their dice are theirs, so no other tree changes).
+      const sq = new RNG(9151);
+      for (const [sp, x, z, size] of SQUARE_TREES) if (this.claim(x, z, 1.7)) this.tree(sp, x, z, sq, size);
       return;
     }
     for (let x = -950; x < 1000; x += 24) for (let z = this.newPlan ? -2950 : -2510; z < -1000; z += 24) {
@@ -2510,7 +2515,9 @@ class Ground implements WorldPart {
     const blocked = (x: number, z: number, r: number): boolean => {
       const g = groundAt(x, z);
       let hit = false;
-      col.forBoxes(x, z, r, (b: Box) => { if (ADDED_WALLS.has(b)) return; if (b.y0 < g + 5 && b.y1 > g + 0.4 && x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) hit = true; });
+      const at = (b: (typeof LOST_WALLS)[number]): void => { if (b.y0 < g + 5 && b.y1 > g + 0.4 && x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) hit = true; };
+      col.forBoxes(x, z, r, (b: Box) => { if (!ADDED_WALLS.has(b)) at(b); });
+      LOST_WALLS.forEach(at);
       return hit;
     };
     const site = (x: number, z: number): boolean => RESERVED.some((q) => x > q.x0 - 3 && x < q.x1 + 3 && z > q.z0 - 3 && z < q.z1 + 3);

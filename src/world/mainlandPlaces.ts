@@ -24,6 +24,7 @@ import { FENCE_UV, MWALL } from './textures';
 import { OPERA, PX, PZ, mainlandLots, WIN, cut, dim, frameOf, frect, mainKit, type Frame, type MainKit, type OLot, type WinStyle } from './mainlandBuildings';
 import { RIVER_ON } from './riverfrontAssets';
 import { CIVIC, civic } from './civicAssets';
+import { downtown3 } from './downtown3';
 import { STREETS_NEW, thruwayX } from './streets';
 
 /**
@@ -111,6 +112,8 @@ function civicSquare(k: MainKit, cx: number, cz: number, y: number, mz: number):
 function square(k: MainKit): void {
   const cx = SQ.cx, cz = SQ.cz, y = groundAt(cx, cz), col = k.game.col, P = FENCE_UV.picket;
   k.at(cx, cz);
+  // The Blender square (downtown3.ts); below is the old code-built one, for `?civic=0` and the old streets.
+  if (STREETS_NEW && civic && downtown3) { downtown3.square(y); return; }
   // (The lawn round the paths is ground.ts's, with the town's other grass.)
   k.F.floor(cx - 1.4, SQ.n, cx + 1.4, SQ.s, y + 0.04, PATH);
   k.F.floor(SQ.w, cz - 1.4, cx - 1.4, cz + 1.4, y + 0.04, PATH); k.F.floor(cx + 1.4, cz - 1.4, SQ.e, cz + 1.4, y + 0.04, PATH);
@@ -160,6 +163,7 @@ function opera(k: MainKit): void {
   if (civic) {
     k.F.floor(OPERA.x0, OPERA.z0, OPERA.x1, OPERA.z1, y + 0.03, 0xbdb6a4);
     civic.place('ph', CIVIC.hall.x0, y, CIVIC.hall.z, 1, 0, 0, 1);
+    downtown3?.hall(CIVIC.hall.x0, y, CIVIC.hall.z);
     return;
   }
   k.solid(B, top, y - 1);

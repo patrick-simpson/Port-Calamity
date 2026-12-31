@@ -38,6 +38,8 @@ import { FASCIA_OUT, MS_XE, MS_XW, MainStreet } from './mainStreetAssets';
 import { LACKWOOL, RIVER_ON, Riverfront } from './riverfrontAssets';
 import { PardonsStore } from './pardonsStore';
 import { CIVIC, civic, makeCivic } from './civicAssets';
+import { makeDowntown3 } from './downtown3';
+import { ELM_GROUND, ELM_ON, elmDoors, elmLot } from './elmStreet';
 import { civicHero, heroFit, heroSolids, makeCivicHero, type HeroSpec } from './civicHero';
 import { BY_KIND, DESIGN, HOUSES_ON, houses, makeHouses, type Kind } from './houseAssets';
 
@@ -457,12 +459,14 @@ export const PLACE_FIX = new Map<string, [number, number]>();
 export const GONE: { x: number; z: number; why: string; moved: [string, number, number][] }[] = [
   { x: 407.5, z: -1452.6, why: 'a block of flats that stood round the blockhouse (Fort Reluctance)', moved: [['Maybe Auto Parts', 430, -1406]] },
 ];
+/** Businesses given a building of their own, off one they shared that still stands: name, and a point at the new one. (The white church behind the library had nobody in it.) */
+export const MOVED: [string, number, number][] = ELM_ON ? [['Runner-Up Baptist Church', -39.5, -1969.3]] : [];
 /** Ground no added building may touch: the set pieces that are not in RESERVED. (Putting them there would turn other lots away and shift the town.) */
 const KEEP_OPEN: Rect[] = EXTRA_LOTS.filter((l) => l.name.includes('Fort Reluctance')).map((l) => l.rect);
 
 /** The set pieces' sites under the new streets. */
 export const NEW_SITES = {
-  /** Quorum Square: east of Main St at Bobbin St (real Castonguay Square, Main x Common St), behind the east row. */
+  /** Quorum Square: east of Main St at Bobbin St, behind the east row. */
   square: { x0: 103, z0: -1839, x1: 159.5, z1: -1776.5 } as Rect,
   /** Postponement Hall and its forecourt, north of the square across its north walk, facing south over it. */
   hall: { x0: 109, z0: -1866, x1: 153, z1: -1837.5 } as Rect,
@@ -511,7 +515,7 @@ export interface OLot extends Lot {
  * A street door on a footprint building: its foot on the wall line and the unit normal out of the wall, and the sign board over it
  * (centre of its foot, standing just off the wall; w x h metres). `opt`: only lettered when a business is there (a block of flats needs no sign).
  */
-export interface Door { x: number; z: number; nx: number; nz: number; sx: number; sy: number; sz: number; sw: number; sh: number; opt?: boolean; used?: boolean; /** Height of the lamp over the door (0: none). */ ly?: number }
+export interface Door { x: number; z: number; nx: number; nz: number; sx: number; sy: number; sz: number; sw: number; sh: number; opt?: boolean; used?: boolean; /** Height of the lamp over the door (0: none). */ ly?: number; /** The building carries the name itself: the board keeps its place on the lettered sheet and is not hung. */ bare?: boolean }
 /** How far into the night the town is (0 day .. 1 night), for the unlit sign boards (shopSigns.ts) to dim by. */
 export const TOWN_NIGHT = { value: 0 };
 let MASK: Map<number, Ori[]> | null = null;
@@ -544,13 +548,15 @@ export function buildingNear(x: number, z: number, m: number): boolean {
 
 /** The collision of the added buildings (OLot.added), for whoever has to tell the town as it was from what was put in since. */
 export const ADDED_WALLS = new Set<Box>();
+/** The walls that stood on the lots elmStreet.ts took: nothing solid any more, but the woods still pass them by, or every tree after them would fall differently. */
+export const LOST_WALLS: { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number }[] = [];
 let ADDED: Ori[] | null = null;
 /**
  * Whether (x, z) is on an added building's lot, or within `m` metres of its walls if it fills its lot. The woods ask this last and roll their dice all the same
  * (ground.ts dressTown), so a new house clears its own ground and every other tree in town stays where it was.
  */
 export function addedNear(plan: CityPlan, x: number, z: number, m: number): boolean {
-  ADDED ??= mainlandLots(plan).flatMap((l) => (l.added && l.ori ? [l.osm && l.osm.t === 0 ? { ...l.ori, w: l.ori.w - 2 * m, d: l.ori.d - 2 * m } : l.ori] : []));
+  ADDED ??= mainlandLots(plan).flatMap((l) => (l.added && l.ori ? [l.osm && l.osm.t === 0 ? { ...l.ori, w: l.ori.w - 2 * m, d: l.ori.d - 2 * m } : l.ori] : [])).concat(ELM_GROUND);
   for (const o of ADDED) {
     const ex = x - o.cx, ez = z - o.cz;
     if (ex * ex + ez * ez > 3600) continue;
@@ -878,8 +884,15 @@ export function mainlandLots(plan: CityPlan): OLot[] {
     l.gone = true;
     for (const [name, x, z] of g.moved) PLACE_FIX.set(name, [x, z]);
   }
+  for (const [name, x, z] of MOVED) PLACE_FIX.set(name, [x, z]);
   LOTS = out;
   return out;
+}
+
+/** A kit that draws nothing and puts up no walls (Builder.unseen): it only notes where they would have been. */
+function mute<T extends object>(o: T): T {
+  const solid = (r: Rect, y1: number, y0 = 0): void => { LOST_WALLS.push({ ...r, y0, y1 }); };
+  return new Proxy(o, { get: (t, p) => { const v = Reflect.get(t, p) as unknown; return p === 'solid' ? solid : typeof v === 'function' ? () => 0 : v && typeof v === 'object' && p !== 'game' ? mute(v) : v; } });
 }
 
 // ── Lower Main ───────────────────────────────────────────────────────────────
@@ -935,6 +948,13 @@ class Builder {
     this.churchA = near(-15, -1954); this.churchB = near(-34, -2042);
   }
 
+  /** Run a lot's old builder without a trace, for the ground a Blender building has taken: what it draws from the names and the dice is drawn all the same. */
+  private unseen(build: () => void): void {
+    const k = this.k;
+    this.k = mute(k);
+    try { build(); } finally { this.k = k; }
+  }
+
   main(lots: Lot[], blocks: Block[], first: number): void {
     const k = this.k;
     // The two set pieces go on Main St itself: the bank just north of the square, the picture house just south of it.
@@ -958,7 +978,8 @@ class Builder {
       k.at((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2);
       if (lot.interior) { this.parking(r, y, rng); return; }
       const block = blocks[lot.block];
-      this.row(r, lot.face, y, rng, lot.block, block ? block.ave[lot.face] : false, i === bankLot ? 'bank' : i === movieLot ? 'movie' : null);
+      const build = (): void => this.row(r, lot.face, y, rng, lot.block, block ? block.ave[lot.face] : false, i === bankLot ? 'bank' : i === movieLot ? 'movie' : null);
+      if (elmLot(r)) this.unseen(build); else build();
     });
   }
 
@@ -1731,11 +1752,13 @@ class Builder {
     return top;
   }
 
-  osm(lots: OLot[], first: number): void {
+  osm(lots: OLot[], first: number, seen = true): void {
     const k = this.k, G = this.game.plan.streets, lean = !!this.game.quality.lean;
     for (const lot of lots) {
       const q = lot.osm, o = lot.ori;
       if (!q || !o || q.t === 0 || lot.gone) continue;
+      const taken = seen ? elmLot(lot.rect) : null;
+      if (taken) { this.unseen(() => this.osm([lot], first, false)); elmDoors(taken, lot.doors ?? []); continue; }
       const rng = new RNG(88000 + first + q.i), fr = this.oframes(o), cs = oriCorners(o);
       let gmin = 1e9, gmax = -1e9, gsum = 0;
       for (const [px, pz] of [[cs[0], cs[1]], [cs[2], cs[3]], [cs[4], cs[5]], [cs[6], cs[7]], [o.cx, o.cz]]) { const g = groundAt(px, pz); gmin = Math.min(gmin, g); gmax = Math.max(gmax, g); gsum += g; }
@@ -2146,7 +2169,8 @@ class Builder {
       const c = first ? CIVIC.chw : CIVIC.chs, L = frameOf(lot, face), s0 = (L.len - c.W + (first ? 0 : 2.2)) / 2;
       civic.place(first ? 'chw' : 'chs', PX(L, s0, -c.SB), y, PZ(L, s0, -c.SB), L.tx, L.tz, L.nx, L.nz);
       const sb = s0 > 5 ? s0 / 2 - (first ? 0 : 1.1) : L.len - 1.5;
-      this.k.board(PX(L, sb, -1.6), PZ(L, sb, -1.6), face, y, 2.4, 'm-church', first ? 0.9 : 0.7, 0xf1ede2);
+      // (The first one's name hangs on its front wall: business.ts.)
+      if (!first || !ELM_ON) this.k.board(PX(L, sb, -1.6), PZ(L, sb, -1.6), face, y, 2.4, 'm-church', first ? 0.9 : 0.7, 0xf1ede2);
       return;
     }
     const k = this.k, L = frameOf(lot, face), w = 10, SB = 6, D = Math.min(18, L.depth - SB - 1.5), s0 = (L.len - w) / 2;
@@ -2550,6 +2574,10 @@ export function buildMainlandBuildings(game: Game, mats: CityMaterials, parent: 
   }
   // The old post office, the hotel, the arts center and the dorm on Main St (downtown2.ts).
   const d2 = TOWN2_ON && b.ms ? new Downtown2(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null) : null;
+  const walls = game.col.allBoxes, before = walls.length;
+  LOST_WALLS.length = 0;
+  const d3 = makeDowntown3(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);      // the hall and the square: mainlandPlaces.ts places them
+  for (let i = before; i < walls.length; i++) ADDED_WALLS.add(walls[i]);
   makeCivicHero(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
   const lots = mainlandLots(plan);
   makeHouses(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
@@ -2562,8 +2590,8 @@ export function buildMainlandBuildings(game: Game, mats: CityMaterials, parent: 
   // No kit.finish() here: mainlandPlaces.ts draws the landmarks into the same batches and builds the meshes.
   const pd = new PardonsStore(game, parent, () => (mats.flat as THREE.MeshStandardMaterial).envMap ?? null);
   return {
-    update: () => { kit.update(); ms.update(); rf.update(); pd.update(); d2?.update(); cv?.update(); civicHero?.update(); houses?.update(); },
-    setNight: (n: number) => { TOWN_NIGHT.value = n; kit.setNight(); ms.setNight(n); rf.setNight(n); pd.setNight(n); d2?.setNight(n); cv?.setNight(n); civicHero?.setNight(n); houses?.setNight(n); },
+    update: () => { kit.update(); ms.update(); rf.update(); pd.update(); d2?.update(); d3?.update(); cv?.update(); civicHero?.update(); houses?.update(); },
+    setNight: (n: number) => { TOWN_NIGHT.value = n; kit.setNight(); ms.setNight(n); rf.setNight(n); pd.setNight(n); d2?.setNight(n); d3?.setNight(n); cv?.setNight(n); civicHero?.setNight(n); houses?.setNight(n); },
   };
 }
 
