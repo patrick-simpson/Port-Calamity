@@ -412,12 +412,16 @@ export class Game {
     return !this.frozen && this.lastT > 0 && n - this.lastT < 100 ? this.lastT : n;
   }
 
+  /** Called with true just before the frame is drawn and false right after: a building with the camera inside takes away what its walls hide. */
+  cover: ((on: boolean) => void) | null = null;
+
   render(): void {
     if (this.view) {
       this.camera.position.copy(this.view.pos);
       this.camera.lookAt(this.view.target);
     }
     this.renderer.info.reset();
+    this.cover?.(true);
     this.warmup?.frame(true);
     // The wheels' smoke, sorted for this camera (fx/smoke.ts), then drawn small on its own before the scene.
     const cloud = this.fx?.cloud ?? null;
@@ -432,6 +436,7 @@ export class Game {
       this.renderer.render(this.scene, this.camera);
     }
     this.warmup?.frame(false);
+    this.cover?.(false);
   }
 
   /** Start the real-time loop. */

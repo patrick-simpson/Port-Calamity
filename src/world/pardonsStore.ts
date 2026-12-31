@@ -27,6 +27,7 @@ import { PardonsFinds } from './pardonsFinds';
 import type { Box } from './collide';
 import { nightBloom } from '../core/post';
 import { plantExtra } from './floraAssets';
+import { indoors } from './indoors';
 
 const NIGHT = { value: 0 };
 /** Low: the store is fetched and opened this near the doors, and drawn as the plain box again past the second (metres). */
@@ -34,6 +35,12 @@ const OPEN_AT = 90, PLAIN_AT = 130;
 
 /** The store, for what is played in it (game/fetch.ts). Null before the mainland's buildings are made. */
 export let pardonsStore: PardonsStore | null = null;
+
+/** What stands at the top of the scene and is never inside the store (cover()). */
+const BESIDE = new Set(['shop-signs', 'shop-boards', 'store-signs', 'snowbanks', 'rental-docks', 'boat dock', 'fishing']);
+const PV = new THREE.Matrix4(), ZOOM = new THREE.Matrix4(), VIEW = new THREE.Frustum(), WIDE = new THREE.PerspectiveCamera(), AT = new THREE.Vector3(), BALL = new THREE.Sphere();
+const HOLE = { x0: 0, x1: 0, y0: 0, y1: 0 }, CL = [new THREE.Vector4(), new THREE.Vector4()], NEAR_W = 0.05;
+const SHADE = [0, 1, 2, 3].map(() => new THREE.Vector4());
 
 function canvasTex(n: number, draw: (c: CanvasRenderingContext2D, n: number) => void, srgb = true): THREE.CanvasTexture {
   const cv = document.createElement('canvas'); cv.width = cv.height = n;
@@ -182,11 +189,13 @@ export class PardonsStore {
 
   constructor(private game: Game, parent: THREE.Object3D, private env: () => THREE.Texture | null) {
     pardonsStore = this;
+    game.cover = (on) => this.cover(on);
     this.low = game.quality.name === 'low';
     this.group.name = 'pardons'; this.interior.name = 'pardons-interior';
     this.Y = groundAt(PD.XE - PD.SW / 2, PD.ZF + PD.SD / 2);
     this.M = new THREE.Matrix4().makeRotationY(Math.PI).setPosition(PD.XE, this.Y, PD.ZF);
     this.inv = this.M.clone().invert();
+    for (const [x, y] of [[0.3, 0], [PD.SEW - 0.3, 0], [PD.SEW - 0.3, PD.SCH], [0.3, PD.SCH]]) this.front.push(new THREE.Vector3(x, y, PD.SBZ).applyMatrix4(this.M));
     parent.add(this.group);
     if (this.low) { const full = new THREE.Group(); full.visible = false; this.root = full; this.group.add(full, this.plain); }
     this.solid(this.low);
@@ -321,7 +330,7 @@ export class PardonsStore {
     const dx = cam.x - (PD.XE - PD.SW / 2), dz = cam.z - (PD.ZF + PD.SD / 2);
     const see = dx * dx + dz * dz < (this.game.quality.drawDist + 120) ** 2;
     if (see !== this.shown) { this.shown = see; this.group.visible = see; }
-    if (!see) { nightBloom.scale = 1; this.inside = false; this.cullOutside(false); return; }
+    if (!see) { nightBloom.scale = 1; this.inside = indoors.in = indoors.shut = false; this.cullOutside(false); return; }
     const l = this.loc.copy(cam).applyMatrix4(this.inv);
     const clx = l.x, clz = l.z;
     this.inside = l.x > -0.5 && l.x < PD.SW + 0.5 && l.z > -PD.SD - 0.5 && l.z < PD.SBZ && l.y < PD.SEH;
@@ -334,7 +343,12 @@ export class PardonsStore {
     }
     this.interior.visible = (!this.low || !this.shutBoxes.length) && (this.inside || front);
     nightBloom.scale = this.inside ? 0 : 1;
-    this.cullOutside(this.inside && l.z < -1.5);
+    indoors.in = this.inside && l.z < -1.5;
+    this.cullOutside(indoors.in);
+    // (For who and which cars are drawn next frame, so with 15 degrees to spare on every side; cover() has the last word.)
+    const pc = this.game.camera as THREE.PerspectiveCamera;
+    WIDE.fov = Math.min(150, pc.fov + 30); WIDE.aspect = pc.aspect; WIDE.near = 0.1; WIDE.updateProjectionMatrix();
+    indoors.shut = this.inside && this.interior.visible && !this.glassSeen(WIDE);
     // The doors open for whoever is near: the player (or the camera) within 4 m of the opening.
     const p = this.game.player;
     const pl = this.loc.set(p ? p.x : cam.x, this.Y, p ? p.z : cam.z).applyMatrix4(this.inv);
@@ -375,6 +389,95 @@ export class PardonsStore {
     if (on) { this.farWas = cam.far; cam.far = Math.min(cam.far, 260); r.shadowMap.autoUpdate = false; }
     else { cam.far = this.farWas || cam.far; r.shadowMap.autoUpdate = true; r.shadowMap.needsUpdate = true; }
     cam.updateProjectionMatrix();
+  }
+
+  /**
+   * How much of this lens (standing where the game's camera stands) the storefront glass, the one way to see out, takes up:
+   * its box on the screen, -1..1 both ways, into HOLE. False: none of it is in view.
+   */
+  private readonly front: THREE.Vector3[] = [];
+  private glassSeen(lens: THREE.PerspectiveCamera): boolean {
+    const cam = this.game.camera;
+    cam.updateMatrixWorld();
+    PV.multiplyMatrices(lens.projectionMatrix, cam.matrixWorldInverse);
+    HOLE.x0 = HOLE.y0 = 1; HOLE.x1 = HOLE.y1 = -1;
+    for (let i = 0; i < 4; i++) {
+      const q = this.front[(i + 1) % 4], a = CL[0].set(this.front[i].x, this.front[i].y, this.front[i].z, 1).applyMatrix4(PV), b = CL[1].set(q.x, q.y, q.z, 1).applyMatrix4(PV);
+      // The edge from a to b, as far as it is in front of the eye.
+      if (a.w < NEAR_W && b.w < NEAR_W) continue;
+      if (a.w < NEAR_W) a.lerp(b, (NEAR_W - a.w) / (b.w - a.w)); else if (b.w < NEAR_W) b.lerp(a, (NEAR_W - b.w) / (a.w - b.w));
+      for (const c of CL) { const x = c.x / c.w, y = c.y / c.w; HOLE.x0 = Math.min(HOLE.x0, x); HOLE.x1 = Math.max(HOLE.x1, x); HOLE.y0 = Math.min(HOLE.y0, y); HOLE.y1 = Math.max(HOLE.y1, y); }
+    }
+    HOLE.x0 = Math.max(-1, HOLE.x0); HOLE.x1 = Math.min(1, HOLE.x1); HOLE.y0 = Math.max(-1, HOLE.y0); HOLE.y1 = Math.min(1, HOLE.y1);
+    return HOLE.x0 < HOLE.x1 && HOLE.y0 < HOLE.y1;
+  }
+
+  /**
+   * Just before a frame is drawn, what this building hides is taken away, and put back right after it (nobody else sees it
+   * gone, so nothing else has to know):
+   *   inside, no front glass in view    the town, the lot and the outside of the building
+   *   inside, some glass in view        whatever of the town is not in line with the glass
+   *   outside, near the front           whatever of the town stands right behind the building
+   */
+  private readonly away: THREE.Object3D[] = [];
+  private shadowsWere: [boolean, boolean] | null = null;
+  private town: THREE.Mesh[] = [];
+  private townAt = 0;
+  private cover(on: boolean): void {
+    const sm = this.game.renderer.shadowMap, off = this.away;
+    if (!on) {
+      for (const o of off) o.visible = true;
+      off.length = 0;
+      if (this.shadowsWere) { [sm.autoUpdate, sm.needsUpdate] = this.shadowsWere; this.shadowsWere = null; }
+      return;
+    }
+    if (!this.shown || !this.interior.visible) return;
+    const cam = this.game.camera as THREE.PerspectiveCamera, scene = this.game.scene;
+    cam.updateMatrixWorld();
+    const e = AT.setFromMatrixPosition(cam.matrixWorld).applyMatrix4(this.inv);
+    const within = e.x > 0.3 && e.x < PD.SW - 0.3 && e.z > -PD.SD && e.z < PD.SBZ - 0.1 && e.y < PD.SCH;
+    const hide = (o: THREE.Object3D): void => { if (o.visible) { o.visible = false; off.push(o); } };
+    if (within && !this.glassSeen(cam)) {
+      for (const o of scene.children) {
+        if (BESIDE.has(o.name)) hide(o);
+        // (The season's hats and snowballs go where people go; they are the ones drawn wherever they are.)
+        else if (o.name === 'christmas') { for (const q of o.children) if (q.frustumCulled) hide(q); }
+      }
+      // Down from the scene to this building, everything standing beside the way there (the lights, and whoever may be in here, are at the top).
+      for (let o: THREE.Object3D = this.group; o.parent && o.parent !== scene; o = o.parent) for (const q of o.parent.children) if (q !== o) hide(q);
+      for (const g of new Set([this.group, this.root])) for (const o of g.children) if (o !== this.interior && o !== this.root && o.name !== 'pd_ext') hide(o);
+      this.shadowsWere = [sm.autoUpdate, sm.needsUpdate];
+      sm.autoUpdate = sm.needsUpdate = false;
+      return;
+    }
+    if (within) {
+      const sx = 2 / (HOLE.x1 - HOLE.x0), sy = 2 / (HOLE.y1 - HOLE.y0);
+      VIEW.setFromProjectionMatrix(PV.premultiply(ZOOM.set(sx, 0, 0, -sx * (HOLE.x0 + HOLE.x1) / 2, 0, sy, 0, -sy * (HOLE.y0 + HOLE.y1) / 2, 0, 0, 1, 0, 0, 0, 0, 1)));
+    } else {
+      if (e.z < PD.SBZ + 0.5 || e.y > PD.SH - 1) return;
+      // Behind the front wall (z), under a line over its top (y) and between lines past its two ends (x): what is there is hidden.
+      const T = PD.SH - 0.2;
+      SHADE[0].set(0, 0, -1, -2);
+      SHADE[1].set(0, -e.z, e.y - T, e.z * T);
+      SHADE[2].set(e.z, 0, -e.x, 0);
+      SHADE[3].set(-e.z, 0, e.x - PD.SW, e.z * PD.SW);
+    }
+    const now = performance.now();
+    if (now - this.townAt > 1500) {
+      this.townAt = now; this.town.length = 0;
+      scene.getObjectByName('world')?.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.frustumCulled && !o.children.length && !o.name.startsWith('pd_') && !o.name.startsWith('pk') && !o.name.startsWith('pardons')) this.town.push(o as THREE.Mesh); });
+    }
+    for (const o of this.town) {
+      if (!o.visible) continue;
+      const own = (o as THREE.InstancedMesh).boundingSphere, bs = own !== undefined ? own : o.geometry.boundingSphere;
+      if (!bs) continue;
+      BALL.copy(bs).applyMatrix4(o.matrixWorld);
+      if (within) { if (!VIEW.intersectsSphere(BALL)) hide(o); continue; }
+      // (Near enough to throw a shadow round the building it stays.)
+      if (o.castShadow && sm.enabled && BALL.center.distanceTo(cam.position) - BALL.radius < 220) continue;
+      const c = BALL.center.applyMatrix4(this.inv);
+      if (SHADE.every((n) => n.x * c.x + n.y * c.y + n.z * c.z + n.w > BALL.radius * Math.hypot(n.x, n.y, n.z))) hide(o);
+    }
   }
 
   setNight(n: number): void {
@@ -449,10 +552,17 @@ export class PardonsStore {
     const at = (x: number, z: number, rot: number) => new THREE.Matrix4().makeRotationY(rot).setPosition(x, this.Y, z);
     const pm = std();
     put('pd_sign', pm, this.root, at(ROAD_SIGN.x, ROAD_SIGN.z, Math.PI / 2), true);
-    for (const q of CORRALS) put('pd_corral', pm, this.root, at(q.x, q.z, q.open > 0 ? Math.PI / 2 : -Math.PI / 2), true);
+    // All of a kind in one draw.
+    const all = (name: string, mat: THREE.Material, spots: THREE.Matrix4[], shadow: boolean) => {
+      const g = geo.get(name); if (!g) return;
+      geo.set(name, mergeGeometries(spots.map((m) => g.clone().applyMatrix4(m)))); geo.get(name)!.computeBoundingSphere();
+      put(name, mat, this.root, new THREE.Matrix4(), shadow);
+    };
+    all('pd_corral', pm, CORRALS.map((q) => at(q.x, q.z, q.open > 0 ? Math.PI / 2 : -Math.PI / 2)), true);
     this.lens = new THREE.MeshBasicMaterial({ color: 0x404040 });
     this.setNight(NIGHT.value);
-    for (const [lx, lz] of LOT_LAMPS) { put('pd_lamp', pm, this.root, at(lx, lz, 0), true); put('pd_lens', this.lens, this.root, at(lx, lz, 0)); }
+    const lamps = LOT_LAMPS.map(([lx, lz]) => at(lx, lz, 0));
+    all('pd_lamp', pm, lamps, true); all('pd_lens', this.lens, lamps, false);
     this.outside(cmuMat);
     this.state = 'done';
     if (this.low) await stocked;
