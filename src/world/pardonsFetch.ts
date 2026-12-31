@@ -85,7 +85,7 @@ export function put(dept: number, L: Layout, r: () => number): Place {
   if (dept <= 3) {
     const run = pick(L.runs.filter((n) => n[3] === dept), r), z = run[1] + 0.8 + r() * (run[2] - run[1] - 1.6), rot = side * P / 2;
     // (Up on the tall hardware runs a thing in the middle of the top shelf cannot be seen from the floor: it goes near the edge.)
-    if (r() < 0.45) return { x: run[0] + (run[4] > 2 ? side * 0.29 : 0), y: run[4], z: clearOfSign(z, run), rot, near: 'on top of the shelves' };
+    if (r() < 0.45) return { x: run[0] + (run[4] > 2 ? side * 0.32 : 0), y: run[4], z: clearOfSign(z, run), rot, near: run[4] > 2 ? 'on top of the shelves, on this side' : 'on top of the shelves' };
     // Right at the edge of the shelf, in front of the goods on it, about waist or chest high. (Hardware has hooks where the others have the upper shelf.)
     const waist = r() < 0.5;
     return { x: run[0] + side * 0.6, y: waist || dept === 3 ? 0.565 : 0.965, z, rot, near: 'on a shelf' };

@@ -31,6 +31,19 @@ const HARDWARE = 3;
 const KIND_WEIGHT: [SpotKind, number][] = [['shelf', 8], ['top', 4], ['bin', 1.5], ['under', 1.5], ['rack', 1.5], ['sofa', 1.2]];
 /** The middle of a run's top is kept clear, this far each way: some have a sale sign there. */
 export const clearOfSign = (z: number, run: readonly number[]): number => { const m = (run[1] + run[2]) / 2; return Math.abs(z - m) < 0.6 ? m + (z < m ? -0.6 : 0.6) : z; };
+/** Half the width of the shelf on top of a run, less a finger. What is up there is as near its edge as it can stand, or a head's height
+ *  below nobody would see it: the shelf is 0.9 m wide and the tall ones are over her eyes. */
+const TOP_EDGE = 0.44;
+/** The long thin ones, laid along the shelf and not across it. */
+const LONG = new Set([0, 2, 14, 25, 28]);
+/** Set find `id` on a run's top: its near side at the edge. */
+export function atEdge(id: number, s: Spot): Spot {
+  if (s.kind !== 'top' || s.y === BOLT_Y) return s;
+  const g = findGeometry(id), side = Math.sign(s.stand[0] - s.x), rot = s.rot + (LONG.has(id) ? Math.PI / 2 : 0), p = g.getAttribute('position'), c = Math.cos(rot), k = Math.sin(rot);
+  let out = 0;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.12) out = Math.max(out, side * (p.getX(i) * c + p.getZ(i) * k));
+  return { ...s, x: s.x - side * Math.min(out, 0.24), rot };
+}
 const MIN_APART = 5;
 export const REACH = 2.1;
 
@@ -44,7 +57,8 @@ function pickSpot(r: () => number, L: Layout): Spot {
     case 'top': {
       const rn = run(), side = r() < 0.5 ? -1 : 1, z = q(rn[1] + 0.5 + r() * (rn[2] - rn[1] - 1));
       const bolts = rn[4] < 1.5;
-      if (!bolts) return { kind, x: rn[0], y: rn[4], z: clearOfSign(z, rn), rot: r() * 6.28, stand: [rn[0] + side * 1.5, clearOfSign(z, rn)] };
+      // (Out at the edge, on the side she stands: placeDay moves it by its size.)
+      if (!bolts) return { kind, x: rn[0] + side * TOP_EDGE, y: rn[4], z: clearOfSign(z, rn), rot: side * Math.PI / 2 + (r() - 0.5) * 0.5, stand: [rn[0] + side * 1.5, clearOfSign(z, rn)] };
       return { kind, x: rn[0] + side * BOLT_X, y: BOLT_Y, z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
     }
     case 'bin': {
@@ -86,7 +100,7 @@ export function placeDay(day: string, L: Layout): Placed[] {
   for (const id of ids) {
     let spot = pickSpot(r, L);
     for (let tries = 0; tries < 40 && out.some((o) => Math.hypot(o.spot.x - spot.x, o.spot.z - spot.z) < MIN_APART); tries++) spot = pickSpot(r, L);
-    out.push({ id, spot });
+    out.push({ id, spot: atEdge(id, spot) });
   }
   return out;
 }
