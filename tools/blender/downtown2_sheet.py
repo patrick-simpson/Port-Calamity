@@ -4,13 +4,13 @@
 #
 # Writes public/models/downtown2_c.webp (colour), downtown2_n.webp (relief) and downtown2_s.webp (colour at half size, for phones). U runs round the sheet:
 # the strips tile sideways every 8 m (the hotel's panels every 7.68 m) and never up and down; the cells in the bottom rows
-# do not tile. REG and CELL below are the contract with downtown2.py, which cuts every wall into bands one strip high.
+# do not tile. The lower third holds what the arts center and the dorm need: two bricks, grey sheet metal, their signs. REG and CELL below are the contract with downtown2.py, which cuts every wall into bands one strip high.
 import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-N, PAD = 2048, 6
+N, NV, PAD = 2048, 3072, 6       # the sheet is 2048 wide and 3072 high
 # strip: y of its top row, rows, metres up, metres round the sheet
 REG = {
     'ashlar': (0, 512, 2.0, 8.0),       # limestone blocks, four courses, thin joints
@@ -20,6 +20,9 @@ REG = {
     'wood': (1344, 160, 0.8, 8.0),      # the canopy's underside: eight boards
     'key': (1504, 96, 0.42, 8.0),       # the key pattern band
     'dentil': (1600, 48, 0.2, 8.0),     # a row of small blocks under a cornice
+    'roman': (2048, 320, 1.2, 8.0),     # long thin bricks, some courses standing proud: 24 courses, 25 bricks round
+    'rbrick': (2368, 320, 1.2, 8.0),    # orange-red brick in running bond: 16 courses, 36 bricks round
+    'zinc': (2688, 192, 1.575, 8.0),    # weathered grey sheet metal: panels half a floor high, 16 round
 }
 # cell: x, y, w, h in texels
 CELL = {
@@ -27,6 +30,8 @@ CELL = {
     'leaf': (264, 1848, 120, 136), 'name': (744, 1656, 1040, 64), 'cafe': (744, 1728, 640, 80), 'square': (744, 1816, 400, 168),
     'blade': (1792, 1656, 112, 328), 'flag': (1152, 1816, 232, 128), 'diner': (1392, 1728, 392, 80), 'pilaster': (1392, 1816, 184, 136),
     'membrane': (1584, 1816, 200, 168), 'white': (1912, 1656, 128, 64), 'louvre': (1912, 1728, 128, 128), 'brick': (1912, 1864, 128, 120),
+    'arts': (0, 2888, 1200, 72), 'artsv': (0, 2968, 560, 96), 'bank': (576, 2968, 616, 72), 'post0': (1212, 2888, 116, 172), 'post1': (1340, 2888, 116, 172), 'post2': (1468, 2888, 116, 172),
+    'hall': (1604, 2888, 436, 80), 'pict': (1604, 2980, 436, 80),
 }
 
 
@@ -48,8 +53,8 @@ def sm(a, b, x):
 def srgb(*c): return np.array(c, float) / 255
 
 
-COL = np.full((N, N, 3), 0.7); HGT = np.zeros((N, N))       # sRGB colour; relief in metres
-PXM = np.full(N, N / 8.0)                                    # texels a metre, by row (for the slopes)
+COL = np.full((NV, N, 3), 0.7); HGT = np.zeros((NV, N))       # sRGB colour; relief in metres
+PXM = np.full(NV, N / 8.0)                                   # texels a metre, by row (for the slopes)
 
 
 def put(name, col, hgt):
@@ -145,6 +150,41 @@ def wood():
     put('wood', c, h)
 
 
+def bricks(name, seed, base, course, brick, joint, vary, proud=0.0):
+    """A running bond: `course` and `brick` in metres with their joints. proud: every few courses one stands out this far."""
+    m = REG[name][2]; n = REG[name][1] - 2 * PAD; pm, ph = n / m, N / 8.0; r = np.random.default_rng(seed)
+    nc, nb = round(m / course), round(8 / brick); y = (np.arange(n) + 0.5) / pm; x = (np.arange(N) + 0.5) / ph
+    g, big, soot = noise(n, N, 0.8, seed + 1), noise(n, N, 2.6, seed + 2), noise(n, N, 1.6, seed + 3)
+    c = np.zeros((n, N, 3)); h = np.zeros((n, N)); mortar = srgb(150, 138, 124) if not proud else srgb(142, 108, 92)
+    for k in range(nc):
+        rows = np.where((y >= k * course) & (y < (k + 1) * course))[0]; yy = y[rows] - k * course
+        d = (x - (k % 2) * brick / 2 - (0.17 * brick if proud and k % 3 == 1 else 0)) % 8; j = np.minimum((d / brick).astype(int), nb - 1); dx = d - j * brick
+        tone = (1 + r.normal(0, vary, nb))[j]; warm = r.normal(0, vary * 0.35, nb)[j]; burnt = (r.random(nb) < 0.07)[j]; lift = r.normal(0, 0.0009, nb)[j]
+        t = (tone * np.where(burnt, 0.85, 1.0))[None, :] * (1 + 0.05 * g[rows] + 0.03 * big[rows])
+        col = base[None, None] * t[..., None] * np.stack([1 + warm * 0.4, 1 - warm, 1 - warm * 1.3], -1)[None]
+        dd = np.minimum(np.minimum(dx, brick - dx)[None, :], np.minimum(yy, course - yy)[:, None])
+        q = sm(joint * 0.35, joint * 0.5 + 0.0025, dd)[..., None]
+        out = proud * (1.0 if k % 6 == 0 else 0.35 if k % 6 == 3 else 0.0)
+        c[rows] = mortar[None, None] * (1 + 0.05 * g[rows])[..., None] * (1 - q) + col * q
+        h[rows] = q[..., 0] * (0.0045 + lift[None, :] + out + 0.0004 * g[rows])
+        if out and len(rows): c[rows[-1]] *= 0.82; c[rows[0]] *= 1.05                         # its own small shadow
+    c *= (1 - 0.05 * np.clip(soot, 0, 2))[..., None]
+    put(name, c[::1], h)
+
+
+def zinc():
+    n = 192 - 2 * PAD; pm = n / 1.575; r = np.random.default_rng(41); y = (np.arange(n) + 0.5) / pm; x = (np.arange(N) + 0.5) / (N / 8.0)
+    pat, run, g = noise(n, N, 2.0, 42), noise(n, N, 1.2, 43), noise(n, N, 0.6, 44)
+    run = np.repeat(run[:1], n, 0) * 0.6 + pat * 0.4
+    c = np.ones((n, N, 1)) * srgb(141, 147, 151)[None, None]; h = np.zeros((n, N))
+    c *= (1 + 0.055 * pat + 0.03 * run + 0.012 * g)[..., None]
+    for j in range(16):
+        d = x - j * 0.5; cols = np.where((d >= 0) & (d < 0.5))[0]; c[:, cols] *= (1 + r.normal(0, 0.028)) * np.array([1, 1, 1 + r.normal(0, 0.006)])
+        dx = np.minimum(d[cols], 0.5 - d[cols])[None, :]; seam = np.exp(-(dx / 0.009) ** 2); c[:, cols] *= (1 - 0.30 * np.exp(-((dx - 0.014) / 0.008) ** 2) + 0.06 * seam)[..., None]; h[:, cols] += 0.012 * seam
+    lap = np.exp(-(y / 0.012) ** 2)[:, None]; c *= (1 - 0.34 * lap)[..., None]; h += 0.004 * (1 - np.exp(-y / 0.02))[:, None]
+    put('zinc', c, h)
+
+
 def relief(mask, depth, edge=1.2):
     """A height field from a 0..1 mask with rounded edges, and the shade that gathers at its foot."""
     im = Image.fromarray((np.clip(mask, 0, 1) * 255).astype(np.uint8))
@@ -182,7 +222,7 @@ def cell(name, col, hgt=None, pm=180.0):
     # a little bleed round the cell, so that small copies of the sheet do not mix it with its neighbours
     b = 3
     for k in range(1, b + 1):
-        if y + h + k - 1 < N: COL[y + h + k - 1, x:x + w] = COL[y + h - 1, x:x + w]
+        if y + h + k - 1 < NV: COL[y + h + k - 1, x:x + w] = COL[y + h - 1, x:x + w]
         if y - k >= 1650: COL[y - k, x:x + w] = COL[y, x:x + w]
     for k in range(1, b + 1):
         if x + w + k - 1 < N: COL[y:y + h, x + w + k - 1] = COL[y:y + h, x + w - 1]
@@ -276,13 +316,34 @@ def cells():
             c[j * 12 + 1:j * 12 + 11, xs] = srgb(150, 118, 104) * (1 + t)
     c[c.sum(-1) == 0] = srgb(98, 92, 86); cell('brick', c * (1 + 0.04 * noise(h, w, 0.6, 104))[..., None], relief((c[..., 0] > 0.45).astype(float), 0.004, 0.7)[0])
 
+    # the arts center: thin letters on a pale metal board, the tall sign (lying on its side here), three posters, two door signs
+    metal = lambda h, w, sd, b=(150, 155, 158): srgb(*b) * (1 + 0.02 * noise(h, w, 1.8, sd))[..., None]
+    x, y, w, h = CELL['arts']; k = letters(w, h, 'FAIR TO MIDDLING ART CENTER', 'bahnschrift.ttf', 40, 0.36)[..., None]; cell('arts', metal(h, w, 110, (84, 90, 94)) * (1 - k) + srgb(236, 238, 238) * k, relief(k[..., 0], 0.012, 0.8)[0])
+    x, y, w, h = CELL['artsv']; k = np.zeros((w, h))
+    for i, ch in enumerate('ARTS'): k = np.maximum(k, letters(h, w, ch, 'bahnschrift.ttf', 78, 0, (0.17 + i * 0.22)))
+    k = np.rot90(k)[..., None]; cell('artsv', srgb(64, 52, 50) * (1 - k) + srgb(238, 236, 230) * k)
+    x, y, w, h = CELL['bank']; k = letters(w, h, 'TEPID SAVINGS & TRUST', 'georgiab.ttf', 40, 0.05)[..., None]; cell('bank', srgb(28, 54, 52) * (1 - k) + srgb(236, 230, 210) * k)
+    x, y, w, h = CELL['hall']; k = np.maximum(letters(w, h, 'HALL OF MINOR GRIEVANCES', 'bahnschrift.ttf', 29, 0.04, 0.36), letters(w, h, 'TAKE A NUMBER. TAKE A SEAT.', 'bahnschrift.ttf', 17, 0.06, 0.74))[..., None]; cell('hall', srgb(34, 38, 42) * (1 - k) + srgb(232, 230, 222) * k)
+    x, y, w, h = CELL['pict']; k = np.maximum(letters(w, h, 'SECOND FEATURE', 'bahnschrift.ttf', 40, 0.1, 0.38), letters(w, h, 'PICTURE HOUSE', 'bahnschrift.ttf', 18, 0.3, 0.79))[..., None]; cell('pict', srgb(96, 26, 30) * (1 - k) + srgb(240, 226, 186) * k)
+    for i, (bg, ink, lines) in enumerate((((214, 162, 62), (52, 34, 30), (('ALSO', 34, 0.62), ('SHOWING', 21, 0.76), ('ALL WEEK, UNFORTUNATELY', 7.5, 0.88))),
+                                         ((38, 72, 92), (238, 228, 200), (('OPEN', 34, 0.62), ('REHEARSAL', 18, 0.76), ('IT STAYS OPEN', 9.5, 0.88))),
+                                         ((158, 60, 44), (244, 234, 212), (('POTTERY', 23, 0.62), ('MISTAKES', 20, 0.76), ('MOSTLY BOWLS', 9.5, 0.88))))):
+        x, y, w, h = CELL[f'post{i}']; Y, X = np.mgrid[0:h, 0:w].astype(float); X = X / w - 0.5; Y = Y / w; c = np.ones((h, w, 1)) * srgb(*bg); k = np.zeros((h, w))
+        if i == 0: k = np.maximum(sm(0.27, 0.262, np.hypot(X, Y - 0.42)) * (np.hypot(X, Y - 0.42) > 0.075) * np.min([np.hypot(X - 0.16 * np.cos(a), Y - 0.42 - 0.16 * np.sin(a)) > 0.05 for a in np.arange(5) * 1.2566], 0), 0)    # a reel
+        elif i == 1: k = (np.abs(X) < 0.34) * (Y > 0.16) * (Y < 0.66) * (np.sin(X * 46) > -0.2) * (np.hypot(X, Y - 0.72) > 0.26)                                                                                              # a curtain
+        else: t = np.clip((Y - 0.2) / 0.44, 0, 1); k = (np.abs(X + 0.22 * (Y - 0.42)) < 0.085 + 0.17 * np.sin(np.clip(t * 1.25 - 0.2, 0, 1) * 3.0) + 0.05 * (t < 0.07)) * (Y > 0.2) * (Y < 0.64)      # a pot that leans
+        c = c * (1 - 0.92 * k[..., None]) + srgb(*ink) * 0.92 * k[..., None]
+        for t, px, cy in lines: q = letters(w, h, t, 'bahnschrift.ttf', px, 0.03, cy)[..., None]; c = c * (1 - q) + srgb(*ink) * q
+        c[:3] = c[-3:] = 0.93; c[:, :3] = c[:, -3:] = 0.93; cell(f'post{i}', c)
+
 
 def main():
     COL[1648:] = srgb(150, 144, 132)
-    ashlar(); panel(); granite(); stone(); wood(); key(); dentil(); cells()
+    ashlar(); panel(); granite(); stone(); wood(); key(); dentil()
+    bricks('roman', 131, srgb(186, 104, 76), 0.05, 0.32, 0.007, 0.055, 0.012); bricks('rbrick', 151, srgb(178, 98, 66), 0.075, 8 / 36, 0.009, 0.085); zinc(); cells()
     out = os.environ.get('BLD_OUT') or os.path.join(ROOT, 'public', 'models')
     im = Image.fromarray((np.clip(COL, 0, 1) * 255 + 0.5).astype(np.uint8)); im.save(os.path.join(out, 'downtown2_c.webp'), quality=88, method=6)
-    im.resize((1024, 1024), Image.LANCZOS).save(os.path.join(out, 'downtown2_s.webp'), quality=86, method=6)
+    im.resize((1024, 1536), Image.LANCZOS).save(os.path.join(out, 'downtown2_s.webp'), quality=86, method=6)
     # Tangent-space normals (+Y up the picture). Slopes across a strip's edge are cut off, so no strip leans at its seam.
     gx = (np.roll(HGT, -1, 1) - np.roll(HGT, 1, 1)) / 2 * (N / 8.0); gy = np.zeros_like(HGT); gy[1:-1] = (HGT[2:] - HGT[:-2]) / 2 * PXM[1:-1, None]
     for y, h, *_ in REG.values(): gy[y] = gy[y + h - 1] = 0

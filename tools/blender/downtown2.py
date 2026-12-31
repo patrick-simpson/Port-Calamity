@@ -1,17 +1,20 @@
-# Main St's two landmark buildings: the old post office with the round porch, and the pale stone hotel.
+# Main St's four big buildings: the old post office with the round porch, the pale stone hotel, the brick and glass arts
+# center by the square, and the five-storey dorm with the grey metal corner.
 #
 #   blender --factory-startup --no-window-focus --python tools/blender/downtown2.py [-- flags]
 #       --no-bake     leave the occlusion atlas alone          --no-export   write no glb
 #       --look        render close-ups to shots/blender/dt2_*  --only=a,b    just those renders
+#       --draft       only the arts center and the dorm, for a look (with --no-bake --no-export)
 #       --stay        leave the window open
 #
-# Writes public/models/downtown2.glb (po_0..2, ho_0..2: near, mid and far of each), downtown2_far.glb (phones: levels 1 and 2)
-# and downtown2_o.webp (R occlusion, G the lamplight that falls on the stone at night, square root), and prints the counts.
+# Writes public/models/downtown2.glb (po, ho, ar, dm _0..2: near, mid and far of each), downtown2_far.glb (phones: levels 1 and 2)
+# and downtown2_o.webp for the first two, downtown2_p.webp for the arts center and the dorm (R occlusion, G the lamplight that
+# falls on the walls at night, square root; _l and _k the same at half size), and prints the counts.
 # The colour and relief sheet is painted by downtown2_sheet.py: run that first.
 #
 # Everything is written in the GAME's frame: x along the front (left to right for someone facing it), y up, z out of the front
 # wall toward the reader; meters. B() turns it for Blender and the writer below turns it back. The origin is the middle of the
-# post office's front wall at lawn height, and the hotel's front left corner at sidewalk height.
+# post office's front wall at lawn height, and the front left corner of the others at sidewalk height.
 #
 # The contract with src/world/downtown2.ts:
 #   uv    the sheet (strips and cells of downtown2_sheet.py); uv1 the atlas. Faces too small for the atlas sit on its white corner.
@@ -32,7 +35,7 @@ OUT = os.environ.get('BLD_OUT') or os.path.join(ROOT, 'public', 'models')
 SHOTS = os.path.join(ROOT, 'shots', 'blender')
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 FLAGS = {a for a in ARGS if a.startswith('--')}
-AO_N, SN, PAD = 2048, 2048, 6
+AO_N, SN, SV, PAD = 2048, 2048, 3072, 6          # the atlas; the sheet's width and height
 T0 = time.time()
 
 
@@ -44,7 +47,7 @@ def sheet_contract():
 
 
 REG, CELL = sheet_contract()
-MEAN = {'ashlar': 0xc0b7a4, 'panel': 0xd0c7b7, 'granite': 0x9b9892, 'stone': 0xcac0ad, 'wood': 0x9b683b, 'key': 0xa39b8b, 'dentil': 0x888174}
+MEAN = {'ashlar': 0xc0b7a4, 'panel': 0xd0c7b7, 'granite': 0x9b9892, 'stone': 0xcac0ad, 'wood': 0x9b683b, 'key': 0xa39b8b, 'dentil': 0x888174, 'roman': 0xa35e49, 'rbrick': 0x9c5d48, 'zinc': 0x888e92}
 FIT = {'stone', 'granite', 'wood', 'key', 'dentil'}
 STRETCH = {'key', 'dentil'}
 
@@ -101,7 +104,7 @@ class M:
             for i in range(1, len(V) - 1): cr += (V[i] - V[0]).cross(V[i + 1] - V[0])
             if cr.dot(Vector(n)) < 0: pts = pts[::-1]; uvm = uvm[::-1] if uvm else None
         if isinstance(reg, int):
-            x, y, w, h = CELL['white']; u = ((x + w / 2) / SN, 1 - (y + h / 2) / SN)
+            x, y, w, h = CELL['white']; u = ((x + w / 2) / SN, 1 - (y + h / 2) / SV)
             s.raw(pts, [u] * len(pts), lin(reg), a); return
         col = col or (1, 1, 1)
         if isinstance(col, int): col = tint(reg, col)
@@ -131,12 +134,15 @@ class M:
             sh = 0.0
             if reg == 'panel': sh = 0.96 * int(rnd(k, 3) * 8)
             elif reg == 'ashlar': sh = rnd(k, 7) * 8
+            elif reg == 'rbrick': sh = 8 / 36 * int(rnd(k, 5) * 36)
+            elif reg == 'roman': sh = 0.32 * int(rnd(k, 9) * 25)
+            elif reg == 'zinc': sh = 0.5 * int(rnd(k, 13) * 16)
             elif reg not in STRETCH: sh = rnd(k, 11) * 8
-            uv = [((q[0] + sh) / mrd, 1 - (y0 + PAD + (1 - min(1, max(0, (q[1] - k * mup) / mup))) * rows) / SN) for _, q in pc]
+            uv = [((q[0] + sh) / mrd, 1 - (y0 + PAD + (1 - min(1, max(0, (q[1] - k * mup) / mup))) * rows) / SV) for _, q in pc]
             s.raw([p for p, _ in pc], uv, col, a)
 
     def cell(s, bl, br, tr, tl, name, a=0.0, col=(1, 1, 1), crop=(0, 1, 0, 1)):
-        x, y, w, h = CELL[name]; f = lambda i, j: ((x + 0.5 + (w - 1) * i) / SN, 1 - (y + 0.5 + (h - 1) * (1 - j)) / SN)
+        x, y, w, h = CELL[name]; f = lambda i, j: ((x + 0.5 + (w - 1) * i) / SN, 1 - (y + 0.5 + (h - 1) * (1 - j)) / SV)
         x0, x1, y0, y1 = crop
         s.raw([bl, br, tr, tl], [f(x0, y0), f(x1, y0), f(x1, y1), f(x0, y1)], lin(col) if isinstance(col, int) else col, a)
 
@@ -709,22 +715,22 @@ HW, HD = 40 * P_, 24.0
 F2, F3, F4, RF = 5.025, 8.375, 11.725, 15.075
 
 
-def hwin(m, x0, x1, y0, y1, d=0.32, parts=(0.66,), lit=False, rows=(), z=0.0, sill=True, lits=None):
-    """A black-framed window in a hole already cut. parts: where the uprights stand (0..1); rows: heights of the cross bars."""
+def hwin(m, x0, x1, y0, y1, d=0.32, parts=(0.66,), lit=False, rows=(), z=0.0, sill=True, lits=None, col=BLACK, rv='stone', rc=(1.03, 1.03, 1.05)):
+    """A dark-framed window in a hole already cut. parts: where the uprights stand (0..1); rows: heights of the cross bars."""
     if m.lod == 2:
         ys = [y0, *[r for r in rows], y1]
         for a, b in zip(ys, ys[1:]): m.pane(x0, x1, a + 0.03, b - 0.03, z + 0.04, lit)
-        m.qz(x0, x1, y0, y1, z + 0.02, BLACK, 1.0); return
-    m.reveal(x0, x1, y0, y1, d, 'stone', z=z, col=(1.03, 1.03, 1.05)); zz = z - d; t = 0.065
+        m.qz(x0, x1, y0, y1, z + 0.02, col, 1.0); return
+    m.reveal(x0, x1, y0, y1, d, rv, z=z, a=1.0 if rv == 'zinc' else 0.0, col=rc if rv == 'stone' else None); zz = z - d; t = 0.065; f = m.lod == 1
+    e0, dp = (0.0, 0.03) if f else (0.02, 0.12)                                                                # (the phone's frames have no sides: they lie close on glass that runs to the edge, or one sees past it)
     xs = [x0, *[x0 + (x1 - x0) * p for p in parts], x1]; ys = [y0, *rows, y1]
     for i, (a, b) in enumerate(zip(xs, xs[1:])):
-        for j, (c, e) in enumerate(zip(ys, ys[1:])): m.pane(a + 0.02, b - 0.02, c + 0.02, e - 0.02, zz, lit if lits is None else lits[(i + j) % len(lits)])
-    f = m.lod == 1
-    m.frame(x0, x1, y0, y1, zz, zz + 0.12, t, BLACK, flat=f)
-    for x in xs[1:-1]: m.box(x - t / 2, x + t / 2, y0 + t, y1 - t, zz, zz + 0.11, BLACK, 1.0, skip='ktblr' if f else 'ktb')
-    for y in rows: m.box(x0 + t, x1 - t, y - t / 2, y + t / 2, zz, zz + 0.1, BLACK, 1.0, skip='klr')
+        for j, (c, e) in enumerate(zip(ys, ys[1:])): m.pane(a + e0, b - e0, c + e0, e - e0, zz, lit if lits is None else lits[(i + j) % len(lits)])
+    m.frame(x0, x1, y0, y1, zz, zz + dp, t, col, flat=f)
+    for x in xs[1:-1]: m.box(x - t / 2, x + t / 2, y0 + t, y1 - t, zz, zz + dp - 0.01, col, 1.0, skip='ktblr' if f else 'ktb')
+    for y in rows: m.box(x0 + t, x1 - t, y - t / 2, y + t / 2, zz, zz + (dp - 0.01 if f else 0.1), col, 1.0, skip='kblr' if f else 'klr')
     if not f and sill:
-        with m.small(): m.box(x0 - 0.02, x1 + 0.02, y0 - 0.035, y0 + 0.012, z - d, z + 0.05, BLACK, 1.0)
+        with m.small(): m.box(x0 - 0.02, x1 + 0.02, y0 - 0.035, y0 + 0.012, z - d, z + 0.05, col, 1.0)
 
 
 def slot(m, a, b, lit):
@@ -888,6 +894,293 @@ def ho(lod):
     return m
 
 
+# ── The arts center ──────────────────────────────────────────────────────────────────────────────────────────────────
+# Thin red brick on Main St over a street level of glass and a long pale canopy; toward the square (the back) a wall of glass.
+
+AW, AD = 43.2, 22.0
+AG, AF, AT = 3.55, 4.2, 12.2                 # head of the street glass, underside of the canopy, top of the brick
+ALU, PALE, GREY = 0x9ea3a5, 0xc9ccca, 0xa3a5a3
+HALL, PICT = 8.0, 37.5                       # the two doors on Main St
+
+
+def curtain(m, x0, x1, cols, rows, z, lit, col=ALU, spand=(), t=0.06, post=0.12):
+    """A wall of glass: panes between uprights and cross bars. rows: heights; spand: which rows are sheet metal; lit(i, j)."""
+    w = (x1 - x0) / cols
+    if m.lod == 2:
+        m.qz(x0, x1, rows[0], rows[-1], z, col, 1.0); q = max(1, round(cols / 3))
+        for j, (a, b) in enumerate(zip(rows, rows[1:])):
+            for i in range(q):
+                xa, xb = x0 + (x1 - x0) * i / q, x0 + (x1 - x0) * (i + 1) / q
+                if j in spand: m.qz(xa, xb, a, b, z + 0.02, 'zinc', 1.0)
+                else: m.pane(xa + 0.05, xb - 0.05, a + 0.05, b - 0.05, z + 0.03, lit(i * 3, j))
+        return
+    m.qz(x0, x1, rows[0], rows[-1], z - 0.05, BLACK, 1.0); e = 0.025
+    if m.lod == 1: e = 0.0; post = 0.03                                                                      # (as in hwin)
+    for j, (a, b) in enumerate(zip(rows, rows[1:])):
+        if j in spand: m.qz(x0, x1, a, b, z + 0.02, 'zinc', 1.0); continue
+        for i in range(cols): m.pane(x0 + w * i + e, x0 + w * (i + 1) - e, a + e, b - e, z, lit(i, j))
+    s = 'ktb' if m.lod == 0 else 'ktblr'
+    for i in range(cols + 1): x = min(max(x0 + w * i, x0 + t / 2), x1 - t / 2); m.box(x - t / 2, x + t / 2, rows[0], rows[-1], z, z + post, col, 1.0, skip=s)
+    for y in rows: m.box(x0, x1, max(rows[0], y - t / 2), min(rows[-1], y + t / 2), z, z + post * 0.75, col, 1.0, skip='klr' if m.lod == 0 else 'kblr')
+
+
+def doors(m, c, w, h, z, col=ALU, lit=True, pull=0xc8cbcc):
+    """A pair of glazed doors standing just in front of a wall of glass."""
+    if m.lod == 2: return
+    m.frame(c - w / 2 - 0.09, c + w / 2 + 0.09, 0.0, h + 0.09, z + 0.02, z + 0.17, 0.09, col, flat=m.lod == 1)
+    for k in (-1, 1):
+        a, b = (c - w / 2, c - 0.012) if k < 0 else (c + 0.012, c + w / 2)
+        m.pane(a + 0.05, b - 0.05, 0.22, h - 0.05, z + 0.125, lit); m.frame(a, b, 0.015, h, z + 0.12, z + 0.16, 0.07, col, flat=m.lod == 1); m.box(a + 0.06, b - 0.06, 0.015, 0.25, z + 0.12, z + 0.16, col, 1.0, skip='klrb')
+        if m.lod == 0:
+            hx = c + k * 0.16
+            with m.small():
+                m.bar((hx, 0.8, z + 0.23), (hx, 1.5, z + 0.23), 0.03, pull)
+                for y in (0.86, 1.44): m.bar((hx, y, z + 0.16), (hx, y, z + 0.23), 0.02, pull)
+
+
+def base(m, runs, y1=0.3, out=0.03, col=(0.62, 0.63, 0.64)):
+    if m.lod < 2:
+        for a, b in runs: m.box(a, b, -0.2, y1, 0, out, 'granite', col=col, skip='kb')
+
+
+def hung(m, x, y, w, h, z, name, back=0x24282b, a=0.92):
+    """A lit board."""
+    if m.lod < 2: m.box(x - w / 2 - 0.03, x + w / 2 + 0.03, y - 0.03, y + h + 0.03, z - 0.1, z - 0.005, back, 1.0, skip='')
+    m.cellz(x - w / 2, x + w / 2, y, y + h, z, name, a)
+
+
+def ar(lod):
+    m = M(lod); L0 = lod == 0; gz = -0.35 if lod < 2 else 0.02
+    on = lambda p: lambda i, j: rnd(i // 2, j, 3) > p
+    # Main St, over the canopy: four tall slots, one very large window
+    slots = [(4.4, 5.3), (8.6, 9.5), (12.8, 13.7), (17.0, 17.9)]; big = (21.6, 35.4, 5.35, 11.3)
+    H = [(a, b, 5.35, 11.3) for a, b in slots] + [big]
+    m.wall(0, AW, AF, AT, [] if lod == 2 else H, 'roman')
+    for i, (a, b) in enumerate(slots): hwin(m, a, b, 5.35, 11.3, 0.3, (), i in (1, 2), (8.3,), col=ALU, rv='roman', lits=(i in (1, 2), i != 3))
+    if lod == 2: curtain(m, big[0], big[1], 9, (5.35, 8.3, 11.3), 0.03, lambda i, j: i != 3)
+    else:
+        m.reveal(*big, 0.3, 'roman'); m.box(big[0] - 0.05, big[1] + 0.05, 5.25, 5.37, -0.3, 0.07, PALE, 1.0, skip='k')
+        curtain(m, big[0], big[1], 10, (5.37, 8.3, 11.3), -0.26, lambda i, j: rnd(i // 3, j, 8) > 0.25, post=0.2)
+    # the street level: brick at the north end, then glass to the corner
+    x0, x1 = 1.3, 42.95; n = 20; gw = (x1 - x0) / n
+    if lod == 2: m.qz(0, AW, -0.2, AF, 0.0, 'zinc', 1.0); m.qz(0.3, AW - 0.3, -0.2, AF, -0.4, BLACK)
+    else:
+        m.wall(0, x0, -0.2, AG, [], 'roman'); m.poly([(x0, 0, 0), (x0, 0, gz), (x0, AG, gz), (x0, AG, 0)], 'roman', (1, 0, 0)); base(m, [(0, x0)])
+        m.box(x1, AW, -0.2, AG, gz, 0.0, ALU, 1.0, skip='ktb')
+        m.box(x0, AW + 0.35, -0.1, 0.05, gz, 0.35, 'granite', col=(0.7, 0.7, 0.72), skip='kb'); m.box(x0, x1, -0.05, 0.13, gz - 0.05, gz + 0.12, ALU, 1.0, skip='kblr')
+        m.poly([(x0, AG, 0), (AW, AG, 0), (AW, AG, gz), (x0, AG, gz)], PALE, (0, -1, 0))
+    curtain(m, x0, x1, n, (0.1 if lod < 2 else 0.0, 2.62, AG), gz, lambda i, j: True, post=0.11)
+    for c, nm in ((HALL, 'hall'), (PICT, 'pict')):
+        doors(m, c, 1.95, 2.35, gz); hung(m, c, 2.68, 3.9, 0.72, -0.03 if lod < 2 else 0.06, nm)
+        if L0: m.poly([(c - 1.1, 0.058, 0.3), (c + 1.1, 0.058, 0.3), (c + 1.1, 0.058, gz + 0.17), (c - 1.1, 0.058, gz + 0.17)], 0x33302d, (0, 1, 0))
+    if lod < 2:
+        for i, k in ((1, 0), (6, 1), (7, 2), (11, 0), (12, 1), (15, 2), (19, 0)):
+            c = x0 + gw * (i + 0.5); m.cellz(c - 0.48, c + 0.48, 0.75, 2.17, gz + 0.012, f'post{k}')
+    m.qz(0, AW, AG, AF, 0.0, 'zinc', 1.0, (1.08, 1.08, 1.07)); m.cellz(19.0, 29.8, AG + 0.02, AF - 0.02, 0.012 if lod < 2 else 0.05, 'arts', 0.92)
+    # the canopy, round the corner of Bobbin St
+    o, cx, cz = 1.75, AW + 1.35, -8.8; p = [(0, 0), (0, o), (cx, o), (cx, cz)]
+    m.sweep(p, [(-0.05, AF + 0.12), (0, AF + 0.12), (0, AF + 0.2), (-0.03, AF + 0.21), (-0.03, AF + 0.33)] if L0 else [(0, AF + 0.12), (0, AF + 0.33)], PALE, a=1.0)
+    m.poly([(AW, AF, cz), (cx, AF + 0.12, cz), (cx, AF + 0.33, cz), (AW, AF + 0.33, cz)], PALE, (0, 0, -1), None, 1.0)
+    for y, ny, c in ((None, -1, PALE), (AF + 0.33, 1, 0xa9aca9)):
+        q = lambda x, z, e: (x, (AF + (0.12 if e else 0.0)) if y is None else y, z)
+        m.poly([q(0, 0, 0), q(AW, 0, 0), q(cx, o, 1), q(0, o, 1)], c, (0, ny, 0), None, 1.0); m.poly([q(AW, 0, 0), q(cx, o, 1), q(cx, cz, 1), q(AW, cz, 0)], c, (0, ny, 0), None, 1.0)
+    if lod < 2:
+        with m.small():
+            for i in range(14): m.lathe(2.3 + i * 3.0, 0.85, [(0.0, AF + 0.04), (0.075, AF + 0.04)], LAMP, (12, 6)[lod], a=0.92)
+            for z in (-2.5, -5.5): m.lathe(AW + 0.7, z, [(0.0, AF + 0.04), (0.075, AF + 0.04)], LAMP, (12, 6)[lod], a=0.92)
+    # the tall sign at the corner
+    bx, bw, b0, b1, z0, z1 = 42.1, 0.13, 5.0, 12.95, 0.22, 1.58
+    m.box(bx - bw, bx + bw, b0, b1, z0 if lod < 2 else 0.0, z1, 0x3a302f, 1.0, skip='lr')
+    m.cell((bx - bw, b1, z0), (bx - bw, b0, z0), (bx - bw, b0, z1), (bx - bw, b1, z1), 'artsv', 0.92); m.cell((bx + bw, b1, z1), (bx + bw, b0, z1), (bx + bw, b0, z0), (bx + bw, b1, z0), 'artsv', 0.92)
+    if lod < 2:
+        for y in (b0 + 0.7, 9.0, AT - 0.7): m.box(bx - 0.05, bx + 0.05, y - 0.05, y + 0.05, 0, z0, 0x3a302f, 1.0, skip='kf')
+    # toward the square: three floors of glass, wrapped round the south corner
+    R = (0.1, 2.62, 3.95, 4.45, 7.0, 7.95, 8.45, 10.7, 11.6); sp = (2, 5); cw = 27.0; cs = 14.4
+    with m.at(turn(AW, 0, 0, 90)):                                                                             # Bobbin St
+        gs = 8.4; S = [(3.2, 4.1, 5.35, 11.3), (7.0, 7.9, 5.35, 11.3), (10.8, 11.7, 5.35, 11.3)]
+        m.wall(0, cs, AF, AT, [] if lod == 2 else S, 'roman'); m.wall(gs, cs, -0.2, AF, [], 'roman'); m.wall(cs, AD, 11.6, AT, [], 'roman'); base(m, [(gs, cs)])
+        for i, (a, b, c, d) in enumerate(S): hwin(m, a, b, c, d, 0.3, (), i == 1, (8.3,), col=ALU, rv='roman', lits=(i == 1, i != 1))
+        if lod < 2:
+            m.poly([(gs, 0, 0), (gs, 0, gz), (gs, AG, gz), (gs, AG, 0)], 'roman', (-1, 0, 0)); m.box(0, gs, -0.1, 0.05, gz, 0.35, 'granite', col=(0.7, 0.7, 0.72), skip='kbl'); m.box(0.2, gs, -0.05, 0.13, gz - 0.05, gz + 0.12, ALU, 1.0, skip='kblr'); m.poly([(0, AG, 0), (gs, AG, 0), (gs, AG, gz), (0, AG, gz)], PALE, (0, -1, 0))
+            m.box(0, 0.25, -0.2, AG, gz, 0.0, ALU, 1.0, skip='ktb'); m.poly([(cs, 0, 0), (cs, 0, -0.15), (cs, 11.6, -0.15), (cs, 11.6, 0)], 'roman', (1, 0, 0))
+        else: m.qz(0, gs, -0.2, AF, 0.0, 'zinc', 1.0)
+        m.qz(0, gs, AG, AF, 0.0, 'zinc', 1.0, (1.08, 1.08, 1.07))
+        curtain(m, 0.25, gs, 4, (0.1, 2.62, AG), gz, lambda i, j: True, post=0.11)
+        curtain(m, cs, AD - 0.1, 5, R, -0.12 if lod < 2 else 0.02, on(0.3), spand=sp)
+        if lod < 2: m.poly([(cs, 11.6, 0), (AD, 11.6, 0), (AD, 11.6, -0.17), (cs, 11.6, -0.17)], PALE, (0, -1, 0)); m.box(cs, AD, -0.2, 0.1, -0.12, 0.02, 'granite', skip='kb')
+        else: m.qz(cs, AD, -0.2, 0.1, 0, 'granite')
+    with m.at(turn(AW, 0, -AD, 180)):                                                                          # Quorum Square
+        bs = [(31.0, 32.6, 5.4, 7.6), (34.6, 36.2, 5.4, 7.6), (38.2, 39.8, 5.4, 7.6), (31.0, 32.6, 9.0, 11.2), (34.6, 36.2, 9.0, 11.2), (38.2, 39.8, 9.0, 11.2)]; so = (37.6, 39.8, -0.2, 2.6)
+        m.wall(cw, AW, -0.2, AT, [] if lod == 2 else bs + [so], 'roman'); m.wall(0, cw, 11.6, AT, [], 'roman'); base(m, [(cw, so[0]), (so[1], AW)])
+        for i, h in enumerate(bs): hwin(m, *h, 0.25, (0.5,), i in (1, 3), (), col=ALU, rv='roman')
+        if lod < 2:
+            m.poly([(cw, 0, 0), (cw, 0, -0.15), (cw, 11.6, -0.15), (cw, 11.6, 0)], 'roman', (-1, 0, 0)); m.reveal(*so, 0.2, 'roman', skip='b'); m.qz(so[0], so[1], -0.02, 2.6, -0.2, 0x5a6165, 1.0)
+            c = (so[0] + so[1]) / 2; m.box(c - 0.01, c + 0.01, 0, 2.6, -0.2, -0.19, 0x24282a, 1, skip='ktb'); m.cellz(29.0, 31.2, 0.8, 2.6, 0.02, 'louvre', 1.0, (0.55, 0.55, 0.56))
+        curtain(m, 0.1, cw, 18, R, -0.12 if lod < 2 else 0.02, on(0.3), spand=sp)
+        if lod < 2: m.poly([(0, 11.6, 0), (cw, 11.6, 0), (cw, 11.6, -0.17), (0, 11.6, -0.17)], PALE, (0, -1, 0)); m.box(0, cw, -0.2, 0.1, -0.12, 0.02, 'granite', skip='kb'); m.box(0, 0.1, 0.1, 11.6, -0.12, 0.0, ALU, 1.0, skip='kbt')
+        else: m.qz(0, cw, -0.2, 0.1, 0, 'granite')
+        doors(m, 0.1 + (cw - 0.1) / 18 * 7.0, 1.95, 2.35, -0.12)
+        m.box(6.9, 14.1, 2.78, 2.92, 0, 1.6, PALE, 1.0, skip='k')
+        if lod < 2:
+            for i, k in ((3, 1), (11, 2), (14, 0)): c = 0.1 + (cw - 0.1) / 18 * (i + 0.5); m.cellz(c - 0.42, c + 0.42, 0.75, 1.99, -0.108, f'post{k}')
+    with m.at(turn(0, 0, -AD, -90)): m.wall(0, AD, -0.2, AT, [], 'roman')
+    cr = [(0, 0), (AW, 0), (AW, -AD), (0, -AD)]
+    m.sweep(cr, [(0, AT), (0.05, AT), (0.05, AT + 0.24), (-0.35, AT + 0.24), (-0.35, AT - 0.55)] if lod < 2 else [(0, AT), (0, AT + 0.24), (-0.35, AT + 0.24), (-0.35, AT - 0.55)], [PALE, PALE, PALE, 0x8d8f8e] if lod < 2 else [PALE, PALE, 0x8d8f8e], closed=True, a=1.0)
+    flat_roof(m, 0.3, AW - 0.3, -AD + 0.3, -0.3, AT - 0.5, *((8, 4) if lod < 2 else (1, 1)))
+    m.box(10.5, 24.5, AT - 0.5, AT + 2.5, -16.5, -7.5, 'zinc', 1.0, skip='b' if lod == 2 else 'bt')
+    if lod < 2:
+        m.poly([(10.5, AT + 2.5, -7.5), (24.5, AT + 2.5, -7.5), (24.5, AT + 2.5, -16.5), (10.5, AT + 2.5, -16.5)], 0x7b7f80, (0, 1, 0))
+        with m.small():
+            for x, z, w, h in ((30, -9, 2.2, 1.3), (30, -14, 2.2, 1.3), (6, -12, 1.8, 1.0)):
+                m.box(x - w / 2, x + w / 2, AT - 0.35, AT - 0.35 + h, z - w / 2, z + w / 2, 0xaeb0ad, 1.0, skip='b'); m.cellz(x - w * 0.42, x + w * 0.42, AT - 0.25, AT - 0.45 + h, z + w / 2 + 0.012, 'louvre', 1.0)
+    return m
+
+
+# ── The dorm ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Five storeys of orange-red brick with a grey metal top floor, bays of the same metal, and a taller metal and glass corner.
+
+DW, DD = 51.0, 11.0
+DF, DR, DP = (4.55, 7.7, 10.85, 14.0), 17.15, 17.7    # floors two to five, roof, parapet
+DB, DG, DC = 0.45, 3.55, 4.15                         # sill and head of the street windows, underside of the canopy
+TW, TT = 7.2, 18.7                                    # the corner: how wide, how high
+BAY = (DW - TW) / 12
+DARK = 0x5d6366
+
+
+def pair(m, c, k, z, lits, metal):
+    f = DF[k]; y0, y1 = f + 0.75, f + 2.6
+    for q, x in enumerate((c - 0.95, c + 0.95)): hwin(m, x - 0.52, x + 0.52, y0, y1, 0.2, (0.34 if q else 0.66,) if m.lod == 0 else (), lits[q], (), z=z, col=ALU, rv='zinc' if metal else 'rbrick', sill=metal)
+    if not metal and m.lod < 2: m.box(c - 1.68, c + 1.68, y0 - 0.16, y0, z, z + 0.09, 'stone', col=GREY, skip='k' if m.lod == 0 else 'klrb')
+
+
+def oriel(m, c, w, z, lits, top=DR):
+    """A stack of metal bays from the canopy to the roof, glass on the front of each."""
+    out = z + 0.5; a, b = c - w / 2, c + w / 2; y0 = DC + 0.45
+    H = [(a + 0.16, b - 0.16, f + 0.5, f + 2.75) for f in DF]
+    m.wall(a, b, y0, top, [] if m.lod == 2 else H, 'zinc', out, 1.0)
+    for i, h in enumerate(H): hwin(m, *h, 0.1, (0.27, 0.73), lits[i], (h[3] - 0.55,) if m.lod == 0 else (), z=out, col=0x7c8285, rv='zinc', sill=False)
+    for x, n in ((a, -1), (b, 1)): m.poly([(x, y0, z), (x, y0, out), (x, top, out), (x, top, z)], 'zinc', (n, 0, 0), None, 1.0)
+    m.poly([(a, y0, z), (b, y0, z), (b, y0, out), (a, y0, out)], 0x6f7476, (0, -1, 0), None, 1.0)
+
+
+def face(m, secs, y0=DC + 0.1, seed=0):
+    """The upper floors of one side. secs: (x0, x1, z, pairs, bays); brick for three floors, metal for the top one."""
+    for x0, x1, z, prs, bays in secs:
+        H = [] if m.lod == 2 else [(x - 0.52, x + 0.52, f + 0.75, f + 2.6) for c in prs for x in (c - 0.95, c + 0.95) for f in DF]
+        m.wall(x0, x1, y0, DF[3], [h for h in H if h[2] < DF[3]], 'rbrick', z); m.wall(x0, x1, DF[3], DR, [h for h in H if h[2] > DF[3]], 'zinc', z, 1.0)
+        if m.lod < 2: m.box(x0, x1, DF[3] - 0.07, DF[3] + 0.05, z, z + 0.05, PALE, 1.0, skip='klr')
+        for c in prs:
+            for k in range(4): pair(m, c, k, z, [rnd(c, k, q, seed) > 0.52 for q in (0, 1)], k == 3)
+        for c, w in bays: oriel(m, c, w, z, [rnd(c, k, 5, seed) > 0.4 for k in range(4)])
+    for (a0, a1, za, *_), (b0, b1, zb, *_) in zip(secs, secs[1:]):
+        if za == zb or b0 > a1 + 0.01: continue
+        n = -1 if zb > za else 1; lo, hi = sorted((za, zb))
+        for ya, yb, rg, al in ((y0, DF[3], 'rbrick', 0.0), (DF[3], DR, 'zinc', 1.0)): m.poly([(a1, ya, lo), (a1, ya, hi), (a1, yb, hi), (a1, yb, lo)], rg, (n, 0, 0), None, al)
+
+
+def tower_side(m, a, b, z, seed):
+    """One street side of the metal corner: wide glass on every floor."""
+    H = [(a + 0.75, b - 0.75, f + 0.32, f + 2.85) for f in DF]
+    m.wall(a, b, DC + 0.1, TT, [] if m.lod == 2 else H, 'zinc', z, 1.0)
+    for k, h in enumerate(H): on = rnd(k, seed) > 0.3; hwin(m, *h, 0.16, (0.2, 0.5, 0.8) if m.lod < 2 else (), on, (h[3] - 0.62,) if m.lod < 2 else (), z=z, col=0x6f7578, rv='zinc', sill=False, lits=(on,))
+    if m.lod < 2:
+        for f in DF: m.box(a, b, f - 0.05, f + 0.05, z, z + 0.05, 0x8d9396, 1.0, skip='klr')
+
+
+def street(m, x0, n, w, door=(), shut=()):
+    """Street level: grey stone piers with tall windows between."""
+    x1 = x0 + n * w
+    if m.lod == 2:
+        m.qz(x0, x1, -0.2, DC, 0.0, 'stone', 0.0, GREY); m.qz(x0, x1, -0.2, DC, -0.45, BLACK)
+        for i in range(n): a = x0 + i * w + 0.5; m.pane(a, a + w - 1.0, DB, DG, 0.04, i not in shut)
+        return
+    H = [(x0 + i * w + 0.5, x0 + (i + 1) * w - 0.5, -0.2 if i in door else DB, DG) for i in range(n)]
+    m.wall(x0, x1, -0.2, DG + 0.15, H, 'stone', 0.0, 0.0, GREY); x = x0; runs = []
+    for i in sorted(door): runs.append((x, H[i][0])); x = H[i][1]
+    base(m, runs + [(x, x1)], DB - 0.06, 0.04, (0.8, 0.81, 0.83))
+    for i, h in enumerate(H):
+        if i in door:
+            m.reveal(h[0], h[1], 0, DG, 0.32, 'stone', col=GREY, skip='b'); curtain(m, h[0], h[1], 2, (0.0, 2.55, DG), -0.32, lambda a, b: True, DARK); doors(m, (h[0] + h[1]) / 2, 1.9, 2.3, -0.32, DARK)
+            m.box(h[0], h[1], -0.1, 0.045, -0.32, 0.06, 'granite', skip='kblr')
+        else: hwin(m, *h, 0.32, (0.34, 0.67), i not in shut, (2.9,), col=DARK, rv='stone', rc=GREY, sill=False)
+
+
+def dm(lod):
+    m = M(lod); L0 = lod == 0; J = 0.45
+    # Main St: the corner, then three lengths of wall that step in and out a little
+    face(m, [(TW, 19.4, 0.0, (9.6, 13.2, 16.8), ()), (19.4, 35.8, 0.35, (21.9, 33.3), ((27.6, 3.4),)), (35.8, DW, 0.0, (38.4, 42.2), ((46.9, 3.4),))], seed=1)
+    street(m, TW, 12, BAY, door=(0, 5)); m.qz(TW, DW, DG, DC, 0.02, 'zinc', 1.0)
+    # the back: plain, a brick stair with one tall strip of glass
+    with m.at(turn(DW, 0, -DD, 180)):
+        face(m, [(0, 15.0, 0, (2.6, 6.8, 11.0), ()), (19.6, DW, 0, (22.2, 26.4, 36.0, 40.2, 44.4, 48.4), ((31.2, 3.0),))], y0=3.6, seed=2)
+        sg = (16.6, 18.0, 4.9, 16.6); z = 0.35; m.wall(15.0, 19.6, -0.2, TT, [] if lod == 2 else [sg], 'rbrick', z)
+        hwin(m, *sg, 0.2, (), True, (6.9, 7.7, 10.05, 10.85, 13.2, 14.0) if lod < 2 else (7.3, 10.4, 13.6), z=z, col=0x6f7578, rv='rbrick', sill=False, lits=(True, False) if lod < 2 else None)
+        for x, k in ((15.0, -1), (19.6, 1)): m.poly([(x, -0.2, -2.6), (x, -0.2, z), (x, TT, z), (x, TT, -2.6)], 'rbrick', (k, 0, 0))
+        m.poly([(15, DR, -2.6), (19.6, DR, -2.6), (19.6, TT, -2.6), (15, TT, -2.6)], 'rbrick', (0, 0, -1)); m.poly([(15, TT, z), (19.6, TT, z), (19.6, TT, -2.6), (15, TT, -2.6)], 0x9a9c9a, (0, 1, 0))
+        dr = [(9.6, 10.8, -0.2, 2.3), (45.0, 47.4, -0.2, 2.6)]; ww = [(2.0, 5.4, 1.1, 2.8), (22.6, 25.8, 1.1, 2.8), (36.6, 39.8, 1.1, 2.8)]; tan = 0xb3a58c
+        for a, b in ((0, 15.0), (19.6, DW)):
+            m.wall(a, b, -0.2, 3.6, [] if lod == 2 else [h for h in dr + ww if a <= h[0] < b], 'stone', 0.0, 0.0, tan)
+            if lod < 2: m.box(a, b, 3.55, 3.68, 0, 0.05, 'stone', col=GREY, skip='klr')
+        for i, h in enumerate(ww): hwin(m, *h, 0.2, (0.34, 0.67), i == 1, (), col=0x6f7578, sill=False)
+        if lod < 2:
+            for h in dr: m.box(h[0], h[1], -0.1, 0.05, -0.18, 0.3, 'granite', skip='kb'); m.reveal(*h, 0.18, 'stone', skip='b', col=tan); m.qz(h[0], h[1], -0.02, h[3], -0.18, 0x4a5053, 1.0); m.box(h[0] - 0.2, h[1] + 0.2, h[3] + 0.15, h[3] + 0.27, 0, 0.9, DARK, 1.0)
+        for a in (28.6, 41.4): m.cellz(a, a + 2.2, 0.9, 2.7, 0.02, 'louvre', 1.0, (0.5, 0.5, 0.5))
+        if lod < 2:
+            with m.small():
+                for x in (10.2, 46.2): m.box(x - 0.12, x + 0.12, 2.95, 3.1, 0, 0.16, LAMP, 0.92)
+    # north end
+    with m.at(turn(DW, 0, 0, 90)):
+        face(m, [(0, 4.3, 0, (2.2,), ()), (4.3, 6.7, 0, (), ()), (6.7, DD, 0, (8.8,), ())], seed=3)
+        m.wall(4.3, 6.7, DC, DR, [], 'zinc', 0.06, 1.0)
+        for i, f in enumerate(DF):
+            if lod < 2: m.box(4.75, 6.25, f + 0.25, f + 2.85, 0.06, 0.12, 0x6f7578, 1.0)
+            hwin(m, 4.85, 6.15, f + 0.35, f + 2.75, 0.01, (0.5,) if lod < 2 else (), i % 2 == 0, (), z=0.14, col=0x6f7578, rv='zinc', sill=False)
+        street(m, 0, 3, DD / 3, shut=(2,)); m.qz(0, DD, DG, DC, 0.02, 'zinc', 1.0)
+    # south side, what the corner leaves of it
+    S0 = DD - TW
+    with m.at(turn(0, 0, -DD, -90)):
+        face(m, [(0, S0, 0, (1.95,), ())], seed=4); street(m, 0, 1, S0, shut=(0,)); m.qz(0, S0, DG, DC, 0.02, 'zinc', 1.0)
+        tower_side(m, S0, DD + J, J, 7); m.poly([(S0, DC + 0.1, 0), (S0, DC + 0.1, J), (S0, TT, J), (S0, TT, 0)], 'zinc', (-1, 0, 0), None, 1.0)
+    tower_side(m, -J, TW, J, 6); m.poly([(TW, DC + 0.1, 0), (TW, DC + 0.1, J), (TW, TT, J), (TW, TT, 0)], 'zinc', (1, 0, 0), None, 1.0)
+    m.poly([(TW, DR, 0), (TW, DR, -TW), (TW, TT, -TW), (TW, TT, 0)], 'zinc', (1, 0, 0), None, 1.0); m.poly([(-J, DR, -TW), (TW, DR, -TW), (TW, TT, -TW), (-J, TT, -TW)], 'zinc', (0, 0, -1), None, 1.0)
+    tp = [(-J, J), (TW, J), (TW, -TW), (-J, -TW)]
+    m.sweep(tp, [(0, TT), (0.06, TT), (0.06, TT + 0.18), (-0.35, TT + 0.18), (-0.35, TT - 0.5)] if lod < 2 else [(0, TT), (0, TT + 0.18), (-0.35, TT + 0.18), (-0.35, TT - 0.5)], PALE, closed=True, a=1.0)
+    m.poly([(-J + 0.3, TT - 0.45, J - 0.3), (TW - 0.3, TT - 0.45, J - 0.3), (TW - 0.3, TT - 0.45, -TW + 0.3), (-J + 0.3, TT - 0.45, -TW + 0.3)], 0x8f918f, (0, 1, 0))
+    # the corner at the street: a glass shopfront between grey stone, the bank's
+    gz = -0.3 if lod < 2 else 0.03
+    for mx, a, b in ((Matrix(), 0.0, TW), (turn(0, 0, -DD, -90), S0, DD)):
+        with m.at(mx):
+            ga, gb = (a + 0.62, b - 0.35) if a == 0 else (a + 0.35, b - 0.62)
+            if lod == 2: m.qz(a, b, -0.2, DC, 0, 'stone', 0.0, GREY); m.qz(a + 0.5, b - 0.5, -0.2, DC, -0.4, BLACK)
+            else:
+                m.wall(a, b, -0.2, DG + 0.15, [(ga, gb, DB, DG)], 'stone', 0.0, 0.0, GREY); base(m, [(a, b)], DB - 0.06, 0.04, (0.8, 0.81, 0.83)); m.reveal(ga, gb, DB, DG, 0.3, 'stone', col=GREY)
+            m.qz(a - (0.02 if a == 0 else 0), b + (0 if a == 0 else 0.02), DG, DC, 0.02, 'zinc', 1.0); curtain(m, ga, gb, 4, (DB, 2.9, DG), gz, lambda i, j: True, DARK)
+            hung(m, (a + b) / 2, DG + 0.02, 4.6, 0.54, 0.12, 'bank', 0x16302e)
+    # the thin canopy round three sides
+    m.sweep([(0, -DD), (0, 0), (DW, 0), (DW, -DD)], [(0, DC), (0.95, DC + 0.05), (0.95, DC + 0.26), (0, DC + 0.29)], [0x8f9496, PALE, 0x8b8f90], a=1.0, cap=True)
+    if lod < 2:
+        with m.small():
+            for i in range(14): m.lathe(1.8 + i * 3.65, 0.5, [(0.0, DC + 0.018), (0.07, DC + 0.018)], LAMP, (12, 6)[lod], a=0.92)
+        ex = 0.045 if L0 else 0.0; mid = TW + 5.5 * BAY
+        for mx, x, h, w in ((Matrix(), 3.7, 0.44, 2.6), (turn(0, 0, -DD, -90), DD - 3.7, 0.44, 2.6), (Matrix(), mid, 0.34, 1.95)):
+            with m.at(mx):
+                text(m, 'UNDECLARED HALL', h, Matrix.Translation((x, DC + 0.34, 0.86)), LAMP, 0.92, ex, 2 if L0 else 1, side=0x8d9396)
+                with m.small(): m.box(x - w, x + w, DC + 0.26, DC + 0.33, 0.83, 0.89, DARK, 1.0)
+    # roof, parapet
+    pr = [(0, DR), (0, DP - 0.12), (0.05, DP - 0.12), (0.05, DP), (-0.35, DP), (-0.35, DR - 0.1)] if lod < 2 else [(0, DR), (0, DP), (-0.35, DP), (-0.35, DR - 0.1)]
+    rg = ['zinc', PALE, PALE, PALE, 0x8d8f8e] if lod < 2 else ['zinc', PALE, 0x8d8f8e]
+    m.sweep([(TW, 0), (19.4, 0), (19.4, 0.35), (35.8, 0.35), (35.8, 0), (DW, 0), (DW, -DD), (0, -DD), (0, -TW)], pr, rg, a=1.0)
+    for a, b, zz in ((27.6, 3.4, 0.35), (46.9, 3.4, 0.0)): m.box(a - b / 2, a + b / 2, DR, DR + 0.5, zz, zz + 0.5, 'zinc', 1.0)
+    with m.at(turn(DW, 0, -DD, 180)): m.box(31.2 - 1.5, 31.2 + 1.5, DR, DR + 0.5, 0, 0.5, 'zinc', 1.0)
+    flat_roof(m, TW, DW - 0.3, -DD + 0.3, 0.05, DR + 0.05, *((8, 2) if lod < 2 else (1, 1))); flat_roof(m, 0.3, TW, -DD + 0.3, -TW, DR + 0.05, 1, 1)
+    m.box(22.0, 31.0, DR, DR + 2.3, -8.6, -3.4, 'zinc', 1.0, skip='b')
+    if lod < 2:
+        with m.small():
+            for x, z, w, h in ((12, -5, 1.8, 1.1), (15.5, -6.5, 1.2, 0.9), (39, -5.5, 2.0, 1.2), (43, -5.5, 1.4, 1.0)):
+                m.box(x - w / 2, x + w / 2, DR + 0.15, DR + 0.15 + h, z - w / 2, z + w / 2, 0xaeb0ad, 1.0, skip='b'); m.cellz(x - w * 0.42, x + w * 0.42, DR + 0.25, DR + 0.05 + h, z + w / 2 + 0.012, 'louvre', 1.0)
+    return m
+
+
 # ── Mesh, occlusion, atlas, file ─────────────────────────────────────────────────────────────────────────────────────
 
 def to_object(m, name, sharp=36):
@@ -925,13 +1218,15 @@ for _i in range(32):
 def drop_hidden(ob):
     """Take out the faces nobody can see: every ray from points over the face strikes the building itself, or the ground it stands on."""
     me = ob.data; bm = bmesh.new(); bm.from_mesh(me); bt = bm.copy()
-    plan = [(-W, W, 0, -D), (-RW, RW, -D, -RZ)] if ob.name[:2] == 'po' else [(0, HW, 0, HD)]           # Blender's x and y
+    plan = {'po': [(-W, W, 0, -D), (-RW, RW, -D, -RZ)], 'ho': [(0, HW, 0, HD)], 'ar': [(0, AW, 0, AD)], 'dm': [(0, DW, 0, DD)]}[ob.name[:2]]           # Blender's x and y
     for x0, x1, y0, y1 in plan: bt.faces.new([bt.verts.new((x, y, -0.35)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
     tree = BVHTree.FromBMesh(bt); bt.free(); gone = []
     for f in bm.faces:
         n = f.normal
         if n.length < 0.5: continue
         t = n.orthogonal().normalized(); b = n.cross(t); c = f.calc_center_median(); pts = [c] + [v.co.lerp(c, 0.06) for v in f.verts] + [((v.co + w.co) / 2).lerp(c, 0.06) for v, w in zip(f.verts, list(f.verts)[1:] + [f.verts[0]])]
+        e = max(f.edges, key=lambda e: e.calc_length()); L = e.calc_length()                        # a long thin face: look all the way along it
+        if L > 1.2: d = (e.verts[1].co - e.verts[0].co) / L; pts += [c + d * (L * (i / k - 0.5) * 0.96) for k in (ceil(L / 0.4),) for i in range(k + 1)]
         if f.calc_area() > 1.0: pts += [v.co.lerp(c, 0.5) for v in f.verts]
         if all(tree.ray_cast(p + n * 0.004, t * x + b * y + n * z)[0] is not None for p in pts for x, y, z in HEMI): gone.append(f)
     k = len(gone); bmesh.ops.delete(bm, geom=gone, context='FACES'); bm.to_mesh(me); bm.free(); me.update(); return k
@@ -991,11 +1286,19 @@ def lamps():
     for x in (25.6, 26.94, 28.3): L.append(('ho', 'SPOT', (x, 5.0, 0.55), (x, 4.4, 0.1), 26, 130))
     for x in (29, 32, 35): L.append(('ho', 'POINT', (x, 3.4, 0.3), None, 10, 0.2))
     for z in (-3.9,): L.append(('ho', 'SPOT', (HW + 1.2, 0.1, z - 2), (HW, 9, z - 2), 160, 60))
+    for i in range(14): L.append(('ar', 'SPOT', (2.3 + i * 3.0, AF - 0.02, 0.85), (2.3 + i * 3.0, 0, 0.8), 60, 120))
+    for z in (-2.5, -5.5): L.append(('ar', 'SPOT', (AW + 0.7, AF - 0.02, z), (AW + 0.7, 0, z), 60, 120))
+    for i in range(7): L.append(('ar', 'SPOT', (3.0 + i * 6.2, AF + 0.42, 1.3), (3.0 + i * 6.2, 9.0, -0.2), 70, 100))             # washing the brick over the canopy
+    for x in (8.4, 10.6, 12.8): L.append(('ar', 'SPOT', (AW - x, 2.74, -AD - 0.8), (AW - x, 0, -AD - 0.8), 40, 120))
+    for i in range(14): L.append(('dm', 'SPOT', (1.8 + i * 3.65, DC - 0.03, 0.5), (1.8 + i * 3.65, 0, 0.55), 46, 120))
+    for z in (-2.0, -5.0, -8.5): L.append(('dm', 'SPOT', (-0.5, DC - 0.03, z), (-0.55, 0, z), 46, 120)); L.append(('dm', 'SPOT', (DW + 0.5, DC - 0.03, z), (DW + 0.55, 0, z), 46, 120))
+    for p, q in (((1.0, DC + 0.5, 1.5), (1.0, 12, 0.3)), ((5.8, DC + 0.5, 1.5), (5.8, 12, 0.3)), ((-1.5, DC + 0.5, -1.2), (-0.3, 12, -1.2)), ((-1.5, DC + 0.5, -5.6), (-0.3, 12, -5.6))): L.append(('dm', 'SPOT', p, q, 90, 80))
+    for x in (10.2, 46.2): L.append(('dm', 'POINT', (DW - x, 2.9, -DD - 0.45), None, 22, 0.08))
     return L
 
 
-def bake(obs):
-    """R: occlusion. G: the lamps' light, square root. One atlas for the near and middle levels of both buildings."""
+def bake(obs, big='downtown2_o', small='downtown2_l'):
+    """R: occlusion. G: the lamps' light, square root. One atlas for the near and middle levels of two buildings; its two file names."""
     sc = bpy.context.scene; dev = cycles_gpu(sc); sc.cycles.use_denoising = False
     w = bpy.data.worlds.new('w'); sc.world = w; w.light_settings.distance = 2.2; w.use_nodes = True
     bg = next((n for n in w.node_tree.nodes if n.type == 'BACKGROUND'), None)
@@ -1059,7 +1362,7 @@ def bake(obs):
         return k
     G = np.sqrt(np.clip(soft(G) / 2.2, 0, 1)); R[:24, :24] = 0.92; G[:26, :13] = 0; G[:26, 13:26] = 0.36
     out = np.ones((AO_N, AO_N, 4), np.float32); out[..., 0] = R; out[..., 1] = G; out[..., 2] = R
-    for n, q in ((AO_N, 'downtown2_o'), (1024, 'downtown2_l')):
+    for n, q in ((AO_N, big), (1024, small)):
         a = out if n == AO_N else out.reshape(n, 2, n, 2, 4).mean((1, 3)); im = bpy.data.images.new(q, n, n, alpha=False); im.colorspace_settings.name = 'Non-Color'; im.pixels.foreach_set(a.astype(np.float32).ravel())
         im.filepath_raw = os.path.join(OUT, q + '.webp'); im.file_format = 'WEBP'; im.save(quality=86)
     for ob in obs: ob.data.uv_layers['uv'].active_render = True
@@ -1101,6 +1404,9 @@ VIEWS = {  # building, eye, aim, lens
     'po_front': ('po', (4, 1.7, 26), (0, 6, 0), 28), 'po_porch': ('po', (-3.6, 1.7, 13.2), (0.8, 4.6, 0), 24), 'po_cap': ('po', (0.3, 4.6, 9.4), (1.9, 7.2, 5.7), 45), 'po_door': ('po', (3.4, 3.2, 7.2), (2.4, 4.1, 3.0), 26),
     'po_side': ('po', (-34, 1.7, -14), (-12, 4, -14), 26), 'po_cafe': ('po', (-20.5, 1.7, -28.5), (-12.8, 2.6, -25.6), 30), 'po_air': ('po', (-28, 26, 26), (0, 5, -10), 30), 'po_wing': ('po', (13.5, 1.7, 9.5), (10.4, 4.6, 0), 28),
     'ho_street': ('ho', (-16, 1.7, 15), (17, 7.5, 0), 26), 'ho_across': ('ho', (17, 1.7, 21), (18, 7, 0), 20), 'ho_entry': ('ho', (10.2, 1.65, 7.0), (15.4, 2.9, 0), 22), 'ho_diner': ('ho', (25.0, 1.65, 6.2), (30.5, 2.8, 0), 22),
+    'ar_street': ('ar', (-14, 1.7, 13.5), (20, 5.5, 0), 26), 'ar_across': ('ar', (33, 1.7, 20), (31, 6, 0), 20), 'ar_entry': ('ar', (33.5, 1.65, 6.5), (38.5, 3.2, 0), 22), 'ar_corner': ('ar', (62, 1.7, 13), (38, 5.5, -5), 26),
+    'ar_square': ('ar', (52, 1.7, -46), (26, 6, -20), 24), 'ar_hall': ('ar', (12, 1.65, 6), (8, 2.4, 0), 24), 'dm_corner': ('dm', (-15, 1.7, 17), (9, 8, 0), 22), 'dm_street': ('dm', (56, 1.7, 13), (26, 8, 0), 24),
+    'dm_across': ('dm', (24, 1.7, 21), (24, 8, 0), 20), 'dm_door': ('dm', (22.5, 1.65, 6.5), (28.0, 3.2, 0), 22), 'dm_back': ('dm', (56, 10, -45), (24, 7, -11), 26), 'dm_bank': ('dm', (0.5, 1.65, 8.5), (6.5, 3.2, 0), 22),
     'ho_up': ('ho', (7.0, 1.6, 4.0), (10.0, 8.5, 0), 22), 'ho_corner': ('ho', (58, 1.7, 14), (34, 7.5, -6), 26), 'ho_back': ('ho', (52, 14, -50), (20, 7, -14), 28)}
 
 
@@ -1128,20 +1434,22 @@ def look(obs):
 
 
 def main():
+    DRAFT = '--draft' in FLAGS
     for ob in list(bpy.data.objects): bpy.data.objects.remove(ob)
     os.makedirs(OUT, exist_ok=True); os.makedirs(SHOTS, exist_ok=True); obs, info = [], {}
-    for name, fn in (('po', po), ('ho', ho)):
+    for name, fn in (('po', po), ('ho', ho), ('ar', ar), ('dm', dm)):
+        if DRAFT and name not in ('ar', 'dm'): continue
         for lod in (0, 1, 2):
             ob = to_object(fn(lod), f'{name}_{lod}'); k = drop_hidden(ob) if lod < 2 else 0; obs.append(ob); info[ob.name] = dict(faces=len(ob.data.polygons), hidden=k)
             vertex_ao(ob, lod < 2, 1.2 if lod < 2 else 3.0); print(ob.name, info[ob.name], round(time.time() - T0))
     for ob in obs: ob.hide_set(ob.name not in ('po_0', 'ho_0'))
-    blend = os.path.join(SHOTS, 'downtown2.blend'); bpy.ops.wm.save_as_mainfile(filepath=blend)
+    blend = os.path.join(SHOTS, 'downtown2_draft.blend' if DRAFT else 'downtown2.blend'); bpy.ops.wm.save_as_mainfile(filepath=blend)
     for ob in obs: ob.hide_set(False)
     near = [o for o in obs if not o.name.endswith('_2')]
-    if '--no-bake' not in FLAGS: bake(near)
+    if '--no-bake' not in FLAGS: bake([o for o in near if o.name[:2] in ('po', 'ho')]); bake([o for o in near if o.name[:2] in ('ar', 'dm')], 'downtown2_p', 'downtown2_k')
     if '--no-export' not in FLAGS:
         info['near'] = write_glb(obs, os.path.join(OUT, 'downtown2.glb')); info['far'] = write_glb([o for o in obs if not o.name.endswith('_0')], os.path.join(OUT, 'downtown2_far.glb'))
-        info['KB'] = {f: os.path.getsize(os.path.join(OUT, f)) // 1000 for f in ('downtown2.glb', 'downtown2_far.glb', 'downtown2_o.webp', 'downtown2_l.webp') if os.path.exists(os.path.join(OUT, f))}
+        info['KB'] = {f: os.path.getsize(os.path.join(OUT, f)) // 1000 for f in ('downtown2.glb', 'downtown2_far.glb', 'downtown2_o.webp', 'downtown2_l.webp', 'downtown2_p.webp', 'downtown2_k.webp') if os.path.exists(os.path.join(OUT, f))}
     if '--no-bake' not in FLAGS: bpy.ops.wm.save_as_mainfile(filepath=blend)
     if '--look' in FLAGS: look(obs)
     print('DT2 ' + json.dumps(info))
