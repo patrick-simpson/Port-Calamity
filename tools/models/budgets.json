@@ -148,9 +148,9 @@
       "parts": ["pd_corral_f", "pd_far", "pd_lamp_f", "pd_sign_f"]
     },
     "pardons_kit.glb": {
-      "maxBytes": 510184,
-      "maxTriangles": 7107,
-      "parts": ["pk_bags", "pk_candy", "pk_cart", "pk_dress", "pk_end", "pk_gond", "pk_gondp", "pk_low", "pk_matt", "pk_rack", "pk_recl", "pk_reg", "pk_rline", "pk_rround", "pk_rugbin", "pk_sofa", "pk_table"]
+      "maxBytes": 643894,
+      "maxTriangles": 13062,
+      "parts": ["pk_bags", "pk_candy", "pk_cart", "pk_dress", "pk_dress_f", "pk_end", "pk_end_f", "pk_gond", "pk_gond_f", "pk_gondp", "pk_gondp_f", "pk_low", "pk_low_f", "pk_matt", "pk_matt_f", "pk_rack", "pk_recl", "pk_recl_f", "pk_reg", "pk_rline", "pk_rround", "pk_rugbin", "pk_sofa", "pk_sofa_f", "pk_table", "pk_table_f"]
     },
     "person_f.glb": {
       "maxBytes": 2534369,

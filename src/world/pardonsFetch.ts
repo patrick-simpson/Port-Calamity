@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { Colliders } from './collide';
 import { PD } from './pardonsSite';
-import { PANEL, clearOfSign } from './pardonsFinds';
+import { clearOfSign } from './pardonsFinds';
 import { buildParts, bx, co, cy, sp, to, type Part } from './pardonsItems';
 
 const P = Math.PI;
@@ -84,7 +84,8 @@ export function put(dept: number, L: Layout, r: () => number): Place {
   const side = r() < 0.5 ? -1 : 1, q = (r() - 0.5), of = (...k: string[]) => L.fx.filter((f) => f[4] === dept && k.includes(f[0]));
   if (dept <= 3) {
     const run = pick(L.runs.filter((n) => n[3] === dept), r), z = run[1] + 0.8 + r() * (run[2] - run[1] - 1.6), rot = side * P / 2;
-    if (r() < 0.45) return { x: run[0], y: run[4] + PANEL, z: clearOfSign(z, run), rot, near: 'on top of the shelves' };
+    // (Up on the tall hardware runs a thing in the middle of the top shelf cannot be seen from the floor: it goes near the edge.)
+    if (r() < 0.45) return { x: run[0] + (run[4] > 2 ? side * 0.29 : 0), y: run[4], z: clearOfSign(z, run), rot, near: 'on top of the shelves' };
     // Right at the edge of the shelf, in front of the goods on it, about waist or chest high. (Hardware has hooks where the others have the upper shelf.)
     const waist = r() < 0.5;
     return { x: run[0] + side * 0.6, y: waist || dept === 3 ? 0.565 : 0.965, z, rot, near: 'on a shelf' };
@@ -98,7 +99,7 @@ export function put(dept: number, L: Layout, r: () => number): Place {
   if (dept === 6) {
     const f = pick(of('pk_sofa', 'pk_table', 'pk_dress', 'pk_matt', 'pk_sofa', 'pk_table'), r);
     switch (f[0]) {
-      case 'pk_sofa': return { x: f[1] + q * 1.1, y: 0.55, z: f[2] + 0.1, rot: q, near: 'on a sofa' };
+      case 'pk_sofa': return { x: f[1] + q * 1.1, y: 0.46, z: f[2] + 0.1, rot: q, near: 'on a sofa' };
       case 'pk_table': return { x: f[1] + side * 0.4, y: 0.76, z: f[2] + q * 0.4, rot: side * P / 2, near: 'on a table' };
       case 'pk_dress': return { x: f[1] + q * 0.8, y: 0.88, z: f[2], rot: q, near: 'on a dresser' };
       default: return { x: f[1] + q * 0.6, y: 0.64, z: f[2] + 0.55, rot: q, near: 'on a mattress' };

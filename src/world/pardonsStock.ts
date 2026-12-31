@@ -48,10 +48,10 @@ LM.uWear.value = NO_WEAR;
  * Make an unlit material read the baked light: 'floor' (R, a pool under each troffer, the worn paths and scuffs, and the
  * troffers' reflection), 'obj' (G, darker low down: fixtures, goods, the walls) or 'ceil' (B, the ceiling's own light).
  */
-export function bakedLight<T extends THREE.MeshBasicMaterial>(mat: T, kind: 'floor' | 'obj' | 'ceil', atlas: boolean | 'tray' | 'shelf' = false): T {
-  mat.defines = { ...(mat.defines ?? {}), ...(kind === 'floor' ? { LM_FLOOR: '' } : {}), ...(kind === 'ceil' ? { LM_CEIL: '' } : {}), ...(atlas === true ? { USE_ATLAS: '' } : {}), ...(atlas === 'tray' ? { USE_TRAY: '' } : {}), ...(atlas === 'shelf' ? { USE_SHELF: '' } : {}) };
+export function bakedLight<T extends THREE.MeshBasicMaterial>(mat: T, kind: 'floor' | 'obj' | 'ceil', atlas: boolean | 'tray' | 'shelf' = false, fix: typeof import('./pardonsFinish') | null = null, close = false, lite = false): T {
+  mat.defines = { ...(mat.defines ?? {}), ...(kind === 'floor' ? { LM_FLOOR: '' } : {}), ...(kind === 'ceil' ? { LM_CEIL: '' } : {}), ...(atlas === true ? { USE_ATLAS: '' } : {}), ...(atlas === 'tray' ? { USE_TRAY: '' } : {}), ...(atlas === 'shelf' ? { USE_SHELF: '' } : {}), ...(close ? { FX_NEAR: '' } : {}), ...(lite ? { FX_LITE: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, LM);
+    Object.assign(sh.uniforms, LM); if (fix) sh.uniforms.uSheet = fix.SHEET;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 uniform vec4 uLmT; varying vec2 vLmUv; varying vec3 vLmW;
@@ -62,7 +62,16 @@ attribute vec4 aCell;
 attribute vec4 aCell; attribute vec4 aTop; attribute vec4 aRep; varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;
 #endif
 #ifdef USE_SHELF
-attribute vec4 aIn; varying vec3 vIn;
+attribute vec4 aIn; varying vec3 vIn; varying vec2 vKd;
+#ifdef FX_NEAR
+varying vec3 vNw;
+#endif
+#endif`)
+      .replace('#include <color_vertex>', atlas !== 'shelf' ? '#include <color_vertex>' : `#include <color_vertex>
+vIn = aIn.xyz * 4.0; { float k = floor(aIn.w * 32767.0 + 0.5); vKd = vec2(floor(k / 16.0), mod(k, 16.0)); }
+#ifdef USE_INSTANCING_COLOR
+// Only cloth, hide and oak come in the colour this one was given (TINTED in pardonsFinish.ts).
+if (vKd.y != 6.0 && (vKd.y < 8.0 || vKd.y > 10.0)) vColor.rgb = color.rgb;
 #endif`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
 #ifdef USE_ATLAS
@@ -77,13 +86,14 @@ vMapUv = (aCell.xy + uv * aCell.zw) / 16.0;
   } else if (uv.y > 1.5) { vTrU = vec4(uv.x * aRep.x, (uv.y - 2.0) * deep, aRep.zw); vTrT = vec3(1.0, uv.y - 2.0, 0.0); }
   else { vTrU = vec4(uv * aRep.xy, aRep.zw); vTrT = vec3(0.0); } }
 #endif
-#ifdef USE_SHELF
-vIn = aIn.xyz * 4.0;
-#endif`)
+`)
       .replace('#include <project_vertex>', `#include <project_vertex>
 { vec4 lw = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 lw = instanceMatrix * lw;
+#endif
+#ifdef FX_NEAR
+vNw = mat3(modelMatrix) * (mat3(instanceMatrix) * normal);
 #endif
 lw = modelMatrix * lw; vLmW = lw.xyz; vLmUv = vec2((uLmT.x - lw.x) * uLmT.z, (uLmT.y - lw.z + 62.0) * uLmT.w); }`);
     if (atlas === 'tray') sh.fragmentShader = sh.fragmentShader
@@ -122,13 +132,14 @@ varying vec4 vTrU; varying vec3 vTrT; varying vec4 vTrA; varying vec4 vTrB;`)
 #endif
 uniform sampler2D uLm; uniform sampler2D uWear; uniform vec4 uLmT; uniform float uLmY; uniform float uLmK; uniform float uGloss; varying vec2 vLmUv; varying vec3 vLmW;
 #ifdef USE_SHELF
-varying vec3 vIn;
+varying vec3 vIn; varying vec2 vKd;${fix ? fix.HEAD : ''}
 float tagHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 #endif`)
-      // The price tags along the edges of the shelves (vIn: how far out from the back, the height, the kind).
+      // What each piece is made of (pardonsFinish.ts), then the price tags along the edges of the shelves (vIn: how far out from the back,
+      // the height, how far along; vKd: 1 shelves, 2 shelves under pegboard, 3 the end of a run).
       .replace('#include <color_fragment>', `#include <color_fragment>
-#ifdef USE_SHELF
-if (vIn.z > 0.5 && abs(vIn.x) > 0.574 && vIn.y > 0.3 && vIn.y < 1.4) {
+#ifdef USE_SHELF${fix ? fix.BODY : ''}
+if (vKd.x > 0.5 && vKd.y == 1.0 && abs(vIn.x) > 0.6 && vIn.y > 0.08 && vIn.y < 1.4) {
   float v = mod(vIn.y - 0.0905, 0.4) / 0.071, along = vLmW.x + vLmW.z, px = fwidth(along), far = smoothstep(0.004, 0.012, px);
   along *= dFdx(along) < 0.0 ? -1.0 : 1.0;                       // it reads from left to right on either side
   if (v < 0.985) {
@@ -179,19 +190,22 @@ if (vIn.z > 0.5 && abs(vIn.x) > 0.574 && vIn.y > 0.3 && vIn.y < 1.4) {
 #else
   outgoingLight *= pow(lm.g * 2.0, 1.3) * uLmK * mix(0.7, 1.0, smoothstep(0.0, 1.9, vLmW.y - uLmY)) * mix(1.0, 0.86, smoothstep(2.6, 4.3, vLmW.y - uLmY));
 #ifdef USE_SHELF
-  // Shelving is darker toward its back, most of all close under the shelf above (vIn: how far out from the back, the height, the kind).
-  if (vIn.z > 0.5) {
+  // Shelving is darker toward its back, most of all close under the shelf above (and the last one has the top shelf over it, only half as deep).
+  if (vKd.x > 0.5 && vIn.y < 2.12) {
     float y = vIn.y - 0.146, back = 1.0 - smoothstep(0.1, 0.6, abs(vIn.x)), lid = 0.4;
     float t = fract(max(y, 0.0) / lid);
-    if (y > (vIn.z > 1.5 ? 0.8 : 1.2)) { t = 0.0; back *= vIn.z > 1.5 ? 0.45 : 0.85; }
-    outgoingLight *= 1.0 - back * (0.45 + 0.35 * smoothstep(0.2, 1.0, t));
+    bool pegs = abs(vKd.x - 2.0) < 0.5;
+    if (y > (pegs ? 0.4 : 1.2)) { t = pegs ? smoothstep(1.4, 1.95, y) : (y - 1.2) / 0.47; back *= pegs ? 0.4 : 0.8; }
+    if (!pegs && vIn.y > 1.822) back = 0.0;
+    outgoingLight *= 1.0 - back * (0.3 + 0.4 * smoothstep(0.2, 1.0, t));
   }
+  outgoingLight += fxS * pow(lm.g * 2.0, 1.3) * uLmK;
 #endif
 #endif
 }
 #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'pdlm-' + kind + (atlas ? '-' + atlas : '');
+  mat.customProgramCacheKey = () => 'pdlm-' + kind + (atlas ? '-' + atlas : '') + (fix ? '-fx' : '');
   return mat;
 }
 
@@ -298,11 +312,12 @@ function farShape(g: THREE.BufferGeometry, min: number, stock = false): THREE.Bu
   o.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return o;
 }
-/** Where on its shelving each corner is (how far out from the back, the height, 1 shelves or 2 shelves under pegboard; 0 for what is no shelf). */
+/** Where on its piece each corner is, in metres (of shelving: how far out from the back, the height, how far along), and 16 x the kind of shelving (1 shelves, 2 under pegboard, 3 the end of a run, 0 none) + its finish. */
 function shelfIn(g: THREE.BufferGeometry, k: string): THREE.BufferGeometry {
   if (g.getAttribute('aIn')) return g;
-  const p = g.getAttribute('position'), a = new Int16Array(p.count * 4), end = k === 'pk_end', kind = k === 'pk_gondp' ? 2 : k === 'pk_gond' || end ? 1 : 0;
-  if (kind) for (let i = 0; i < p.count; i++) { a[i * 4] = (end ? p.getZ(i) + 0.325 : p.getX(i)) * 8191; a[i * 4 + 1] = p.getY(i) * 8191; a[i * 4 + 2] = kind * 8191; }
+  const p = g.getAttribute('position'), c = g.getAttribute('color'), a = new Int16Array(p.count * 4), end = k === 'pk_end', kind = k === 'pk_gond' ? 1 : k === 'pk_gondp' ? 2 : end ? 3 : 0;
+  // (The rail of a run's end stands 0.255 out from its middle, a shelf's 0.605.)
+  for (let i = 0; i < p.count; i++) a.set([end ? p.getZ(i) + 0.35 : p.getX(i), p.getY(i), end ? p.getX(i) : p.getZ(i)].map((v) => Math.round(v * 8191.75)), i * 4), a[i * 4 + 3] = kind * 16 + (c.itemSize > 3 ? Math.round(c.getW(i) * 16) : 0);
   g.setAttribute('aIn', new THREE.BufferAttribute(a, 4, true));
   return g;
 }
@@ -321,9 +336,10 @@ type Shopper = {
 interface Batch { m: number[]; cell: number[]; col: number[] }
 type Goods = typeof import('./pardonsGoods');
 type Labels = typeof import('./pardonsLabels');
+type Finish = typeof import('./pardonsFinish');
 const KIT_TINT: Record<string, number[]> = {
-  pk_sofa: [0x8a8f96, 0x2f3e5c, 0xb59a78, 0x7d8f74, 0x6e2c33, 0x4a4a4e, 0xc9c1b2],
-  pk_recl: [0x5a3d2b, 0x3e3330, 0x7a6a5a, 0x2e2e33],
+  pk_sofa: [0xa9acb0, 0x7385a3, 0xc4ad8d, 0x97a68c, 0xa5666a, 0x828284, 0xd8d1c4],
+  pk_recl: [0x9a7355, 0x7b675d, 0xa99682, 0x6d6e73],
   pk_dress: [0xffffff, 0xc49a74, 0x8a6a50, 0xf0ece4], pk_table: [0xffffff, 0xb08460, 0x6a4a35],
 };
 
@@ -341,7 +357,7 @@ export class PardonsStock {
   readonly nearDoors: { x: number; z: number }[] = [];
   /** The fixture layout once loaded (pardonsFinds.ts hides its finds against it). */
   layout: StockFile | null = null;
-  private art!: Goods & Labels;
+  private art!: Goods & Labels & Finish;
 
   constructor(private game: Game, private M: THREE.Matrix4, private Y: number, private exterior: THREE.Object3D, private low = false) {
     this.group.name = 'pardons-stock';
@@ -367,7 +383,7 @@ export class PardonsStock {
     const kit = new Map<string, THREE.BufferGeometry>();
     gltf.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) kit.set(o.name, m.geometry); });
     for (const k of ['pk_reg', 'pk_candy']) liftBlack(kit.get(k));
-    this.art = { ...await import('./pardonsGoods'), ...await import('./pardonsLabels') };
+    this.art = { ...await import('./pardonsGoods'), ...await import('./pardonsLabels'), ...await import('./pardonsFinish') };
     LM.uWear.value = await inSlices(drawWear(stock.runs));
     await inSlices(this.stockUp(stock, kit));
   }
@@ -410,21 +426,22 @@ export class PardonsStock {
       const tints = KIT_TINT[k], c = new THREE.Color(tints ? tints[Math.floor(this.r() * tints.length)] : 0xffffff);
       b.col.push(c.r, c.g, c.b);
     }
-    const mat = bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj', 'shelf');
+    const make = (close: boolean) => bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj', 'shelf', this.art, close, this.low || !close), mat = make(true), matFar = make(false);
     this.fxMat = mat; this.cartKit = kit.get('pk_cart') ?? null;
     // Close by, one draw for each kind in a square; from further off, everything that stands in the square as one plain shape.
     const far = new Map<string, { p: number[]; c: number[]; a: number[] }>(), v = new THREE.Vector3();
     for (const [key, b] of by) {
       const [k, ck] = key.split(':'), im = this.inst(shelfIn(kit.get(k)!, k), mat, b, key);
       this.group.add(im); this.chunk(ck).fx.push(im);
-      const g = shelfIn(this.farKit(kit, k)!, k), ga = g.getAttribute('aIn').array, gp = g.getAttribute('position'), gc = g.getAttribute('color'), gi = g.index, n = gi ? gi.count : gp.count;
+      const g = shelfIn(this.farKit(kit, k)!, k), ga = g.getAttribute('aIn').array as Int16Array, gp = g.getAttribute('position'), gc = g.getAttribute('color'), gi = g.index, n = gi ? gi.count : gp.count;
       let f = far.get(ck); if (!f) far.set(ck, f = { p: [], c: [], a: [] });
       for (let i = 0; i < b.m.length / 16; i++) {
         m4.fromArray(b.m, i * 16);
         for (let j = 0; j < n; j++) {
           const q = gi ? gi.getX(j) : j;
-          v.fromBufferAttribute(gp, q).applyMatrix4(m4); f.p.push(v.x, v.y, v.z); f.a.push(ga[q * 4], ga[q * 4 + 1], ga[q * 4 + 2], 0);
-          f.c.push(gc.getX(q) * b.col[i * 3], gc.getY(q) * b.col[i * 3 + 1], gc.getZ(q) * b.col[i * 3 + 2]);
+          v.fromBufferAttribute(gp, q).applyMatrix4(m4); f.p.push(v.x, v.y, v.z); f.a.push(ga[q * 4], ga[q * 4 + 1], ga[q * 4 + 2], ga[q * 4 + 3]);
+          const dyed = this.art.TINTED.has(ga[q * 4 + 3] % 16), dye = (n: number): number => (dyed ? b.col[i * 3 + n] : 1);
+          f.c.push(gc.getX(q) * dye(0), gc.getY(q) * dye(1), gc.getZ(q) * dye(2));
         }
       }
     }
@@ -434,7 +451,7 @@ export class PardonsStock {
       g.setAttribute('color', new THREE.BufferAttribute(Uint16Array.from(f.c, (c) => Math.round(Math.min(1, c) * 65535)), 3, true));
       g.setAttribute('aIn', new THREE.BufferAttribute(Int16Array.from(f.a), 4, true));
       g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.name = 'pk-far:' + ck; m.visible = false;
+      const m = new THREE.Mesh(g, matFar); m.matrixAutoUpdate = false; m.name = 'pk-far:' + ck; m.visible = false;
       this.group.add(m); this.chunk(ck).fxFar.push(m);
     }
   }
@@ -645,7 +662,7 @@ export class PardonsStock {
     const DS = [[9.6, -13], [9.6, -41], [31.2, -13], [31.2, -35.2], [53, -13], [67.2, -12.4], [66.8, -31], [75.6, -50.4]];
     DS.forEach(([sx, sz], i) => put('hang', 'a', C.dept[i], sx, 3.3, sz, 0, 2.8, 0.7, 1));
     // Floor signs in clothing and rugs; a sign on some runs' tops, in the middle, where nothing else is put.
-    for (const [x, z0, z1, dept, h] of s.runs) if (r() < 0.3) sign(dept === 5 ? SIGN.fabric : one(SIGN.shelf), x, h + 0.03, (z0 + z1) / 2, Math.PI / 2, 0.56, 0.52);
+    for (const [x, z0, z1, dept, h] of s.runs) if (r() < 0.3) sign(dept === 5 ? SIGN.fabric : one(SIGN.shelf), x, h, (z0 + z1) / 2, Math.PI / 2, 0.56, 0.52);
     for (let i = 0; i < 6; i++) sign(i % 3 === 1 ? SIGN.shelf[3] : SIGN.shirts, 51.3 + (i % 2) * 3.3, 0, -14 - i * 7, 0, 0.5, 1.5);
     for (const x of [64.5, 75.5]) sign(SIGN.rugs, x, 0, -50.3, 0, 0.6, 1.4);
     for (const [key, b] of batches) {

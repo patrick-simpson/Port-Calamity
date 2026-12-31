@@ -29,8 +29,6 @@ const BOLT_X = 0.35, BOLT_Y = 1.32;
 /** The hardware department's number in the layout file. */
 const HARDWARE = 3;
 const KIND_WEIGHT: [SpotKind, number][] = [['shelf', 8], ['top', 4], ['bin', 1.5], ['under', 1.5], ['rack', 1.5], ['sofa', 1.2]];
-/** The back panel of a run, the one thing up there to stand on, comes this far above the height the layout file gives. */
-export const PANEL = 0.03;
 /** The middle of a run's top is kept clear, this far each way: some have a sale sign there. */
 export const clearOfSign = (z: number, run: readonly number[]): number => { const m = (run[1] + run[2]) / 2; return Math.abs(z - m) < 0.6 ? m + (z < m ? -0.6 : 0.6) : z; };
 const MIN_APART = 5;
@@ -46,7 +44,7 @@ function pickSpot(r: () => number, L: Layout): Spot {
     case 'top': {
       const rn = run(), side = r() < 0.5 ? -1 : 1, z = q(rn[1] + 0.5 + r() * (rn[2] - rn[1] - 1));
       const bolts = rn[4] < 1.5;
-      if (!bolts) return { kind, x: rn[0], y: rn[4] + PANEL, z: clearOfSign(z, rn), rot: r() * 6.28, stand: [rn[0] + side * 1.5, clearOfSign(z, rn)] };
+      if (!bolts) return { kind, x: rn[0], y: rn[4], z: clearOfSign(z, rn), rot: r() * 6.28, stand: [rn[0] + side * 1.5, clearOfSign(z, rn)] };
       return { kind, x: rn[0] + side * BOLT_X, y: BOLT_Y, z, rot: r() * 6.28, stand: [rn[0] + side * 1.5, z] };
     }
     case 'bin': {
@@ -68,7 +66,7 @@ function pickSpot(r: () => number, L: Layout): Spot {
     case 'sofa': {
       const f = of('pk_sofa'); if (!f.length) break;
       const b = f[Math.floor(r() * f.length)], sx = r() < 0.5 ? -1 : 1;
-      return { kind, x: b[1] + sx * 0.5, y: 0.55, z: b[2], rot: b[3], stand: [b[1] + sx * 0.5, b[2] + 1.3] };
+      return { kind, x: b[1] + sx * 0.5, y: 0.46, z: b[2], rot: b[3], stand: [b[1] + sx * 0.5, b[2] + 1.3] };
     }
   }
   const rn = run(), side = r() < 0.5 ? -1 : 1, roll = Math.floor(r() * SHELF_LEVELS.length);
