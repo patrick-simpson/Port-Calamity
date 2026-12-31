@@ -722,7 +722,7 @@ def hwin(m, x0, x1, y0, y1, d=0.32, parts=(0.66,), lit=False, rows=(), z=0.0, si
         for a, b in zip(ys, ys[1:]): m.pane(x0, x1, a + 0.03, b - 0.03, z + 0.04, lit)
         m.qz(x0, x1, y0, y1, z + 0.02, col, 1.0); return
     m.reveal(x0, x1, y0, y1, d, rv, z=z, a=1.0 if rv == 'zinc' else 0.0, col=rc if rv == 'stone' else None); zz = z - d; t = 0.065; f = m.lod == 1
-    e0, dp = (0.0, 0.03) if f else (0.02, 0.12)                                                                # (the phone's frames have no sides: they lie close on glass that runs to the edge, or one sees past it)
+    e0, dp = (0.004, 0.03) if f else (0.02, 0.12)                                                                # (the phone's frames have no sides: they lie close on glass that runs to the edge, or one sees past it; panes that touch would share one room)
     xs = [x0, *[x0 + (x1 - x0) * p for p in parts], x1]; ys = [y0, *rows, y1]
     for i, (a, b) in enumerate(zip(xs, xs[1:])):
         for j, (c, e) in enumerate(zip(ys, ys[1:])): m.pane(a + e0, b - e0, c + e0, e - e0, zz, lit if lits is None else lits[(i + j) % len(lits)])
@@ -915,7 +915,7 @@ def curtain(m, x0, x1, cols, rows, z, lit, col=ALU, spand=(), t=0.06, post=0.12)
                 else: m.pane(xa + 0.05, xb - 0.05, a + 0.05, b - 0.05, z + 0.03, lit(i * 3, j))
         return
     m.qz(x0, x1, rows[0], rows[-1], z - 0.05, BLACK, 1.0); e = 0.025
-    if m.lod == 1: e = 0.0; post = 0.03                                                                      # (as in hwin)
+    if m.lod == 1: e = 0.004; post = 0.03                                                                      # (as in hwin)
     for j, (a, b) in enumerate(zip(rows, rows[1:])):
         if j in spand: m.qz(x0, x1, a, b, z + 0.02, 'zinc', 1.0); continue
         for i in range(cols): m.pane(x0 + w * i + e, x0 + w * (i + 1) - e, a + e, b - e, z, lit(i, j))
