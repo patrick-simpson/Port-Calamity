@@ -1958,7 +1958,7 @@ export interface MainlandTextures {
 }
 
 const M_FRAME = '#f2ede0';
-const M_GHOSTS = ['NERVE TONIC 5¢ · IT MIGHT HELP', 'THREADBARE SHIRTS · NONE BETTER, SOME WORSE', 'UNEEDA NAP · MATTRESSES', 'THREADBARE'];
+const M_GHOSTS = ['NERVE TONIC 5¢ · IT MIGHT HELP', 'THREADBARE SHIRTS · NONE BETTER, SOME WORSE', 'YOU NEED A NAP · MATTRESSES', 'THREADBARE'];
 
 function mainWallPair(nz: Noise): [HTMLCanvasElement, HTMLCanvasElement] {
   const W = 2048, R = 128, r = new RNG(4401);
