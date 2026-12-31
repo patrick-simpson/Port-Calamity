@@ -66,6 +66,9 @@ const SHOPS: Record<District, boolean> = {
   main: false, square: false, mill: false, stacks: false, college: false, yard: false, exits: false, lake: false, sister: false,
 };
 
+/** Main Street in Tepid Falls draws this many times the people a side street of the same length does. */
+const MAIN_DRAW = 5;
+
 /** A bench to sit on or a bus stop to wait at. */
 interface Spot {
   prop: Prop; side: number; bench: boolean; n: number;
@@ -850,7 +853,7 @@ export class Peds {
     const nB = this.nearBlocks.length, nE = this.nearEdges.length;
     if (nB + nE === 0) return false;
     const pick = rng.int(0, nB + nE - 1);
-    if (pick >= nB) return this.seatEdge(w, this.nearEdges[pick - nB], near, far, front);
+    if (pick >= nB) return this.seatEdge(w, this.pickEdge(this.nearEdges), near, far, front);
     const b = this.nearBlocks[pick];
     // Busy districts get more of the cast; the Cannery and the docks next to nobody.
     if (rng.next() * this.top > this.busy(b)) return false;
@@ -936,6 +939,28 @@ export class Peds {
     return (k[0] + (k[1] - k[0]) * this.game.sky.night) * (this.summer ? SUMMER_BUSY[d] ?? 1 : 1);
   }
 
+  private readonly draws = new Map<number, number>();
+
+  /** How many of the people out a street draws, against the others: by its length and district, and Main Street far more than the side streets. */
+  private draw(e: RoadEdge): number {
+    let d = this.draws.get(e.id);
+    if (d === undefined) {
+      const m = this.sg!.pointAt(e, e.len / 2), at = this.game.plan.districtAt(m.x, m.z);
+      d = at ? BUSY[at][0] * e.len * (e.name === 'Main St' ? MAIN_DRAW : 1) : 0;
+      this.draws.set(e.id, d);
+    }
+    return d;
+  }
+
+  /** One of these streets, by draw (picked evenly, a lane behind the shops had as many people as all of Main Street). */
+  private pickEdge(es: RoadEdge[]): RoadEdge {
+    let sum = 0;
+    for (const e of es) sum += this.draw(e);
+    let r = this.rng.next() * sum;
+    for (const e of es) if ((r -= this.draw(e)) < 0) return e;
+    return es[es.length - 1];
+  }
+
   private readonly swOk = new Map<number, Uint8Array>();
 
   /** Is there sidewalk at s on side sd of e: clear of every other street's paved width (the plan puts some streets close)? */
@@ -971,7 +996,7 @@ export class Peds {
 
   private seatEdge(w: Walker, e: RoadEdge, near: number, far: number, front: number): boolean {
     const rng = this.rng, g = this.game, [lo, hi] = this.span(e);
-    if (hi - lo < 6 || rng.next() * this.top > this.edgeBusy(e)) return false;
+    if (hi - lo < 6) return false;
     const inset = rng.range(1.3, 2.6), sd = rng.sign(), s = rng.range(lo, hi);
     if (!this.sideOk(e, s, sd, inset)) return false;
     this.edgeAt(e, s, sd, inset);
@@ -1003,7 +1028,7 @@ export class Peds {
     const node = sg.nodes[w.dir > 0 ? e.b : e.a];
     const cands = node.edges.map((id) => sg.edges[id]).filter((c) => c !== e && this.walkable(c) && this.span(c)[1] > this.span(c)[0]);
     if (!cands.length || rng.chance(w.flee > 0 ? 0.1 : 0.06)) { w.dir = -w.dir; return; }
-    const c = rng.pick(cands), fromA = c.a === node.id, [lo, hi] = this.span(c), s2 = fromA ? lo : hi;
+    const c = this.pickEdge(cands), fromA = c.a === node.id, [lo, hi] = this.span(c), s2 = fromA ? lo : hi;
     // The sidewalk of the new street nearest to where we stand: the same corner when it is a turn toward our side.
     let best = 1, bd = Infinity;
     for (const sd of [-1, 1]) {
