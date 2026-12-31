@@ -550,6 +550,8 @@ export function buildingNear(x: number, z: number, m: number): boolean {
 export const ADDED_WALLS = new Set<Box>();
 /** The walls that stood on the lots elmStreet.ts took: nothing solid any more, but the woods still pass them by, or every tree after them would fall differently. */
 export const LOST_WALLS: { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number }[] = [];
+/** For tools/town/poles.mjs (`?cuts=1`): every place a drive or a front walk crosses the sidewalk, from its back edge to the kerb, and half its width. */
+export const KERB_CUTS: [number, number, number, number, number][] | null = typeof location !== 'undefined' && new URLSearchParams(location.search).get('cuts') === '1' ? [] : null;
 let ADDED: Ori[] | null = null;
 /**
  * Whether (x, z) is on an added building's lot, or within `m` metres of its walls if it fills its lot. The woods ask this last and roll their dice all the same
@@ -1340,14 +1342,28 @@ class Builder {
       return null;
     };
     /** Paving on the ground between u = ua..ub from q = qa (nearer the street) in to qb, in 3 m steps that follow the slope. */
-    const strip = (ua: number, ub: number, qa: number, qb: number, hex: number, hy?: (x: number, z: number) => number): void => {
-      const n = Math.max(1, Math.ceil((qb - qa) / 3)), Y = hy ?? ((x: number, z: number): number => groundAt(x, z) + 0.04);
+    const strip = (ua: number, ub: number, qa: number, qb: number, hex: number): void => {
+      const n = Math.max(1, Math.ceil((qb - qa) / 3)), Y = (x: number, z: number): number => groundAt(x, z) + 0.04;
       for (let i = 0; i < n; i++) {
         const q0 = qa + ((qb - qa) * i) / n, q1 = qa + ((qb - qa) * (i + 1)) / n;
         const A = loc(ua, q0), B = loc(ub, q0), Cc = loc(ub, q1), Dd = loc(ua, q1);
         const ya = Math.max(Y(A[0], A[1]), Y(B[0], B[1])), yb = Math.max(Y(Cc[0], Cc[1]), Y(Dd[0], Dd[1]));
         k.F.quad(A[0], ya, A[1], B[0], ya, B[1], Cc[0], yb, Cc[1], Dd[0], yb, Dd[1], hex, 0, 0, 1, 1, 1);
       }
+    };
+    /** A drive's way over the sidewalk: a slab from its back edge to the kerb, and there a short ramp down to the road in place of the kerb's face. */
+    const apron = (ua: number, ub: number, rd: [number, number, number], hex: number): void => {
+      if (!S) return;
+      // (reach() looks every 0.6 m: the kerb itself is somewhere in the last of those, and not at the same place on both hands where the street runs askew.)
+      const kerb = (u: number): number => { let a = rd[1] - 1.8, b = rd[1] + 1.2; for (let i = 0; i < 8; i++) { const m = (a + b) / 2, [x, z] = loc(u, -m); if (S.probe(x, z).kind === 'road') b = m; else a = m; } return a; };
+      const rear = (u: number): number => { let a = rd[0] - 0.7, b = rd[0] + 0.1; for (let i = 0; i < 6; i++) { const m = (a + b) / 2, [x, z] = loc(u, -m); if (S.probe(x, z).kind === 'walk') b = m; else a = m; } return -b; };
+      const ka = kerb(ua), kb = kerb(ub), hy = (u: number, q: number): number => { const [x, z] = loc(u, q), pr = S.probe(x, z); return (pr.kind === 'walk' ? pr.h : rd[2]) + 0.045; };
+      const P = (u: number, q: number, y: number): [number, number, number] => { const [x, z] = loc(u, q); return [x, y, z]; };
+      const road = (u: number, q: number): number => { const [x, z] = loc(u, q); return S.probe(x, z).h + 0.02; };
+      const ra = rear(ua), rb = rear(ub), A = P(ua, -ka, hy(ua, -ka)), B = P(ub, -kb, hy(ub, -kb)), a = P(ua, -ka - 0.45, road(ua, -ka - 0.45)), b = P(ub, -kb - 0.45, road(ub, -kb - 0.45));
+      k.F.quad(...A, ...B, ...P(ub, rb, hy(ub, rb)), ...P(ua, ra, hy(ua, ra)), hex, 0, 0, 1, 1, 1);
+      k.F.quad(...a, ...b, ...B, ...A, hex, 0, 0, 1, 1, 0.93);
+      for (const [t, f] of [[A, a], [B, b]] as const) { const g: [number, number, number] = [t[0], f[1] - 0.02, t[2]]; k.F.quad(...t, ...f, ...g, ...g, hex, 0, 0, 1, 1, 0.8); k.F.quad(...t, ...g, ...g, ...f, hex, 0, 0, 1, 1, 0.8); }
     };
     // (In under the steps: the far models' are shorter.)
     const qEnd = set - D.front - 0.4, rw = reach(doorU);
@@ -1366,7 +1382,7 @@ class Builder {
       const qd = qGar > 0 ? qGar + 0.3 : set + D.D * rng.range(0.45, 0.8), tar = rng.chance(0.5), rd = reach(ud);
       strip(ud - 1.5, ud + 1.5, -(rd ? rd[0] + 0.1 : 0.6), qd, tar ? 0x4c4d50 : 0xa59f92);
       // The apron: across the sidewalk to the kerb, a little wider than the drive.
-      if (rd && S && rd[1] > rd[0] + 0.5) strip(ud - 1.9, ud + 1.9, -rd[1] - 0.05, -rd[0] - 0.1, tar ? 0x595a5d : 0xb1ab9e, (x, z) => { const pr = S.probe(x, z); return (pr.kind === 'walk' ? pr.h : rd[2]) + 0.025; });
+      if (rd && S && rd[1] > rd[0] + 0.5) apron(ud - 1.9, ud + 1.9, rd, tar ? 0x595a5d : 0xb1ab9e);
       // A car in the drive, nose to the street or away from it.
       if (rng.chance(0.42)) {
         const qc = rng.range(3.3, 5.0) + 2.35, lim = qGar > 0 ? qGar - 0.3 : o.d - 0.4;
@@ -1376,13 +1392,36 @@ class Builder {
         }
       }
     }
+    // A house the dice gave no drive has one all the same where its yard leaves room for it: beside it, on the roomier hand,
+    // clear of whatever stands at the kerb. (No dice of its own, so nothing after it changes.)
+    let ue = NaN, he = 0;
+    if (!hasDrive && D.kind !== 'store') {
+      const big = uc > 0 ? -1 : 1;
+      for (const sd of [big, -big]) {
+        const room = o.w / 2 - sd * uc - W / 2, h = Math.min(1.45, (room - 0.35) / 2), u = sd * (o.w / 2 - 0.15 - h);
+        if (h < 1.1 || Math.abs(u - doorU) < h + 0.8) continue;
+        const rd = reach(u);
+        if (!rd || !S || rd[1] - rd[0] < 0.5 || rd[1] > 8) continue;
+        let clear = true;
+        for (let q = -rd[1]; q < 0.5; q += 1.2) { const [px, pz] = loc(u, q); this.game.col.forProps(px, pz, h + 1.2, (p) => { if (Math.hypot(p.x - px, p.z - pz) < h + 0.5 + p.r) clear = false; }); }
+        const [kx, kz] = loc(u, -rd[1] - 1.3);
+        if (!clear || this.game.plan.streets!.parking.some((p) => Math.abs(p.x - kx) + Math.abs(p.z - kz) < 5.5)) continue;
+        const hex = o.cx * 7.3 - Math.floor(o.cx * 7.3) < 0.5 ? 0x4c4d50 : 0xa59f92;
+        strip(u - h, u + h, -rd[0] - 0.1, set + D.D * 0.6, hex);
+        apron(u - h - 0.35, u + h + 0.35, rd, hex === 0x4c4d50 ? 0x595a5d : 0xb1ab9e);
+        ue = u; he = h;
+        break;
+      }
+    }
+    const inDrive = (u: number, m: number): boolean => Math.abs(u - ue) < he + m;
+    if (KERB_CUTS) for (const [u, r] of [[hasDrive ? ud : ue, hasDrive ? 1.9 : he + 0.35], [doorU, 0.6]] as const) { const rd = u === u ? reach(u) : null; if (rd) { const [a, b] = loc(u, -rd[0]), [c, d] = loc(u, -rd[1]); KERB_CUTS.push([a, b, c, d, r]); } }
     // A shed in the back corner opposite the drive, and a mailbox on the curb side.
     if (rng.chance(0.42)) {
       const us = -(hasDrive ? ds : (rng.chance(0.5) ? 1 : -1)) * (o.w / 2 - 1.9), q = o.d - 0.4 - 2.3;
       if (q >= set + D.D + 0.3) { const [sx, sz] = loc(us - 1.35, q); H.place('shed_a', false, sx, groundAt(sx, sz), sz, tx, tz, nx, nz); }
     }
     if (rng.chance(0.6)) {
-      const um = Math.max(-o.w / 2 + 0.4, Math.min(o.w / 2 - 0.4, hasDrive ? ud - ds * 2.0 : uc + (W / 2 + 1.0) * (rng.chance(0.5) ? 1 : -1))), [mx, mz] = loc(um, 0.5 + over(um));
+      const um = Math.max(-o.w / 2 + 0.4, Math.min(o.w / 2 - 0.4, hasDrive ? ud - ds * 2.0 : uc + (W / 2 + 1.0) * (rng.chance(0.5) ? 1 : -1))), ub = inDrive(um, 0.3) ? ue - Math.sign(ue) * (he + 0.45) : um, [mx, mz] = loc(ub, 0.5 + over(ub));
       H.place('mailbox', false, mx, groundAt(mx, mz), mz, tx, tz, nx, nz, false);
     }
     // Fences: chain-link down the sides and across the back, a low picket along the front in the leafy streets. Not solid (they may run at an angle).
@@ -1403,20 +1442,23 @@ class Builder {
     const kind = r1 < cuts[0] ? (lean ? 'picket' : 'hedge') : r1 < cuts[1] ? 'picket' : r1 < cuts[2] ? 'stone' : r1 < cuts[3] ? 'chain' : '';
     if (kind) {
       const hw = o.w / 2 - 0.2, gaps: [number, number][] = [[doorU - 0.9, doorU + 0.9]];
-      if (hasDrive) gaps.push([ud - 1.9, ud + 1.9]);
+      if (hasDrive) gaps.push([ud - 1.9, ud + 1.9]); else if (he) gaps.push([ue - he - 0.3, ue + he + 0.3]);
       gaps.sort((a, b) => a[0] - b[0]);
       let at = -hw;
       const seg = (a: number, b: number): void => { if (b - a > 1.2) { const A = loc(a, 0.4 + front), B = loc(b, 0.4 + front); this.bound(kind, A[0], A[1], B[0], B[1]); } };
       for (const [a, b] of gaps) { seg(at, a); at = Math.max(at, b); }
       seg(at, hw);
       // A hedge often turns the corner and runs back to the house on the side away from the drive.
-      if (kind === 'hedge' && rng.chance(0.5)) { const sd = hasDrive ? -ds : 1, A = loc(sd * hw, 1.4 + front), B = loc(sd * hw, Math.max(2.5 + front, set)); this.bound(kind, A[0], A[1], B[0], B[1]); }
+      if (kind === 'hedge' && rng.chance(0.5)) { const sd = hasDrive ? -ds : ue > 0 ? -1 : 1, A = loc(sd * hw, 1.4 + front), B = loc(sd * hw, Math.max(2.5 + front, set)); this.bound(kind, A[0], A[1], B[0], B[1]); }
     }
     // A small tree in the front yard, shrubs by the foundation (the town's one tree field draws them, ground.ts).
     const GREEN = [0x5e8b4b, 0x4f7d45, 0x6a9550];
     if (set > 4.6 && rng.chance(0.38)) {
       const ut = (hasDrive ? -ds : doorU > 0 ? -1 : 1) * rng.range(0.8, Math.max(0.9, o.w / 2 - 1.6)), [x, z] = loc(ut, set * rng.range(0.32, 0.5));
-      if (Math.abs(ut - doorU) > 1.7) plantExtra(rng.pick(['cherry', 'birch', 'maple', 'cherry']), x, groundAt(x, z), z, rng.range(0, 6.28), rng.range(0.4, 0.56), rng.pick(GREEN));
+      if (Math.abs(ut - doorU) > 1.7) {
+        const t: Parameters<typeof plantExtra> = [rng.pick(['cherry', 'birch', 'maple', 'cherry']), x, groundAt(x, z), z, rng.range(0, 6.28), rng.range(0.4, 0.56), rng.pick(GREEN)];
+        if (!inDrive(ut, 0.8)) plantExtra(...t);
+      }
     }
     if (!lean) for (const sd of [-1, 1]) {
       const us = uc + sd * (W / 2 - 0.9);
@@ -2434,41 +2476,15 @@ class Builder {
   }
 
   /**
-   * New streets: The Holding Pattern west of Main St (owner's decision: the real Concourse's place). Its lanes are the graph's
-   * Holding Pattern Ln, so the lot is the tarmac between them and Dutch Elm St: strips clear of every road, stalls nose-in
-   * from the lanes, lamp standards on the widest strips, dumpsters by the west row's back doors.
+   * New streets: The Holding Pattern west of Main St (owner's decision: the real Concourse's place). Its asphalt, stalls,
+   * islands and lamps are the streets' (townLot.ts); here only the dumpsters by the west row's back doors.
    */
   holdingPatternWest(): void {
-    const k = this.k, rf = this.rf!, col = k.game.col, G = this.game.plan.streets!, R = NEW_SITES.hp, PAINT = 0xe2ded0;
+    const OLD_STRIPS = 136;
+    const k = this.k, rf = this.rf!, col = k.game.col, G = this.game.plan.streets!, R = NEW_SITES.hp;
     const rng = new RNG(91777), y = groundAt((R.x0 + R.x1) / 2, (R.z0 + R.z1) / 2);
-    const ok = (x: number, z: number): boolean => G.clearOfRoads(x, z, 0.4);
-    let lampAt = R.z0 + 8;
-    for (let z = R.z0; z < R.z1 - 0.01; z += 2) {
-      const za = z, zb = Math.min(z + 2, R.z1), zm = (za + zb) / 2;
-      k.at((R.x0 + R.x1) / 2, zm);
-      let run = -1;
-      for (let x = R.x0; x <= R.x1 + 0.01; x += 0.5) {
-        const inside = x < R.x1 && ok(x, za + 0.1) && ok(x, zb - 0.1);
-        if (inside && run < 0) run = x;
-        if ((!inside || x >= R.x1) && run >= 0) {
-          const xa = run, xb = x;
-          run = -1;
-          if (xb - xa < 3) continue;
-          k.F.floor(xa, za, xb, zb, y + 0.04, 0x47484b, 1, 1, rng.range(0.95, 1.03));
-          if (k.low) continue;
-          // Stall lines every 2.75 m, 5 m long, from each side of a strip wide enough to park in.
-          const lines = (Math.round(za / 2.75) !== Math.round(zb / 2.75));
-          if (lines && xb - xa >= 5.6) k.F.floor(xa + 0.2, zm - 0.06, xa + 5.2, zm + 0.06, y + 0.046, PAINT);
-          if (lines && xb - xa >= 11.4) k.F.floor(xb - 5.2, zm - 0.06, xb - 0.2, zm + 0.06, y + 0.046, PAINT);
-          if (xb - xa >= 12 && zm > lampAt) {
-            lampAt = zm + 28;
-            const lx = (xa + xb) / 2;
-            rf.lamp(lx, y + 0.04, zm, 0);
-            col.addProp(lx, zm, 0.35, y + 9, 'post', false);
-          }
-        }
-      }
-    }
+    // (The dice the old lot's tarmac rolled, one for every strip: the dumpsters stand where they stood.)
+    for (let i = OLD_STRIPS; i > 0; i--) rng.next();
     // The backs of Main St's west row, with their dumpsters where the lane leaves room.
     for (let zc = R.z0 + 6; zc < R.z1 - 4; zc += rng.range(11, 17)) {
       const dx = MS_XW - 12.4;

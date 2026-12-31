@@ -18,6 +18,14 @@ const base = flag('base') || BASE, built = flag('built'), tryFile = flag('try'),
 const CH = JSON.parse(fs.readFileSync(path.join(HERE, 'changes.json'), 'utf8'));
 const near = (list, x, z) => list.some((s) => Math.hypot(s.x - x, s.z - z) <= s.r);
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Main Street's kerbs, where new lamp posts and bike hoops stand (nothing may be missing there).
+const STRIPS = [{ x0: 61.9, x1: 62.7, z0: -2062, z1: -1633 }, { x0: 77.3, x1: 78.1, z0: -2062, z1: -1633 }];
+// The big parking lot behind Main Street and the one across from it (townLot.ts): its own stalls, islands, lamps and maples.
+const LOTS = [{ x0: 21, x1: 48.4, z0: -1938, z1: -1774 }, { x0: -22.4, x1: 5.5, z0: -1861.5, z1: -1805.5 }];
+const inside = (list, x, z) => list.some((s) => x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1);
+// The utility poles (poleData.ts): new posts, and only where the table says.
+const POLES = [];
+for (const [, v] of fs.readFileSync(path.join(ROOT, 'src/world/poleData.ts'), 'utf8').matchAll(/^\[([-\d,]+)\]/gm)) { const q = v.split(',').map(Number); let x = 0, z = 0; for (let i = 1; i + 1 < q.length; i += 2) { x += q[i] / 20; z += q[i + 1] / 20; POLES.push({ x, z, r: 0.03 }); } }
 let bad = 0, meant = 0;
 const fail = (s) => { if (++bad <= 40) console.log('  DIFFERS ' + s); };
 const note = (s) => { meant++; console.log('  meant   ' + s); };
@@ -49,8 +57,11 @@ old.places.forEach((a, i) => {
 console.log(`  placed: ${now.places.filter((p) => p.placed && !p.open).length} at buildings, ${now.places.filter((p) => p.placed && p.open).length} on open ground, ${now.places.filter((p) => !p.placed).length} not placed`);
 for (const k of ['island', 'nodes', 'edges', 'gridEdges', 'parking', 'parkingOld', 'reserved']) {
   line({ island: 'island lots', nodes: 'junctions', edges: 'roads', gridEdges: 'old-plan streets', parking: 'parking places', parkingOld: 'other parking places', reserved: 'set-piece sites' }[k], old[k].length);
-  if (old[k].length !== now[k].length) fail(`${k}: ${old[k].length} then, ${now[k].length} now`);
-  old[k].forEach((a, i) => { if (!eq(a, now[k][i])) fail(`${k} ${i}`); });
+  // (A stall of the parking lot may be new at the end, or take the place of one that was in the lot before.)
+  const lot = k === 'parking' ? now[k].filter((p, i) => inside(LOTS, p[0], p[1]) && !eq(p, old[k][i]) && (i >= old[k].length || inside(LOTS, old[k][i][0], old[k][i][1]))) : [];
+  if (lot.length) note(`${lot.length} stalls in the parking lot`);
+  if (old[k].length !== now[k].length - lot.filter((p) => now[k].indexOf(p) >= old[k].length).length) fail(`${k}: ${old[k].length} then, ${now[k].length} now`);
+  old[k].forEach((a, i) => { if (!eq(a, now[k][i]) && !lot.includes(now[k][i])) fail(`${k} ${i}`); });
 }
 
 if (built) {
@@ -65,7 +76,7 @@ if (built) {
     line({ walls: 'walls', things: 'trees, posts, lamps and benches one can walk into', trees: 'trees', doors: 'street doors', finds: 'shops to rent, machines, targets, docks, ducks, presents, sign sheets' }[k], A[k].length);
     const pos = (q) => k === 'walls' ? [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2] : k === 'doors' || k === 'things' ? [q[0], q[1]] : [q[1], q[2]];
     for (const [list, word] of [[less, 'no longer there'], [more, 'new']]) {
-      const ok = list.filter((q) => near(CH.sites, ...pos(q)) || (k === 'doors' && near(CH.moved.map((m) => ({ ...m, r: 4 })), ...pos(q))) || extra.some((l) => toOri(oriOf(l), ...pos(q)) < 3));
+      const ok = list.filter((q) => near(CH.sites, ...pos(q)) || ((k === 'things' || k === 'trees') && inside(LOTS, ...pos(q))) || (list === more && q[4] === 'post' && near(POLES, ...pos(q))) || (list === more && STRIPS.some((s) => pos(q)[0] > s.x0 && pos(q)[0] < s.x1 && pos(q)[1] > s.z0 && pos(q)[1] < s.z1)) || (k === 'doors' && near(CH.moved.map((m) => ({ ...m, r: 4 })), ...pos(q))) || extra.some((l) => toOri(oriOf(l), ...pos(q)) < 3));
       if (ok.length) note(`${ok.length} ${k} ${word} at the sites that changed`);
       for (const q of list) if (!ok.includes(q)) fail(`${k} ${word}: ${JSON.stringify(q)}`);
     }

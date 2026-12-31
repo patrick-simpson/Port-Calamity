@@ -153,7 +153,9 @@ export class Colliders {
           if (!o.alive || y > o.h) continue;
           const dx = p.x - o.x, dz = p.z - o.z, rr = r + o.r;
           const d2 = dx * dx + dz * dz;
-          if (d2 >= rr * rr || d2 < 1e-8) continue;
+          if (d2 >= rr * rr) continue;
+          // Dead on its middle (a game saved there before the thing stood there): out along x.
+          if (d2 < 1e-8) { p.x = o.x + rr; hit = true; continue; }
           const d = Math.sqrt(d2), push = (rr - d) / d;
           p.x += dx * push; p.z += dz * push;
           hit = true;

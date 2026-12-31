@@ -135,7 +135,8 @@ export interface Lot {
   face: number;
   interior: boolean;
 }
-export interface ParkSpot { x: number; z: number; h: number }
+/** `lot`: a stall of the big parking lot (townLot.ts), nose in beside others, not a kerb. */
+export interface ParkSpot { x: number; z: number; h: number; lot?: boolean }
 export interface Ramp { x: number; z: number; h: number; len: number; width: number; height: number }
 
 // ── Island shape & ground height ─────────────────────────────────────────────

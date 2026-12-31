@@ -16,6 +16,7 @@ import { lookoutW } from './dithersPond';
 import { MAIN_Y, RIVER_HW, hillAt, mainlandTerrain, naturalTerrain, riverX, waterDist } from './mainland';
 import type { Overpass, StreetGraph } from './streets';
 import type { RoadEdge, RoadNode } from './plan';
+import { onIsland, openLane } from './townLot';
 
 export const WALK_W = 3.5, CURB_H = 0.16;
 /** Steepest a ramp is allowed to climb or sink where it has to reach the Thruway's height (the Thruway's own steepest is 11%). */
@@ -419,9 +420,13 @@ export class StreetSurface {
 
   // ── Shapes ──────────────────────────────────────────────────────────────────
 
+  /** The parking lot's own aisle (townLot.ts): no sidewalks, no lamps of a street's. */
+  lane(e: RoadEdge): boolean { return e.name === 'Holding Pattern Ln' && openLane(e, this.g); }
+  /** Set while the woods are planted: answers as it did before the parking lot was laid out, so that every tree elsewhere stands where it stood. */
+  beforeLot = false;
   /** Whether an edge has sidewalks (streets do; the Thruway, ramps and raised roads do not). */
   walks(e: RoadEdge): boolean {
-    return (e.kind === 'local' || e.kind === 'arterial' || e.deck === true) && (this.maxLift.get(e.id) ?? 0) < 0.3;
+    return (this.beforeLot || !this.lane(e)) && (e.kind === 'local' || e.kind === 'arterial' || e.deck === true) && (this.maxLift.get(e.id) ?? 0) < 0.3;
   }
   /**
    * True where arc `s` of `e` is an overpass's open span: the stretch streetMeshes.ts draws as a deck on its end walls
@@ -710,6 +715,7 @@ export class StreetSurface {
   probe(x: number, z: number, hint = -Infinity): { kind: 'road' | 'walk' | null; h: number } {
     const key = this.cellKey(Math.floor((x - CX0) / CELL), Math.floor((z - CZ0) / CELL));
     const fl = this.flat(x, z);
+    if (!this.beforeLot && onIsland(x, z)) return { kind: 'walk', h: fl + CURB_H };
     const pads = this.padCells.get(key);
     let lo = Infinity, hi = -Infinity, best = -Infinity;
     // The surface the asker is on: of those within a 2 m step up, the nearest its own height (not the highest: where a ramp and

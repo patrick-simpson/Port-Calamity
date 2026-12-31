@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { Game } from '../core/game';
 import type { Signal, WorldApi, WorldPart } from '../core/api';
+import { assets } from '../core/assets';
 import { makeTextures } from './textures';
 import { makeMaterials, type CityMaterials } from './materials';
 import { buildGround } from './ground';
@@ -72,6 +73,8 @@ export class World implements WorldApi {
     this.parts.push(new FuelStations(g, this.group)); this.boxMarks.push(g.col.allBoxes.length);
     // New streets: the woods go in last, round every wall that now stands (ground.ts dressTown).
     ground.dressTown();
+    // The utility poles and their wires (townUtilities.ts), fetched after the page itself. `?nopoles=1`: without.
+    if (g.plan.streets && new URLSearchParams(location.search).get('nopoles') !== '1') assets.hold(import('./townUtilities').then((m) => { this.parts.push(new m.TownUtilities(g, this.group)); }), 'poles');
     // Fireworks over Pelican Pier (fx/fireworks.ts): the Saturday and holiday show, and the stall on the pier.
     const fireworks = new Fireworks(g, this.group);
     this.parts.push(fireworks);
