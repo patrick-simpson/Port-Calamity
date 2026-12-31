@@ -798,22 +798,23 @@ export class StreetSurface {
     return p.kind === null ? mainlandTerrain(x, z) : p.h;
   }
 
-  /** True when (x, z) is on another road's carriageway than `e`, or on a junction pad where three or more roads meet. */
-  covered(x: number, z: number, e: RoadEdge): boolean {
+  /** True when (x, z) is on another road's carriageway than `e` or on a junction pad where three or more roads meet.
+   *  With `lift`, the height of a bridge's deck over the plateau, roads and junctions more than 2 m below it do not count. */
+  covered(x: number, z: number, e: RoadEdge, lift = 0): boolean {
     const key = this.cellKey(Math.floor((x - CX0) / CELL), Math.floor((z - CZ0) / CELL));
     for (const id of this.padCells.get(key) ?? []) {
       const n = this.g.nodes[id], r = this.padR(n);
-      if (n.edges.length >= 3 && (x - n.x) ** 2 + (z - n.z) ** 2 < r * r) return true;
+      if (n.edges.length >= 3 && (lift <= 2 || this.lift[id] > lift - 2) && (x - n.x) ** 2 + (z - n.z) ** 2 < r * r) return true;
     }
     // A junction's asphalt reaches past the roads' own widths at its kerb returns: nothing is planted or stood there either.
-    for (const j of this.juncCells.get(key) ?? []) if ((x - j.n.x) ** 2 + (z - j.n.z) ** 2 < j.r * j.r && this.inJunc(j, x, z)) return true;
+    for (const j of this.juncCells.get(key) ?? []) if ((lift <= 2 || this.lift[j.n.id] > lift - 2) && (x - j.n.x) ** 2 + (z - j.n.z) ** 2 < j.r * j.r && this.inJunc(j, x, z)) return true;
     for (const code of this.segCells.get(key) ?? []) {
       const o = this.edges[code >> 10];
       if (o === e) continue;
       const k = code & 1023, p = this.g.edgePts(o);
       const ax = p[2 * k], az = p[2 * k + 1], dx = p[2 * k + 2] - ax, dz = p[2 * k + 3] - az, l2 = dx * dx + dz * dz;
       const t = l2 > 0 ? clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1) : 0;
-      if ((ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2 < (o.hw - 0.2) ** 2) return true;
+      if ((ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2 < (o.hw - 0.2) ** 2 && (lift <= 2 || this.liftAt(o, this.g.project(o, x, z).s) > lift - 2)) return true;
     }
     return false;
   }

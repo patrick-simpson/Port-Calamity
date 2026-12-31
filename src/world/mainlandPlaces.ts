@@ -21,7 +21,7 @@ import { DAM_Z, FOOTBRIDGE, FOOTBRIDGE_Z, LAKE, MAIN_Y, POND_Y, RAIL, riverX } f
 import { RAILWAY } from './railway';
 import { groundAt, type Lot, type Rect } from './plan';
 import { FENCE_UV, MWALL } from './textures';
-import { OPERA, PX, PZ, mainlandLots, WIN, cut, dim, frameOf, frect, mainKit, type Frame, type MainKit, type WinStyle } from './mainlandBuildings';
+import { OPERA, PX, PZ, mainlandLots, WIN, cut, dim, frameOf, frect, mainKit, type Frame, type MainKit, type OLot, type WinStyle } from './mainlandBuildings';
 import { RIVER_ON } from './riverfrontAssets';
 import { CIVIC, civic } from './civicAssets';
 import { STREETS_NEW, thruwayX } from './streets';
@@ -484,13 +484,13 @@ function thruway(k: MainKit, lots: Lot[], first: number): void {
   // The lots by the exits and in the yard: one truck stop, the rest sheds, some left empty.
   let stop = -1, bd = 1e9;
   lots.forEach((l, i) => {
-    if (l.district !== 'exits' || l.interior) return;
+    if ((l as OLot).gone || l.district !== 'exits' || l.interior) return;
     const d = Math.hypot((l.rect.x0 + l.rect.x1) / 2 + 655, (l.rect.z0 + l.rect.z1) / 2 + 1335);
     if (d < bd && l.rect.x1 - l.rect.x0 > 28 && l.rect.z1 - l.rect.z0 > 28) { bd = d; stop = i; }
   });
   const keep: Rect = { x0: 78, z0: -1896, x1: 146, z1: -1866 };
   lots.forEach((l, i) => {
-    if (l.district !== 'exits' && l.district !== 'yard') return;
+    if ((l as OLot).gone || (l.district !== 'exits' && l.district !== 'yard')) return;
     if (i === stop) { truckStop(k, l); return; }
     const rng = new RNG(64000 + first + i);
     if (l.interior || hits(l.rect, keep) || !rng.chance(0.7)) return;
@@ -509,6 +509,8 @@ function fort(k: MainKit): void {
     k.band(a, 0, a.len, y + 0.3, y1, TIMB, R.timber, y + 0.3, s & 1 ? 0.92 : 1);
     k.band(b, 0, b.len, y1, y2, TIMB, R.timber, y1, s & 1 ? 0.92 : 1);
     k.hq(k.F, b, 0, b.len, -0.8, 0, y1, false, dim(TIMB, 0.5));
+    // Under the eaves, or the sky shows between the wall and the roof.
+    const e = frameOf(grow(up, 0.5), s); k.hq(k.F, e, 0, e.len, -0.55, 0, y2, false, dim(TIMB, 0.4));
     for (const t of [0.25, 0.5, 0.75]) k.vq(k.F, b, b.len * t - 0.09, b.len * t + 0.09, y1 + 1.2, y1 + 1.9, 0.02, 0x1c1a18);
     if (s !== 2) for (const t of [0.3, 0.7]) k.vq(k.F, a, a.len * t - 0.3, a.len * t + 0.3, y + 1.7, y + 1.88, 0.02, 0x1c1a18);
   }

@@ -422,21 +422,23 @@ export class Game {
     }
     this.renderer.info.reset();
     this.cover?.(true);
-    this.warmup?.frame(true);
-    // The wheels' smoke, sorted for this camera (fx/smoke.ts), then drawn small on its own before the scene.
-    const cloud = this.fx?.cloud ?? null;
-    cloud?.pack(this.camera);
-    // Buffers that changed this frame move to the copy the GPU is not still reading (core/flip.ts).
-    flip.swap();
-    cloud?.draw(this.renderer);
-    if (this.post?.enabled) this.post.render();
-    else {
-      carSsr.uSsrOn.value = carSsr.uRevOn.value = 0; // the car reflections' copy of the last frame is not being kept
-      this.renderer.setRenderTarget(null);
-      this.renderer.render(this.scene, this.camera);
-    }
-    this.warmup?.frame(false);
-    this.cover?.(false);
+    // (Put back whatever happens: a frame that fails must not leave the town hidden.)
+    try {
+      this.warmup?.frame(true);
+      // The wheels' smoke, sorted for this camera (fx/smoke.ts), then drawn small on its own before the scene.
+      const cloud = this.fx?.cloud ?? null;
+      cloud?.pack(this.camera);
+      // Buffers that changed this frame move to the copy the GPU is not still reading (core/flip.ts).
+      flip.swap();
+      cloud?.draw(this.renderer);
+      if (this.post?.enabled) this.post.render();
+      else {
+        carSsr.uSsrOn.value = carSsr.uRevOn.value = 0; // the car reflections' copy of the last frame is not being kept
+        this.renderer.setRenderTarget(null);
+        this.renderer.render(this.scene, this.camera);
+      }
+      this.warmup?.frame(false);
+    } finally { this.cover?.(false); }
   }
 
   /** Start the real-time loop. */

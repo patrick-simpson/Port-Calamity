@@ -317,7 +317,8 @@ export class Input {
     const a = this.lookup.get(e.code);
     if (a) {
       if (down) this.press(a); else this.held.delete(a);
-      if (e.code === 'Tab' || e.code === 'Space') e.preventDefault();
+      // (In the pause menu they are the browser's: Tab walks the page's buttons, Space presses one.)
+      if ((e.code === 'Tab' || e.code === 'Space') && !document.querySelector('#menu.on')) e.preventDefault();
     }
     if (e.code.startsWith('Arrow')) e.preventDefault();
     if (down && e.code.startsWith('Digit')) this.digit = Number(e.code.slice(5));

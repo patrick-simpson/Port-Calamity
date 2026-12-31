@@ -22,7 +22,7 @@ import { assets } from '../core/assets';
 import { progress } from './progress';
 import { BRIDGE_SPANS, groundAt } from './plan';
 import { CORRALS, DRIVES_N, LOT_COLS, LOT_LAMPS, PD, POSTS, ROAD_SIGN, STALL, pdRect } from './pardonsSite';
-import { PardonsStock, bakedLight } from './pardonsStock';
+import { PardonsStock, bakedLight, liftBlack } from './pardonsStock';
 import { PardonsFinds } from './pardonsFinds';
 import type { Box } from './collide';
 import { nightBloom } from '../core/post';
@@ -515,6 +515,7 @@ export class PardonsStore {
     const gm = put('pd_glass', this.glass, this.root);
     if (gm) gm.renderOrder = 2;
     // Interior: unlit, its light in the vertex colours.
+    liftBlack(geo.get('pd_int'));
     put('pd_int', bakedLight(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), 'obj'), this.interior);
     const fg = geo.get('pd_floor'), ceg = geo.get('pd_ceil');
     if (fg) planarUV(fg, VCT_M, this.M);

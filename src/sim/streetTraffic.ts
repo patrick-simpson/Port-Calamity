@@ -63,6 +63,8 @@ export interface Rail {
   cruise: number; yellow: number; lcCool: number; slowT: number;
   /** Nose to the stop line last frame, to notice the moment it is crossed. */
   prev: number;
+  /** The car it is stopped behind, if any. */
+  by: Vehicle | null;
 }
 
 // Mirrors of streetGround.ts's StreetSurface.padR / islandR (no instance of it is reachable from here).
@@ -248,7 +250,7 @@ export class StreetDrivers {
   private fresh(lane: number, e: RoadEdge, dir: number): Rail {
     return {
       e, dir, lane, want: lane, home: this.rng.chance(0.6) ? 1 : 0, off: railOff(e, lane), next: e, ndir: dir, ang: 0,
-      path: null, cum: [], k: 0, pv: 99, plane: 0, poff: 0, stop: 0, stopT: 0, arrive: 0, cruise: 10, yellow: 0, lcCool: 0, slowT: 0, prev: 99,
+      path: null, cum: [], k: 0, pv: 99, plane: 0, poff: 0, stop: 0, stopT: 0, arrive: 0, cruise: 10, yellow: 0, lcCool: 0, slowT: 0, prev: 99, by: null,
     };
   }
 
@@ -463,13 +465,21 @@ export class StreetDrivers {
     return false;
   }
 
-  /** Circulating traffic about to pass a roundabout entry at angle ta. */
-  circling(n: RoadNode, v: Vehicle, near: readonly Vehicle[], ta: number): boolean {
+  /** Circulating traffic about to pass a roundabout entry at angle ta. halt: how long v has stood there. */
+  circling(n: RoadNode, v: Vehicle, near: readonly Vehicle[], ta: number, halt = 1e9): boolean {
     const r0 = islandR(n) - 1, r1 = n.hx + 2;
     for (const o of near) {
       if (o === v) continue;
       const rx = o.x - n.x, rz = o.z - n.z, dist = Math.hypot(rx, rz);
       if (dist < r0 || dist > r1) continue;
+      const od = Math.abs(o.speed) < 0.5 ? this.host.byVeh.get(o) : null, w = od?.r;
+      if (od && w) {
+        // Stopped behind v itself: it is waiting for v to go. (North of exit 127 two roads come in side by side, and a car at the line of one
+        // stands in the way of the cars from the other. Each waited for the other, and the queue went back along the Thruway for good.)
+        if (w.by === v) continue;
+        // Waiting at an entry too, with its nose over the line: not going round. The one that has waited longest goes first.
+        if (!w.path && this.endNode(w.e, w.dir) === n && (od.halt < halt || (od.halt === halt && o.id > v.id))) continue;
+      }
       // Upstream of the entry: circulation runs toward smaller angles, so a larger angle is still to come.
       let da = Math.atan2(rz, rx) - ta;
       da = ((da % TAU) + TAU) % TAU;
@@ -604,7 +614,7 @@ export class StreetDrivers {
         } else if (n.control === 'roundabout') {
           if (stopD < 12) {
             const ta = Math.atan2(a.z - n.z, a.x - n.x);
-            if (this.circling(n, v, d.near, ta)) hold = true;
+            if (this.circling(n, v, d.near, ta, d.halt)) hold = true;
           }
         } else if (e.kind === 'ramp' && r.next.kind === 'highway') {
           // Merging: the lane it joins must have a gap.
@@ -737,6 +747,7 @@ export class StreetDrivers {
       if (lim < want) { want = lim; if (lim < 0.6) { blocked = true; blocker = null; blockLegit = false; headOn = false; onFoot = i < peds.length; } }
     }
 
+    r.by = blocked ? blocker : null;
     const halted = want < 0.6 && Math.abs(sp) < 1;
     const atLine = hold && halted && stopD < 4;
     d.legit = atLine || (blocked && (blockLegit || onFoot));

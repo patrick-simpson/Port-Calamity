@@ -213,7 +213,7 @@ export function* drawSheets(k = 1): Slices<Sheets> {
     };
     // Boxes of food. Tall ones, then wide ones: [name, picture, colours, layout].
     const TALL: [string, Food, number, number][] = [['Honey Oat Flakes', 'flakes', 0, 0], ['Oat Rings', 'rings', 1, 1], ['Bran & Little Else', 'flakes', 6, 2], ['Rice Puffs', 'puffs', 7, 0], ['Rolled Oats', 'oats', 11, 2], ['Spaghetti', 'spaghetti', 1, 2],
-      ['Corn Flakes', 'flakes', 4, 1], ['Pancake Mix', 'pancake', 3, 0], ['Long Grain Rice', 'rice', 2, 2], ['Ginger Snaps', 'cookie', 10, 1]];
+      ['Toasted Corn', 'flakes', 4, 1], ['Pancake Mix', 'pancake', 3, 0], ['Long Grain Rice', 'rice', 2, 2], ['Ginger Snaps', 'cookie', 10, 1]];
     const WIDE: [string, Food, number, number][] = [['Saltines', 'cracker', 7, 2], ['Elbows', 'elbows', 5, 0], ['Oat Cookies', 'cookie', 0, 1], ['Water Crackers', 'cracker', 11, 0], ['Rye Crisps', 'cracker', 2, 1], ['Muffin Mix', 'cookie', 8, 0], ['Shell Pasta', 'elbows', 9, 2], ['Instant Oatmeal', 'oats', 3, 2]];
     const front = (w: number, h: number, name: string, f: Food, ink: number, t: number, brand: string, wide: boolean): void => {
       const [g, a, paper, dk] = INK[ink], light = PALE.has(ink), s = Math.min(w, h * (wide ? 1.35 : 0.72)), on = light ? dk : paper;
@@ -241,7 +241,7 @@ export function* drawSheets(k = 1): Slices<Sheets> {
       cell(id, w, h, (W, H) => { at(BOX.front, W, H, (a, b) => front(a, b, name, f, ink, t, brand, id === 'wide')); sides(W, H, INK[ink][light ? 1 : 0], INK[ink][light ? 3 : 1], INK[ink][2], INK[ink][3], brand, true); });
     }
     // Bags: crimped ends, a creased shine.
-    const BAGS: [string, Food, number][] = [['Kettle Chips', 'chips', 1], ['Pretzels', 'pretzel', 0], ['Popcorn', 'popcorn', 5], ['Cheese Curls', 'curls', 4], ['Tortilla Rounds', 'rounds', 3], ['Ground Coffee', 'coffee', 8], ['Plain Chips', 'chips', 6], ['Ripple Chips', 'chips', 9], ['Oyster Crackers', 'puffs', 2], ['Corn Chips', 'rounds', 11]];
+    const BAGS: [string, Food, number][] = [['Thick Chips', 'chips', 1], ['Pretzels', 'pretzel', 0], ['Popcorn', 'popcorn', 5], ['Cheese Curls', 'curls', 4], ['Tortilla Rounds', 'rounds', 3], ['Ground Coffee', 'coffee', 8], ['Plain Chips', 'chips', 6], ['Ripple Chips', 'chips', 9], ['Oyster Crackers', 'puffs', 2], ['Corn Chips', 'rounds', 11]];
     for (let i = 0; i < BAGS.length; i++) { yield; const [name, f, ink] = BAGS[i]; cell('bag', 1.6, 1.95, (W, H) => {
       const [g, a, paper, dk] = INK[ink], on = PALE.has(ink) ? dk : paper;
       p.rect(0, 0, W, H, g); p.rect(0, H * 0.58, W, H * 0.24, PALE.has(ink) ? a : 'rgba(0,0,0,0.14)');
@@ -404,7 +404,7 @@ export function* drawSheets(k = 1): Slices<Sheets> {
     type Cut = 'tee' | 'crew' | 'shirt' | 'coat';
     // Tees 0-4, shirts and a sweatshirt 5-9, coats 10-13: a rack takes a few neighbours (pardonsStock.ts).
     const CUTS: [Cut, Draw, string, Draw?][] = [
-      ['tee', jersey('#4a5464'), '#2c3545', word('TEPID FALLS', 'MILDLY GREAT', '#d8d0bc')], ['tee', jersey('#8d8f8e', 0.12), '#7f8180'], ['tee', jersey('#c6beab', 0.1), '#b5ad9a'], ['tee', jersey('#743f3c'), '#5b2627'], ['tee', jersey('#59624c'), '#4c5440', word('BASS', 'ASK ME LATER', '#d9cfae')],
+      ['tee', jersey('#4a5464'), '#2c3545', word('TEPID FALLS', 'MILDLY GREAT', '#d8d0bc')], ['tee', jersey('#8d8f8e', 0.12), '#7f8180'], ['tee', jersey('#c6beab', 0.1), '#b5ad9a'], ['tee', jersey('#743f3c'), '#5b2627'], ['tee', jersey('#59624c'), '#4c5440', word('GONE FISHING', 'ASK ME LATER', '#d9cfae')],
       ['shirt', plaid('#84433a', [[0, 0.42, 'rgba(30,26,26,0.42)'], [0.2, 0.04, 'rgba(226,206,160,0.6)'], [0.7, 0.05, 'rgba(20,18,18,0.4)']], 44), '#5c221d'], ['shirt', plaid('#566b58', [[0, 0.4, 'rgba(24,30,40,0.42)'], [0.6, 0.05, 'rgba(214,190,120,0.55)'], [0.18, 0.05, 'rgba(200,60,44,0.4)']], 48), '#2d4334'], ['shirt', plaid('#d3c9b2', [[0, 0.36, 'rgba(52,70,96,0.42)'], [0.55, 0.06, 'rgba(120,50,40,0.45)']], 40), '#b9b19c'], ['shirt', denim('#66768c'), '#465b7a'], ['crew', jersey('#a3a19a', 0.13), '#8f8d86'],
       ['coat', quilt('#454f5c'), '#262f3c'], ['coat', denim('#8a6b41'), '#54402a'], ['coat', quilt('#6b665d'), '#55514a'], ['coat', jersey('#565c4c', 0.06), '#373d30'],
     ];

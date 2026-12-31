@@ -43,7 +43,7 @@ import { CUT_FAR, CUT_NEAR, CUT_VERTEX, PropField, loadProps } from './propAsset
 import { RIVER_ON } from './riverfrontAssets';
 import { campusFree } from './dithersPlan';
 import { PD, ROAD_SIGN } from './pardonsSite';
-import { NEW_SITES, RESERVED, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
+import { ADDED_WALLS, NEW_SITES, RESERVED, addedNear, buildingNear, mainlandLots, primeBuildingMask } from './mainlandBuildings';
 import { WALK_W } from './streetGround';
 
 // Palette (see PLAN.md).
@@ -316,6 +316,20 @@ function propMaterial(mats: CityMaterials, cut: { value: THREE.Vector2 } | null 
 // Finishes: [roughness, metalness].
 const PAINTED = [0.5, 0.3], GALV = [0.46, 0.85], IRON = [0.62, 0.35], TIMBER = [0.82, 0], ENAMEL = [0.42, 0.15];
 const STEEL = 0x9aa1a6;
+
+/** A lantern on a fluted post, the lamp of the river bridge. */
+function lanternGeo(): THREE.BufferGeometry {
+  const p = new Parts(), [r, m] = PAINTED, H = 6.1;
+  p.lathe([0.19, 0, 0.19, 0.12, 0.15, 0.2, 0.13, 0.75, 0.15, 0.8, 0.1, 0.9, 0.075, 1.0, 0.055, H - 0.45, 0.09, H - 0.42, 0.09, H - 0.36, 0.05, H - 0.32, 0.05, H - 0.24, 0.13, H - 0.18, 0.15, H - 0.14], 10, INK, r, m);
+  // The glass, six panes wider at the top, its bars, then the hood and finial.
+  p.lathe([0.12, H - 0.14, 0.2, H + 0.3], 6, 0xf6e7b4, 0.25, 0);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a);
+    p.add(new THREE.BoxGeometry(0.022, 0.46, 0.022), INK, r, m, s * 0.163, H + 0.08, c * 0.163, 0, a, 0);
+  }
+  p.lathe([0.24, H + 0.29, 0.24, H + 0.33, 0.13, H + 0.5, 0.05, H + 0.58, 0.03, H + 0.62, 0.035, H + 0.68, 0, H + 0.74], 6, INK, r, m);
+  return p.build();
+}
 
 function lampGeo(): THREE.BufferGeometry {
   const p = new Parts(), [r, m] = PAINTED;
@@ -999,6 +1013,8 @@ class Ground implements WorldPart {
   /** The new street plan (streets.ts) is on: the old mainland grid's surfaces, signals, lamps and furniture are not drawn. */
   private readonly newPlan = streetSurface() !== null;
   private newLamps: [number, number, number][] = [];
+  /** The river bridge's lantern posts: x, foot, z, heading of the road. */
+  private lanterns: [number, number, number, number][] = [];
   /** The stand-in trees (blobs on trunks), retired when the models arrive. */
   private standIns: Inst[] = [];
   /** New streets: the mainland's woods wait for dressTown(), and the tree models wait for them. */
@@ -1566,6 +1582,7 @@ class Ground implements WorldPart {
     // Never in a carriageway or on a junction's pad (roadqa: a lamp of one street stood in a side street's lane).
     const surf = streetSurface();
     for (const [x, z, h] of this.newLamps) if (!keepOutLamp(x, z) && !(surf && surf.probe(x, z).kind === 'road') && this.claim(x, z, 0.6)) this.lamp(x, z, h);
+    this.lanternPosts();
     for (const e of plan.edges) {
       if (e.deck || (e.land && this.newPlan)) continue;
       const A = plan.nodes[e.a], B = plan.nodes[e.b];
@@ -1609,6 +1626,22 @@ class Ground implements WorldPart {
     }
     gq(this.pools, x, z, h, -R, R, STRIP, n1, 0, LAMPLIGHT, 0, cut, 1, 1, 0.5);
     gq(this.pools, x, z, h, -R, R, n0, STRIP, y, LAMPLIGHT, 0, 0, 1, cut, 0.5);
+  }
+
+  /** The bridge's lanterns: outside its rail, so nothing can knock one down. They light like the street lamps, all round the post. */
+  private lanternPosts(): void {
+    if (!this.lanterns.length) return;
+    const posts = new Inst(lanternGeo(), this.propMat);
+    for (const [x, y, z, h] of this.lanterns) {
+      xf(x, y, z, h);
+      posts.add(x, z);
+      const head = y + LAMP_H - 0.2, R = 9, road = y - 0.22 - CURB;
+      this.halos.push(x, head, z);
+      lampHeads.put(this.halos.length / 3 - 1, x, head - 0.25, z);
+      // On the walk from the rail in, then on the road.
+      for (const [n0, n1, py] of [[0.6, 0.14 + 3.8, road + CURB + 0.02], [0.14 + 3.8, R, road + 0.02]]) gq(this.pools, x, z, h, -R, R, n0, n1, py, LAMPLIGHT, 0, 0.5 + n0 / (2 * R), 1, 0.5 + n1 / (2 * R), 0.5);
+    }
+    posts.build(this.root, this.game.quality.shadows);
   }
 
   /** Light pools and halos: both invisible by day, faded in by setNight. */
@@ -2154,6 +2187,7 @@ class Ground implements WorldPart {
     this.roadWear(b.marks, true);
     this.meshM(b.marks, mats.marks);
     this.newLamps = b.lamps;
+    this.lanterns = b.lanterns;
   }
 
   /** Tepid Falls' streets, paint and blocks: the island's recipe, laid at the plateau's height and bent over the hill. */
@@ -2433,7 +2467,7 @@ class Ground implements WorldPart {
     if (!this.plan.streets) return;
     for (const l of mainlandLots(this.plan)) {
       // (buildingNear() has the footprint buildings, by their walls.)
-      if (l.ori && l.osm && l.osm.t !== 0) continue;
+      if (l.added || (l.ori && l.osm && l.osm.t !== 0)) continue;
       const r = l.rect, o = l.ori ?? { cx: (r.x0 + r.x1) / 2, cz: (r.z0 + r.z1) / 2, h: 0, w: r.x1 - r.x0, d: r.z1 - r.z0 };
       const c = { cx: o.cx, cz: o.cz, fx: Math.sin(o.h), fz: Math.cos(o.h), hw: o.w / 2 - 2, hd: o.d / 2 - 2 };
       if (c.hw <= 0 || c.hd <= 0) continue;
@@ -2476,7 +2510,7 @@ class Ground implements WorldPart {
     const blocked = (x: number, z: number, r: number): boolean => {
       const g = groundAt(x, z);
       let hit = false;
-      col.forBoxes(x, z, r, (b: Box) => { if (b.y0 < g + 5 && b.y1 > g + 0.4 && x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) hit = true; });
+      col.forBoxes(x, z, r, (b: Box) => { if (ADDED_WALLS.has(b)) return; if (b.y0 < g + 5 && b.y1 > g + 0.4 && x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) hit = true; });
       return hit;
     };
     const site = (x: number, z: number): boolean => RESERVED.some((q) => x > q.x0 - 3 && x < q.x1 + 3 && z > q.z0 - 3 && z < q.z1 + 3);
@@ -2496,13 +2530,13 @@ class Ground implements WorldPart {
       if (!G.clearOfRoads(px, pz, 8) || keepOut(px, pz) || inExtraLot(px, pz, 4) || this.inLotCore(px, pz) || buildingNear(px, pz, 4) || site(px, pz) || blocked(px, pz, 2.6)) continue;
       this.tree(wild || cs > -125
         ? (alt < 0.3 ? 'pine' : alt < 0.5 ? 'spruce' : alt < 0.68 ? 'birch' : alt < 0.86 ? 'sugarmaple' : 'redoak')
-        : (alt < 0.42 ? 'sugarmaple' : alt < 0.62 ? 'redoak' : alt < 0.76 ? 'birch' : alt < 0.86 ? 'elm' : alt < 0.95 ? 'pine' : 'spruce'), px, pz, rng);
+        : (alt < 0.42 ? 'sugarmaple' : alt < 0.62 ? 'redoak' : alt < 0.76 ? 'birch' : alt < 0.86 ? 'elm' : alt < 0.95 ? 'pine' : 'spruce'), px, pz, rng, 1, addedNear(this.plan, px, pz, 3));
     }
 
     // The river walk: a stone-dust path along the top of the west bank from the railway down to the dam, benches facing the water.
     const path = new Batch(), benches = new Inst(benchGeo(), this.propFar, REGION);
     const wx = (z: number): number => riverX(z) - RIVER_HW - 27;
-    const open = (x: number, z: number): boolean => !railNear(x, z, 5) && streetSurface()!.probe(x, z).kind === null && !blocked(x, z, 2) && !site(x, z) && campusFree(x, z, 1);
+    const open = (x: number, z: number): boolean => !railNear(x, z, 5) && streetSurface()!.probe(x, z).kind === null && !blocked(x, z, 2) && !site(x, z) && campusFree(x, z, 1) && !addedNear(this.plan, x, z, 2);
     let run = 0;
     for (let z = -2120; z < DAM_Z - 22; z += 3) {
       const xa = wx(z), xb = wx(z + 3);
@@ -2575,11 +2609,12 @@ class Ground implements WorldPart {
     }
   }
 
-  private tree(sp: Species, x: number, z: number, rng: RNG, size = 1): void {
+  /** `dry`: roll the dice of this tree and plant nothing, so the trees after it are the same ones either way. */
+  private tree(sp: Species, x: number, z: number, rng: RNG, size = 1, dry = false): void {
     // Sunk a hand's width so no trunk hovers over the terrain's six-centimeter drop.
     const y = groundAt(x, z) - 0.1, k0 = rng.range(0.85, 1.18) * size, leaf = LEAF[sp], [shape, big] = SHAPE[sp], k = k0 * big;
     const fall = FALL[sp], turned = (): number => (fall && rng.chance(FALL_SHARE) ? rng.pick(fall) : rng.pick(leaf));
-    this.stood.push([sp, x, z]);
+    if (!dry) this.stood.push([sp, x, z]);
     // (Its dice are still rolled, or every tree after it would change.)
     const inTheWay = this.pardons(x, z);
     let tint = -1;
@@ -2590,7 +2625,9 @@ class Ground implements WorldPart {
       if (tint < 0) tint = hex;
       if (inTheWay) { rng.range(0, TAU); rng.range(0.9, 1.08); return; }
       xf(x + dx, y + dy, z + dz, rng.range(0, TAU), r, ry, r);
-      this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, rng.range(0.9, 1.08), drops));
+      const lit = rng.range(0.9, 1.08);
+      if (dry) return;
+      this.piece(this.blobs, x, z, this.blobs.add(x, z, hex, lit, drops));
       wide = Math.max(wide, Math.hypot(dx, dz) * 0.6 + r); mid = Math.max(mid, dy); low = Math.min(low, dy - 0.5 * ry);
     };
     let th = 3, tr = 0.25, bark = 0x6b4a36;
@@ -2642,7 +2679,7 @@ class Ground implements WorldPart {
       blob(ax * 2.1, th + 2.3 * k, az * 2.1, 2.4 * k, 1.9 * k, rng.pick(leaf));
       blob(-ax * 1.7, th + 3.3 * k, -az * 1.7, 2.2 * k, 1.8 * k, rng.pick(leaf));
     }
-    if (inTheWay) return;
+    if (dry || inTheWay) return;
     if (sp !== 'palm') {
       // The trunk runs a little way into the canopy so no gap opens between them.
       // (A leafy lump is smaller at heart than the plain one, so there the trunk goes up to where the lowest is solid.)

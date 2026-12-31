@@ -697,7 +697,8 @@ export class Christmas {
       if (clear(x, z)) out.push({ x, y: groundAt(x, z), z });
     }
     // Tepid Falls: the lots its buildings really stand on (mainlandBuildings.ts), so a front yard is outside the building.
-    const main = mainlandLots(g.plan).filter((l) => !l.interior);
+    // (Presents already found are kept by number, so buildings added since are left out and one taken down still has its turn.)
+    const main = mainlandLots(g.plan).filter((l) => !l.interior && !l.added);
     for (let tries = 0; out.length < PRESENTS && tries < 600 && main.length; tries++) {
       const l = main[rng.int(0, main.length - 1)], r = l.rect, f = l.face, s = rng.range(0.15, 0.85);
       const x = f === 1 ? r.x1 - 1.2 : f === 3 ? r.x0 + 1.2 : r.x0 + (r.x1 - r.x0) * s;

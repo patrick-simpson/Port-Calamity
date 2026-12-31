@@ -35,7 +35,7 @@ const toktx = findToktx();
 if (!toktx) { console.error('toktx not found (KTX-Software)'); process.exit(1); }
 
 const server = await createServer({ root: ROOT, logLevel: 'error', clearScreen: false, optimizeDeps: { noDiscovery: true, include: [] },
-  cacheDir: path.join(os.tmpdir(), 'pc-vite-paint-' + process.pid), server: { port: 0, host: '127.0.0.1', hmr: false, watch: null } });
+  cacheDir: path.join(os.tmpdir(), 'pc-vite-paint-' + process.pid), server: { port: 0, host: '127.0.0.1', hmr: false, watch: null, fs: { strict: false } /* a worktree's node_modules lies elsewhere: without its fonts the lettering comes out wrong */ } });
 await server.listen();
 const url = `http://127.0.0.1:${server.httpServer.address().port}`;
 function encode(png, uastc, srgb) {
