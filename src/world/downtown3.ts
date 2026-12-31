@@ -31,9 +31,9 @@ export const SQUARE = { x: 131, z: -1807 };
 // In step with downtown3.py (from the bandstand's middle, x east and z south).
 const LAMPS = [[-3.3, -13.2], [3.3, -20.2], [3.3, -9.6], [-3.3, 11.4], [3.3, 14.2], [-13.4, 2.6], [12.9, -2.6], [21.5, 2.7], [-9.2, -13.2], [10.2, 13.2], [22.6, 19.4], [-23.2, -8.6], [-23.2, 6.6], [-23.2, 26], [-15.5, -25], [15.5, -25]];
 const MEMORIAL = [17, -20.5], MONUMENT = [0, 21];
-/** Trees on the lawn (ground.ts plants them), each in a ring of bark: kind, place, size. */
+/** Trees on the lawn (ground.ts plants them), each in a ring of bark: kind, place, size. None may stand between the corners and the clock. */
 export const SQUARE_TREES: ['sugarmaple' | 'elm' | 'redoak', number, number, number][] = STREETS_NEW && CIVIC_ON ? [
-  ['sugarmaple', -20.5, 24, 0.9], ['elm', -11, 26.5, 0.85], ['sugarmaple', 12.5, 27, 0.9], ['redoak', 24.5, 9.5, 0.85], ['sugarmaple', 24.6, -8, 0.9], ['elm', 23.5, -23.5, 0.8], ['sugarmaple', -20, -17.5, 0.9],
+  ['elm', -11, 26.5, 0.85], ['sugarmaple', 12.5, 27, 0.9], ['sugarmaple', 24.6, -8, 0.9], ['elm', 23.5, -23.5, 0.8], ['sugarmaple', -20, -17.5, 0.9],
 ].map(([k, x, z, s]) => [k, SQUARE.x + (x as number), SQUARE.z + (z as number), s] as ['sugarmaple' | 'elm' | 'redoak', number, number, number]) : [];
 
 const NEAR: Record<string, [number, number]> = { th: [48, 150], sq: [31, 85] }, NEAR_LOW: Record<string, number> = { th: 46, sq: 30 };
