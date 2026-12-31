@@ -91,7 +91,7 @@ function print(k: number): Print {
       lines.forEach((s, j) => p.text(s, 0, -m / 2 + 36 + j * 14, 11.5, INK, hand ? HAND : SANS, l - 10, 400)); p.ball(0, -m / 2 + 5, 3.4, '#f0a090', '#b8332a', '#5a120c'); c.restore();
     };
     slip(66, 70, -0.04, 104, 92, '#f4efe2', 'HELP WANTED', ['Must be able to lift', 'half a sofa.', 'Ask at the desk.']); slip(182, 62, 0.05, 104, 76, '#f0e39a', 'Found: one glove', ['Left. Brown.', 'We have the time.'], true);
-    slip(316, 84, -0.02, 130, 118, '#f6f3ea', 'STORE HOURS', ['Mon to Sat, 8 to 9', 'Sunday, 9 to 6', 'Christmas, no', 'Snow, probably']); slip(74, 182, 0.03, 112, 84, '#dfe7ea', 'Boat for sale', ['Floats, most of it.', 'Trailer extra.'], true);
+    slip(316, 84, -0.02, 130, 118, '#f6f3ea', 'STORE HOURS', ['Days, yes', 'Nights, also yes', 'Holidays, sorry', 'Snow, bring a shovel']); slip(74, 182, 0.03, 112, 84, '#dfe7ea', 'Boat for sale', ['Floats, most of it.', 'Trailer extra.'], true);
     slip(196, 172, -0.05, 106, 96, '#f4efe2', 'BAKED BEAN SUPPER', ['Saturday, 5 to 7', 'Beans, brown bread', 'More beans']); slip(318, 194, 0.04, 116, 68, '#eccfc4', 'Lost cat', ['Answers to nothing.'], true);
   });
   const rugs = [['#6b2c2a', '#c9ab74', '#2c3a4c', '#e4d6b4'], ['#34475a', '#c7b48c', '#7c3a30', '#e2dac4'], ['#4b5a45', '#d2bd8c', '#7a3a2c', '#e8dcc0']].map(([g, a, b, l], q) => cell(120, 184, (w, h) => {
@@ -153,7 +153,8 @@ export function front(low: boolean): THREE.Group {
     for (const [z, yaw] of [[-7.0535, 0], [-7.1465, 180]] as const) f.sign([lx + 0.4, 2.875, z], 0.6, 0.55, yaw, P.lane[i], on ? 1.75 : 0.8);
     const put = (t: (typeof TILL)[keyof typeof TILL], w: number, h: number, c: Cell, s: number): void => f.sign([rx + t.at[0], t.at[1], rz + t.at[2]], w, h, t.yaw, c, s, t.tip, t.out);
     put(TILL.screen, 0.335, 0.245, on ? P.screen : P.idle, on ? 1.5 : 1); put(TILL.pole, 0.19, 0.07, P.pole, on ? 1.5 : 0.5); put(TILL.reader, 0.078, 0.162, P.reader, 1);
-    if (!on) { f.sign([lx + 0.4, 1.09, -6.72], 0.4, 0.28, 180, P.closed, [0.85, 0.85, 1, 1], 14); f.sign([lx + 0.4, 1.09, -6.718], 0.4, 0.28, 0, P.closed, 0.7, -14); }
+    // (Hung on the front of the lane's post, where the line would come up to it. Its back is plain.)
+    if (!on) { const [u0, v0, u1, v1] = P.closed; f.sign([lx + 0.4, 1.52, -7.152], 0.44, 0.305, 180, P.closed); f.sign([lx + 0.4, 1.52, -7.148], 0.44, 0.305, 0, [u0 + (u1 - u0) * 0.02, v0 + (v1 - v0) * 0.02, u0 + (u1 - u0) * 0.05, v0 + (v1 - v0) * 0.1], 0.7); }
     // The store's name on the bags: on the outside of each, either side of its fold.
     for (let a = 0; a < 3; a++) {
       const t = (a * 2 * Math.PI) / 3 + 0.35, c = Math.cos(t), s = Math.sin(t);
