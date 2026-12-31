@@ -96,7 +96,7 @@ async function stand(root) {
           ...(g.rentals?.docks ?? []).map((d) => ['dock', n(d.x), n(d.z)]), ...g.todo.jobs.ducks.map((d) => ['duck', n(d.x), n(d.z)]),
           ...(g.christmas?.presents ?? []).map((d, i) => ['present ' + i, n(d.x), n(d.z)]),
           // The lettered sheets are painted beforehand for these lists of names (paintFiles.ts): a new list means painting them again.
-          ...['shop-boards', 'shop-signs'].map((k) => [k + ' ' + g.scene.getObjectByName(k)?.userData.paintKey, 0, 0]),
+          ...['shop-boards', 'shop-signs'].map((k) => [k + ' ' + String(g.scene.getObjectByName(k)?.userData.paintKey).split(':').slice(1).join(':'), 0, 0]),
         ],
       };
     });
