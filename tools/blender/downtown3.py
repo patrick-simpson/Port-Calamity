@@ -1,11 +1,12 @@
-# Postponement Hall's walls and Quorum Square in front of it.
+# Postponement Hall's walls, Quorum Square in front of it, and three brick buildings of the streets round about: the library, the flats, the fire station.
 #
 #   blender --factory-startup --no-window-focus --python tools/blender/downtown3.py [-- flags]
 #       --no-bake     leave the occlusion atlas alone          --no-export   write no glb
 #       --look        render close-ups to shots/blender/dt3_*  --only=a,b    just those renders      --lods   the middle level too
+#       --just=lb,ap  build only those, for a look (never with an export)
 #
 # Writes public/models/downtown3.glb (th_0..2 the hall, sq_0..2 the square: near, mid and far; fl_0 its flowers, sh_2 what throws its shadow), downtown3_far.glb (phones:
-# levels 1 and 2, and fl_1) and downtown3_o.webp (R occlusion, G the lamplight on walls and walks at night, square root; _l the same at half size).
+# levels 1 and 2, and fl_1), with lb_0..2, ap_0..2 and fs_0..2 in both, and downtown3_o.webp (R occlusion, G the lamplight on walls and walks at night, square root; _l the same at half size; _p and _k the same two for the three brick buildings).
 # The square's colour sheet is painted by downtown3_sheet.py: run that first. The hall wears the sheet of downtown2_sheet.py.
 #
 # The mesh kit, the bake and the writer are downtown2.py's, read as text and run once for each sheet. The clock tower is buildings.py's ph(), taken
@@ -710,6 +711,570 @@ def fl(lod):
     return m
 
 
+# ── The library, the flats and the fire station ──────────────────────────────────────────────────────────────────────
+# Three brick buildings north and west of the square, in the hall's sheet; their occlusion and lamplight have an atlas of their own
+# (downtown3_p, phones _k). Origin: the front left corner at the ground. Places, collision and doors are in src/world/elmStreet.ts: keep the
+# numbers in step.
+
+LBR, FLR, STR = tint('rbrick', 0x844538), tint('rbrick', 0x6b3a33), tint('rbrick', 0x7e483d)
+PALEST, FRAME, GUT, CAPG, PINE, BLOCK = tint('ashlar', 0xaaa59b), 0x2f2926, 0x3a2f29, 0x7c9484, 0x3f6f58, tint('ashlar', 0xa59a8c)
+CREAM, REV = 0xe4dfd2, tint('stone', 0xa39d92)
+
+
+def slope(m, pts, reg='slate', a=0.0, col=None, down=False):
+    """A flat piece of roof, its courses level whichever way it faces."""
+    V = [Vector(p) for p in pts]; n = Vector((0, 0, 0))
+    for i in range(1, len(V) - 1): n += (V[i] - V[0]).cross(V[i + 1] - V[0])
+    n.normalize()
+    if (n.y < 0) != down: n = -n
+    if isinstance(reg, int): m.poly(pts, reg, n, None, a); return
+    t = Vector((0, 1, 0)).cross(n).normalized(); b = n.cross(t); b = b if b.y > 0 else -b; lo = min(v.dot(b) for v in V); m.poly(pts, reg, n, [(v.dot(t), v.dot(b) - lo) for v in V], a, col)
+
+
+def rock(m, pts, z, o, k, edge=0.035, reg='granite'):
+    """A rough-faced stone in a wall: an outline in (x, y), its face standing o proud with split edges. No two the same shade."""
+    g = 0.84 + 0.16 * rnd(k, pts[0][0], pts[0][1]); c = (g, g * 0.99, g * 0.965)
+    if m.lod: m.poly([(x, y, z + o * 0.7) for x, y in pts], reg, (0, 0, 1), None, 0, c); return
+    cx, cy = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts); q = []
+    for x, y in pts: l = hypot(x - cx, y - cy); e = min(edge, l * 0.3) / l; q.append((x + (cx - x) * e, y + (cy - y) * e, z + o))
+    m.poly(q, reg, (0, 0, 1), None, 0, c)
+    for i in range(len(pts)):
+        j = (i + 1) % len(pts); (ax, ay), (bx, by) = pts[i], pts[j]; ox, oy = by - ay, -(bx - ax)
+        if ox * ((ax + bx) / 2 - cx) + oy * ((ay + by) / 2 - cy) < 0: ox, oy = -ox, -oy
+        m.poly([(ax, ay, z - 0.01), (bx, by, z - 0.01), q[j], q[i]], reg, (ox, oy, 0.01), None, 0, c)
+
+
+def rockbox(m, x0, x1, y0, y1, z, o, k, edge=0.035): rock(m, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z, o * (0.8 + 0.4 * rnd(k, x0, 5)), k, edge)
+
+
+def rockrun(m, x0, x1, y0, y1, z, o, k, l=0.95):
+    """A course of them, end to end."""
+    if m.lod == 2: m.qz(x0, x1, y0, y1, z + 0.02, 'granite'); return
+    if m.lod == 1: m.box(x0, x1, y0, y1, z, z + o * 0.7, 'granite', skip='kb'); return
+    n = max(1, round((x1 - x0) / l)); X = [x0 + (x1 - x0) * (i + (0.22 * (rnd(k, i) - 0.5) if 0 < i < n else 0)) / n for i in range(n + 1)]
+    for a, b in zip(X, X[1:]): rockbox(m, a + 0.004, b - 0.004, y0, y1, z, o, k)
+
+
+def quoins(m, x, side, y0, y1, z, k, o=0.045, w=(0.2, 0.36), h=0.34):
+    """Long and short stones up an edge at x; side: which way they reach into the wall."""
+    n = max(1, round((y1 - y0) / h)); h = (y1 - y0) / n
+    if m.lod == 2: return
+    if m.lod == 1: a, b = sorted((x, x + side * sum(w) / 2)); m.qz(a, b, y0, y1, z + o * 0.7, 'granite'); return
+    for i in range(n): a, b = sorted((x, x + side * w[i % 2])); rockbox(m, a, b, y0 + i * h + 0.004, y0 + (i + 1) * h - 0.004, z, o, k + i, 0.025)
+
+
+def voussoirs(m, xc, yc, r0, r1, z, k, n=11, o=0.06):
+    """A round arch of rough stones: every other one longer and prouder."""
+    if m.lod: ring(m, xc, yc, r0, r1 + 0.06, z, z + (0.03 if m.lod == 2 else 0.05), 'granite', n=8 if m.lod == 1 else 5, inner=False); return
+    for i in range(n):
+        big = i % 2 == 0; a0, a1 = radians(180 * i / n + 0.35), radians(180 * (i + 1) / n - 0.35); s = 0.035 if big else 0.0; r = r1 + (0.17 if big else 0.0)
+        rock(m, [(xc + q * cos(t), yc + q * sin(t)) for q, t in ((r0, a0), (r0, (a0 + a1) / 2), (r0, a1), (r, a1 + s * 0.6), (r, a0 - s * 0.6))], z, o * (1.6 if big else 1.0), k + i)
+
+
+def gutter(m, x0, x1, y, z, dent=True):
+    """The dark wooden cornice under a roof's edge, on the front of a wall in this frame."""
+    if m.lod == 2: m.box(x0, x1, y - 0.3, y + 0.02, z, z + 0.3, GUT, skip='k'); return
+    if dent: m.qz(x0, x1, y - 0.5, y - 0.3, z + 0.03, 'dentil', 0, tint('dentil', 0x4a3a31)); m.poly([(x0, y - 0.5, z), (x1, y - 0.5, z), (x1, y - 0.5, z + 0.03), (x0, y - 0.5, z + 0.03)], GUT, (0, -1, 0))
+    for a, b, o in ((0.3, 0.17, 0.1), (0.17, 0.0, 0.3)) if m.lod == 0 else ((0.3, 0.0, 0.28),): m.box(x0, x1, y - a, y - b, z, z + o, GUT, 1.0, skip='k')
+    if m.lod == 0:
+        with m.small(): m.box(x0, x1, y - 0.03, y + 0.05, z + 0.24, z + 0.36, GUT, 1.0, skip='kb')
+
+
+def coping(m, a, b, z0, z1, h=0.2):
+    """A stone slope along a gable from its foot a to its top b (x, y), between z0 and z1, with a block at the foot."""
+    (ax, ay), (bx, by) = a, b; l = hypot(bx - ax, by - ay); nx, ny = -(by - ay) / l, (bx - ax) / l; nx, ny = (nx, ny) if ny > 0 else (-nx, -ny)
+    p = [(ax - nx * 0.03, ay - ny * 0.03), (bx - nx * 0.03, by - ny * 0.03), (bx + nx * h, by + ny * h), (ax + nx * h, ay + ny * h)]
+    m.poly([(x, y, z1) for x, y in p], 'granite', (0, 0, 1)); m.poly([(x, y, z0) for x, y in p], 'granite', (0, 0, -1))
+    slope(m, [(*p[3], z0), (*p[2], z0), (*p[2], z1), (*p[3], z1)], 'granite'); m.poly([(*p[0], z0), (*p[1], z0), (*p[1], z1), (*p[0], z1)], 'granite', (-nx, -ny, 0)); m.poly([(*p[0], z0), (*p[3], z0), (*p[3], z1), (*p[0], z1)], 'granite', (ax - bx, ay - by, 0))
+    if m.lod < 2: s = 1 if bx > ax else -1; x0, x1 = sorted((ax - s * 0.1, ax + s * 0.42)); m.box(x0, x1, ay - 0.55, ay + 0.26, z0 - 0.02, z1 + 0.03, 'granite', skip='')
+
+
+def bigwin(m, x0, x1, y0, y1, parts, rows, lit, z, seed, stone=0.3, d=0.26):
+    """The library's windows: dark timber, stone sill, a head of rough stones that steps up in the middle."""
+    hwin(m, x0, x1, y0, y1, d, parts, lit, rows, z=z, col=FRAME, rv='stone', rc=REV, sill=False)
+    if m.lod == 2: m.qz(x0 - 0.15, x1 + 0.15, y1, y1 + stone, z + 0.03, 'granite'); return
+    m.box(x0 - 0.12, x1 + 0.12, y0 - 0.2, y0, z - 0.02, z + 0.1, 'granite', skip='k')
+    if m.lod: m.qz(x0 - 0.2, x1 + 0.2, y1, y1 + stone, z + 0.04, 'granite'); return
+    w = x1 - x0 + 0.44; n = max(1, round(w / 0.55)); n += 1 - n % 2
+    for i in range(n): a = x0 - 0.22 + w * i / n; rockbox(m, a + 0.004, a + w / n - 0.004, y1, y1 + stone + (0 if n < 3 else 0.18 if i == n // 2 else 0.07 if i in (0, n - 1) else 0), z, 0.05 + (0.03 if i == n // 2 else 0), seed + i)
+
+
+def cellar(m, H, z):
+    """Low windows in the stone of the base, whose face is at z."""
+    for h in H:
+        if m.lod == 0: m.reveal(*h, 0.2, 'ashlar', col=PALEST, z=z); m.pane(*h, z - 0.18, False); m.frame(*h, z - 0.18, z - 0.12, 0.05, FRAME, flat=True)
+        elif m.lod == 1: m.pane(*h, z + 0.02, False)
+
+
+# the library: a low wing on the left, a tall block with a gable to the street, the round tower, the three arches
+
+LB_FL, LB_X, LB_BASE = 1.36, 26.0, 1.2
+LB_ARCH, LB_R, LB_SP, LB_ZP, LB_ZB = (18.0, 21.0, 24.0), 1.16, 3.86, -0.5, -3.1      # arches: middles, half width, spring; the face of the porch and its back wall
+LB_TW = (14.65, -0.75, 1.6)                                                               # the tower: middle, half width
+
+
+def lb_wing(m):
+    """The low wing: a slate hip, two broad windows to the street."""
+    x1, z0, z1, ye, yr = 6.4, -2.6, -13.0, 5.5, 9.0; Lz = z0 - z1; zc = (z0 + z1) / 2; cut = m.lod < 2
+    H = [(0.75, 2.75, 2.35, 4.6), (3.75, 5.75, 2.35, 4.6)]; C = [(1.2, 2.3, 0.4, 0.95), (4.2, 5.3, 0.4, 0.95)]
+    m.wall(0, x1, LB_BASE, ye, H if cut else [], 'rbrick', z0, 0, LBR); m.wall(-0.06, x1, -0.3, LB_BASE, C if m.lod == 0 else [], 'ashlar', z0 + 0.06, 0, PALEST); cellar(m, C, z0 + 0.06)
+    for i, h in enumerate(H): bigwin(m, *h, (0.5,), (3.9,), i == 0, z0, 10 + i)
+    rockrun(m, -0.08, x1, LB_BASE - 0.02, LB_BASE + 0.2, z0, 0.1, 3); gutter(m, -0.25, x1, ye, z0)
+    with m.at(turn(0, 0, z1, -90)):
+        S = [(1.6, 3.2, 2.35, 4.6), (4.4, 6.0, 2.35, 4.6), (7.2, 8.8, 2.35, 4.6)]
+        m.wall(0, Lz, LB_BASE, ye, S if cut else [], 'rbrick', 0, 0, LBR); m.wall(0, Lz + 0.06, -0.3, LB_BASE, [], 'ashlar', 0.06, 0, PALEST); rockrun(m, 0, Lz + 0.08, LB_BASE - 0.02, LB_BASE + 0.2, 0, 0.1, 5, 1.2); gutter(m, -0.25, Lz + 0.25, ye, 0)
+        for i, h in enumerate(S): bigwin(m, *h, (0.5,), (3.9,), i == 1, 0, 20 + i)
+    with m.at(turn(x1, 0, z1, 180)):
+        S = [(1.2, 2.4, 2.5, 4.4), (4.0, 5.2, 2.5, 4.4)]; m.wall(0, x1, -0.3, ye, S if cut else [], 'rbrick', 0, 0, LBR); m.box(0, x1 + 0.06, -0.3, LB_BASE + 0.1, 0, 0.07, 'ashlar', 0, PALEST, skip='kb'); gutter(m, -0.2, x1 + 0.25, ye, 0, False)
+        for i, h in enumerate(S): bigwin(m, *h, (0.5,), (3.8,), i == 0, 0, 30 + i)
+    m.poly([(x1, -0.3, z1), (x1, -0.3, -11), (x1, ye, -11), (x1, ye, z1)], 'rbrick', (1, 0, 0), None, 0, LBR)
+    e = 0.34; a, b, c, hx, y = -e, z0 + e, z1 - e, 3.6, ye - 0.02
+    slope(m, [(a, y, b), (x1, y, b), (x1, yr, zc), (hx, yr, zc)]); slope(m, [(x1, y, c), (a, y, c), (hx, yr, zc), (x1, yr, zc)]); slope(m, [(a, y, c), (a, y, b), (hx, yr, zc)]); m.poly([(x1, y, c), (x1, y, b), (x1, yr, zc)], 'rbrick', (1, 0, 0), None, 0, LBR)
+    if cut: m.bar((hx, yr + 0.02, zc), (x1, yr + 0.02, zc), 0.2, 0x5b6063, 1.0, d=0.1)
+
+
+def lb_hall(m):
+    """The tall block: slate from end to end, a gable to the street with the great window in it, a gable on the left with a round one."""
+    lod = m.lod; cut = lod < 2; x0, x1, D, ye, yr = 6.4, 15.8, -11.0, 7.0, 12.0; zc = D / 2
+    g0, g1, gz, gx, ga = 7.7, 12.9, 0.35, 10.3, 11.6                                                          # the gable to the street
+    big = (gx - 1.75, gx + 1.75, 2.65, 6.7); C = [(gx - 1.6, gx - 0.75, 0.42, 1.0), (gx - 0.42, gx + 0.42, 0.42, 1.0), (gx + 0.75, gx + 1.6, 0.42, 1.0)]; yg = ye + 0.1
+    m.wall(x0, g0, LB_BASE, ye, [], 'rbrick', 0, 0, LBR); m.wall(x0, g0, -0.3, LB_BASE, [], 'ashlar', 0.06, 0, PALEST); rockrun(m, x0 - 0.05, g0, LB_BASE - 0.02, LB_BASE + 0.2, 0, 0.1, 41); gutter(m, x0, g0, ye, 0)
+    m.wall(g0, g1, LB_BASE, yg, [big] if cut else [], 'rbrick', gz, 0, LBR); m.wall(g0 - 0.04, g1, -0.3, LB_BASE, C if lod == 0 else [], 'ashlar', gz + 0.06, 0, PALEST); cellar(m, C, gz + 0.06); rockrun(m, g0 - 0.06, g1, LB_BASE - 0.02, LB_BASE + 0.2, gz, 0.1, 43)
+    bigwin(m, *big, (0.27, 0.73), (5.35,), True, gz, 50, 0.42, 0.3); m.poly([(g0, yg, gz), (g1, yg, gz), (gx, ga, gz)], 'rbrick', (0, 0, 1), None, 0, LBR)
+    if cut:
+        for k in (-1, 1): quoins(m, gx + k * 1.75, k, 2.65, 6.7, gz, 60 + k, 0.05, (0.14, 0.28), 0.5)
+        m.pane(gx - 0.17, gx + 0.17, 8.2, 9.3, gz + 0.02, False); m.frame(gx - 0.2, gx + 0.2, 8.17, 9.33, gz, gz + 0.05, 0.04, FRAME, flat=True)      # a slit in the gable
+        for k in (-1, 1): quoins(m, gx + k * 0.2, k, 8.1, 9.4, gz, 72 + k * 3, 0.05, (0.1, 0.2), 0.26)
+        rockbox(m, gx - 0.42, gx + 0.42, 9.4, 9.66, gz, 0.07, 77); rockbox(m, gx - 0.34, gx + 0.34, 7.94, 8.1, gz, 0.06, 78); rockrun(m, g0 + 0.3, g1 - 0.3, yg + 0.12, yg + 0.29, gz, 0.05, 80, 0.8)
+    for x, k in ((g0, -1), (g1, 1)): m.poly([(x, -0.3, 0), (x, -0.3, gz), (x, yg, gz), (x, yg, 0)], 'rbrick', (k, 0, 0), None, 0, LBR)
+    for a in ((g0 - 0.22, yg - 0.37), (g1 + 0.22, yg - 0.37)): coping(m, a, (gx, ga), gz - 0.28, gz + 0.1, 0.16)
+    if cut: m.lathe(gx, gz - 0.09, [(0.13, ga), (0.16, ga + 0.36), (0.06, ga + 0.44), (0.12, ga + 0.56), (0.0, ga + 0.72)], 'granite', 6 if lod else 8)
+    # the left gable, over the wing's roof
+    with m.at(turn(x0, 0, D, -90)):
+        L = -D; cy = 10.15; m.wall(0, L, -0.3, ye, [], 'rbrick', 0, 0, LBR); m.poly([(0, ye, 0), (L, ye, 0), (L / 2, yr, 0)], 'rbrick', (0, 0, 1), None, 0, LBR)
+        if cut: m.poly([(a, b, 0.03) for a, b in apts(L / 2, cy, 0.4, 14 if lod == 0 else 8, 0, 360)[:-1]], GLASS, (0, 0, 1), None, 0.2)
+        if lod == 0:
+            for i in range(10): t0, t1 = radians(36 * i + 0.6), radians(36 * (i + 1) - 0.6); rock(m, [(L / 2 + q * cos(t), cy + q * sin(t)) for q, t in ((0.4, t0), (0.4, t1), (0.74, t1), (0.74, t0))], 0, 0.07, 90 + i)
+        elif cut: ring(m, L / 2, cy, 0.4, 0.74, 0, 0.05, 'granite', n=8, a0=0, a1=360, inner=False)
+        for a in ((-0.2, ye - 0.18), (L + 0.2, ye - 0.18)): coping(m, a, (L / 2, yr), -0.36, 0.08, 0.17)
+    # the back: two rows of plain windows
+    with m.at(turn(LB_X, 0, D, 180)):
+        a, b = LB_X - x1, LB_X - x0; H = [(a + 0.9 + 2.15 * i, a + 2.1 + 2.15 * i, y, y + 2.0) for i in range(4) for y in (2.0, 4.6)]
+        m.wall(a, b, -0.3, ye, H if cut else [], 'rbrick', 0, 0, LBR); m.box(a, b, -0.3, LB_BASE + 0.1, 0, 0.07, 'ashlar', 0, PALEST, skip='kb'); gutter(m, a, b, ye, 0, False)
+        for i, h in enumerate(H): hwin(m, *h, 0.2, (0.5,), rnd(i, 4) > 0.6, (), z=0, col=FRAME, rv='stone', rc=REV, sill=False); m.box(h[0] - 0.12, h[1] + 0.12, h[2] - 0.18, h[2], 0, 0.08, 'granite', skip='k') if cut else None
+    m.poly([(x1, -0.3, D), (x1, -0.3, 0), (x1, ye, 0), (x1, yr, zc), (x1, ye, D)], 'rbrick', (1, 0, 0), None, 0, LBR); m.wall(g1, x1, -0.3, ye, [], 'rbrick', 0, 0, LBR)
+    e = 0.3; k = (yr - ye) / (-zc); y = ye - e * k; xa = x0 + 0.3
+    slope(m, [(xa, y, e), (x1, y, e), (x1, yr, zc), (xa, yr, zc)]); slope(m, [(x1, y, D - e), (xa, y, D - e), (xa, yr, zc), (x1, yr, zc)])
+    zb = zc + (yr - ga) / k; ze = -(yg - ye) / k                                                             # the street gable's roof runs back into the big one
+    for xe in (g0, g1): slope(m, [(xe, yg, gz - 0.25), (gx, ga, gz - 0.25), (gx, ga, zb - 0.3), (xe, yg, ze - 0.3)])
+    if cut: m.bar((xa, yr + 0.02, zc), (x1, yr + 0.02, zc), 0.22, 0x5b6063, 1.0, d=0.1); m.bar((gx, ga + 0.02, gz - 0.25), (gx, ga + 0.02, zb), 0.18, 0x5b6063, 1.0, d=0.08)
+    with m.at(Matrix.Translation((13.9, 0, -8.6))):                                                          # a chimney
+        m.box(-0.55, 0.55, 8.0, 13.2, -0.42, 0.42, 'rbrick', 0, LBR, skip='b'); m.box(-0.64, 0.64, 13.2, 13.45, -0.51, 0.51, 'granite', skip='')
+
+
+def lb_tower(m):
+    """The round tower: brick to the eaves, two storeys of narrow windows, a small copper bell on top with a spike."""
+    lod = m.lod; cx, cz, r = LB_TW; n = (32, 16, 8)[lod]; yt = 10.3; cut = lod < 2; w = 13
+    P = lambda t, y, q: (cx + q * sin(radians(t)), y, cz + q * cos(radians(t)))
+    H = [(c - w, c + w, y0, y1) for c in (-24, 24) for y0, y1 in ((3.0, 5.7), (7.1, 8.7))]
+    m.lathe(cx, cz, [(r + 0.08, -0.3), (r + 0.08, LB_BASE - 0.02)], 'ashlar', n, col=PALEST); m.lathe(cx, cz, [(r + 0.08, LB_BASE - 0.02), (r + 0.13, LB_BASE + 0.02), (r + 0.1, LB_BASE + 0.18), (r, LB_BASE + 0.22)] if cut else [(r + 0.1, LB_BASE - 0.02), (r + 0.1, LB_BASE + 0.2), (r, LB_BASE + 0.2)], 'granite', n)
+    m.drum(cx, cz, r, LB_BASE + 0.2, yt, H if cut else [], 'rbrick', n, -180, 180, 0, LBR)
+    for i, h in enumerate(H):
+        hw = r * sin(radians(w)); q = r * cos(radians(w))
+        with m.at(turn(cx, 0, cz, (h[0] + h[1]) / 2) @ Matrix.Translation((0, 0, q))): bigwin(m, -hw, hw, h[2], h[3], (), ((h[2] + h[3]) / 2,), i % 3 == 0, 0.0 if cut else r - q, 130 + 4 * i, 0.26, 0.16)
+    if cut:
+        for y, h, o in ((6.2, 0.2, 0.06), (9.35, 0.18, 0.06)): m.lathe(cx, cz, [(r, y), (r + o, y + 0.02), (r + o, y + h), (r, y + h + 0.02)], 'granite', n)
+        m.lathe(cx, cz, [(r, yt - 0.42), (r + 0.06, yt - 0.42), (r + 0.06, yt - 0.24), (r + 0.16, yt - 0.18), (r + 0.18, yt - 0.02), (r + 0.3, yt + 0.02), (r + 0.33, yt + 0.12)] if lod == 0 else [(r, yt - 0.42), (r + 0.08, yt - 0.3), (r + 0.33, yt + 0.08)], CAPG, n, a=1.0)
+    bell = [(r + 0.33, yt + 0.12), (r + 0.13, yt + 0.28), (r - 0.06, yt + 0.52), (r - 0.19, yt + 0.88), (r - 0.27, yt + 1.28), (r - 0.41, yt + 1.64), (r - 0.66, yt + 1.94), (r - 0.98, yt + 2.14), (r - 1.26, yt + 2.36), (r - 1.4, yt + 2.75)]
+    m.lathe(cx, cz, bell if lod == 0 else [bell[i] for i in (0, 2, 4, 6, 9)] if lod == 1 else [(r + 0.3, yt), (r - 0.1, yt + 0.6), (r - 0.35, yt + 1.5), (0.2, yt + 2.4)], CAPG, n, a=1.0)
+    if lod == 0:                                                                                              # the seams in the copper
+        with m.small():
+            for i in range(12):
+                for (ra, ya), (rb, yb) in zip(bell[1:8], bell[2:9]): m.bar(P(30 * i, ya, ra + 0.01), P(30 * i, yb, rb + 0.01), 0.035, 0x6f8778)
+    yb = yt + 2.7
+    if cut: m.lathe(cx, cz, [(0.2, yb), (0.24, yb + 0.06), (0.12, yb + 0.14), (0.09, yb + 0.3), (0.19, yb + 0.42), (0.2, yb + 0.52), (0.1, yb + 0.66), (0.05, yb + 0.8), (0.035, yb + 1.7), (0.0, yb + 2.3)], CAPG, 8 if lod == 0 else 5, a=1.0); m.ball(cx, yb + 1.5, cz, 0.09, 0xb8913f, 1.0, n=6)
+    else: m.lathe(cx, cz, [(0.2, yb - 0.2), (0.0, yb + 2.3)], CAPG, 4)
+
+
+def caged(m, x, y, z):
+    """A square iron lantern on a short chain."""
+    with m.small(): m.bar((x, y, z), (x, y - 0.35, z), 0.025); m.box(x - 0.11, x + 0.11, y - 0.8, y - 0.42, z - 0.11, z + 0.11, LAMP, 0.92, skip=''); m.lathe(x, z, [(0.21, y - 0.43), (0.05, y - 0.33)], IRON, 4, a=1.0); m.box(x - 0.13, x + 0.13, y - 0.84, y - 0.8, z - 0.13, z + 0.13, IRON, 1.0, skip='')
+    if m.lod == 0:
+        with m.small():
+            for i, j in ((-1, -1), (-1, 1), (1, -1), (1, 1)): m.bar((x + i * 0.115, y - 0.8, z + j * 0.115), (x + i * 0.115, y - 0.42, z + j * 0.115), 0.03)
+
+
+def lb_porch(m):
+    """Three round arches of rough pale stone over a broad flight of steps, a porch behind them, the name above."""
+    lod = m.lod; cut = lod < 2; x0, x1, z, zb, D, ye, yr = 15.8, LB_X, LB_ZP, LB_ZB, -8.3, 6.6, 10.2; zc = (z + D) / 2; r, ys, F = LB_R, LB_SP, LB_FL
+    holes = [(x - r, x + r, F, ys + r) for x in LB_ARCH]; m.wall(x0, x1, F if cut else -0.3, ye, holes, 'rbrick', z, 0, LBR)
+    if cut: m.wall(x0, x1, -0.3, F, [], 'ashlar', z, 0, PALEST)
+    for i, x in enumerate(LB_ARCH):
+        spandrel(m, x, ys, r, ys + r, z, 'rbrick', LBR); voussoirs(m, x, ys, r - 0.015, r + 0.27, z, 200 + 12 * i)
+        if cut: intrados(m, x, F, ys, r, z, 0.62, 'stone', tint('stone', 0xa9a49a), False)
+    ps = [(x0 + 0.35, LB_ARCH[0] - r)] + [(a + r, b - r) for a, b in zip(LB_ARCH, LB_ARCH[1:])] + [(LB_ARCH[2] + r, x1)]
+    for i, (a, b) in enumerate(ps):                                                                           # the piers: a plinth, quoins up both edges, a moulded block under the arches
+        if not cut: m.qz(a, b, ys - 0.3, ys, z + 0.03, 'granite'); continue
+        m.box(a - 0.05, min(b + 0.05, x1 + 0.06), F - 0.02, F + 0.5, z - 0.3, z + 0.1, 'granite', skip='kb'); q = (0.16, 0.28) if b - a < 1 else (0.22, 0.4)
+        if i: quoins(m, a, 1, F + 0.5, ys - 0.32, z, 240 + 9 * i, 0.05, q, 0.3)
+        if i < 3: quoins(m, b, -1, F + 0.5, ys - 0.32, z, 270 + 9 * i, 0.05, q, 0.3)
+        for ya, yb, o in (((ys - 0.32, ys - 0.24, 0.08), (ys - 0.24, ys - 0.1, 0.06), (ys - 0.1, ys, 0.13)) if lod == 0 else ((ys - 0.3, ys, 0.1),)): m.box(a - 0.02, min(b + 0.02, x1 + 0.08), ya, yb, z - 0.3, z + o, 'granite', skip='k')
+    # behind the arches
+    ia, ib, yc = x0 + 0.4, x1 - 0.62, 5.7; ax, rr = 1.32, 0.92                                               # (the side arch: its middle from the front, its half width)
+    if cut:
+        W = [(x - 0.6, x + 0.6, F + 0.75, 4.75) for x in (LB_ARCH[0], LB_ARCH[2])]; x = LB_ARCH[1]; dr = (x - 0.95, x + 0.95, F, 4.75); w = z - 0.62
+        m.wall(ia, ib, F, yc, W + [dr], 'rbrick', zb, 0, LBR); m.poly([(ia, F, zb), (ia, F, w), (ia, yc, w), (ia, yc, zb)], 'rbrick', (1, 0, 0), None, 0, LBR)
+        with m.at(Matrix.Translation((0, 0, w)) @ Matrix.Rotation(pi, 4, 'Y')):
+            m.wall(-ib, -ia, F, yc, [(-b, -a, c, d) for a, b, c, d in holes], 'rbrick', 0, 0, LBR)
+            for q in LB_ARCH: spandrel(m, -q, ys, r, ys + r, 0, 'rbrick', LBR)
+        with m.at(turn(ib, 0, z, -90)): m.wall(zb - z, -0.62, F, yc, [(-ax - rr, -ax + rr, F, ys + rr)], 'rbrick', 0, 0, LBR); spandrel(m, -ax, ys, rr, ys + rr, 0, 'rbrick', LBR)
+        m.poly([(ia, F, zb), (ib, F, zb), (ib, F, z), (ia, F, z)], 'granite', (0, 1, 0)); m.poly([(ia, yc, zb), (ib, yc, zb), (ib, yc, w), (ia, yc, w)], 'wood', (0, -1, 0), None, 0, tint('wood', 0x6a4a30))
+        for i, h in enumerate(W): bigwin(m, *h, (), (4.0,), True, zb, 300 + 5 * i, 0.3, 0.2)
+        hwin(m, dr[0], dr[1], 3.72, dr[3], 0.25, (0.5,), True, (), z=zb, col=FRAME, rv='stone', rc=REV, sill=False); m.reveal(dr[0], dr[1], F, 3.72, 0.25, 'stone', col=REV, z=zb, skip='tb'); m.qz(dr[0], dr[1], F, 3.72, zb - 0.25, FRAME, 1.0); rockrun(m, dr[0] - 0.22, dr[1] + 0.22, 4.75, 5.05, zb, 0.05, 330, 0.55)
+        with m.small(True):
+            for k in (-1, 1):
+                a, b = sorted((x + k * 0.03, x + k * 0.9)); m.box(a, b, F + 0.02, 3.64, zb - 0.25, zb - 0.18, 0x34483c, 1.0, skip='kb'); m.pane(a + 0.17, b - 0.17, F + 1.05, 3.45, zb - 0.172, True); m.frame(a + 0.13, b - 0.13, F + 1.0, 3.5, zb - 0.18, zb - 0.15, 0.05, 0x2a3a31, flat=True); m.frame(a + 0.13, b - 0.13, F + 0.22, F + 0.85, zb - 0.18, zb - 0.155, 0.04, 0x2a3a31, flat=True); m.box(x + k * 0.1 - 0.02, x + k * 0.1 + 0.02, F + 0.95, F + 1.3, zb - 0.18, zb - 0.11, 0xa8873f, 1.0, skip='k')
+        for q in LB_ARCH: caged(m, q, yc, (z + zb) / 2 - 0.2)
+    else:
+        m.qz(x0, x1, -0.3, ys + r + 0.1, z - 0.6, 0x3a241e); m.poly([(x0, F, z - 0.6), (x1, F, z - 0.6), (x1, F, z), (x0, F, z)], 'granite', (0, 1, 0))
+        for q in (LB_ARCH[0], LB_ARCH[2]): m.pane(q - 0.55, q + 0.55, 2.1, 4.7, z - 0.55, True)
+    # the name between two shields
+    y0, y1 = 5.52, 6.02; cx = 21.0
+    if cut:
+        m.box(cx - 2.95, cx + 2.95, y0, y1, z, z + 0.05, 'granite', skip='k'); m.frame(cx - 2.95, cx + 2.95, y0, y1, z + 0.05, z + 0.075, 0.04, 'granite', 0, flat=True)
+        text(m, 'LIBRARY OF MILD INTEREST', 0.25, Matrix.Translation((cx, 5.645, z + 0.05)), 0x5c574f, 0.0, extrude=0.012 if lod == 0 else 0.0, res=1 if lod == 0 else 0, font='georgiab.ttf', space=1.02)
+        for k in (-1, 1):
+            c = cx + k * 3.25; rockbox(m, c - 0.3, c + 0.3, y0 - 0.09, y1 + 0.07, z, 0.08, 340 + k)
+            if lod == 0: m.poly([(c + a, 5.77 + b, z + 0.12) for a, b in ((-0.15, 0.2), (0.15, 0.2), (0.15, -0.05), (0, -0.23), (-0.15, -0.05))], 'granite', (0, 0, 1), None, 0, (0.7, 0.69, 0.67))
+    else: m.qz(cx - 3.5, cx + 3.5, y0, y1, z + 0.03, 'granite')
+    gutter(m, x0 + 0.4, x1 - 0.3, ye + 0.02, z)
+    if cut:
+        with m.small(): m.bar((x1 - 0.42, -0.1, z + 0.17), (x1 - 0.42, ye - 0.35, z + 0.17), 0.09, GUT); m.box(x1 - 0.53, x1 - 0.31, ye - 0.4, ye - 0.15, z, z + 0.24, GUT, 1.0, skip='k')
+    # the right end: a gable with stone up its slopes, one more arch into the porch, a row of lights
+    with m.at(turn(x1, 0, z, 90)):
+        L = z - D; W5 = [(L / 2 + 0.6 + 0.62 * i, L / 2 + 1.06 + 0.62 * i, 2.6, 4.5) for i in range(4)]; hole = (ax - rr, ax + rr, F, ys + rr)
+        m.wall(0, L, F if cut else -0.3, ye, [hole] + (W5 if cut else []), 'rbrick', 0, 0, LBR); m.poly([(0, ye, 0), (L, ye, 0), (L / 2, yr, 0)], 'rbrick', (0, 0, 1), None, 0, LBR); spandrel(m, ax, ys, rr, ys + rr, 0, 'rbrick', LBR); voussoirs(m, ax, ys, rr - 0.015, rr + 0.25, 0, 350, 9)
+        if cut:
+            m.wall(0, L, -0.3, F, [], 'ashlar', 0, 0, PALEST); intrados(m, ax, F, ys, rr, 0, 0.62, 'stone', tint('stone', 0xa9a49a), False); m.poly([(ax - rr, F, 0), (ax + rr, F, 0), (ax + rr, F, -0.62), (ax - rr, F, -0.62)], 'granite', (0, 1, 0))
+            for k in (-1, 1): quoins(m, ax + k * rr, k, F, ys, 0, 372 + 9 * k, 0.05, (0.14, 0.26), 0.36)
+            fence(m, [(ax - rr, F, -0.27), (ax + rr, F, -0.27)], 0.0, 0.92, step=0.16 if lod == 0 else 0.4)
+            for i, h in enumerate(W5): hwin(m, *h, 0.18, (), i in (1, 2), (3.9,), z=0, col=FRAME, rv='stone', rc=REV, sill=False)
+            rockrun(m, W5[0][0] - 0.2, W5[-1][1] + 0.2, 4.5, 4.78, 0, 0.05, 380, 0.6); m.box(W5[0][0] - 0.12, W5[-1][1] + 0.12, 2.42, 2.6, 0, 0.09, 'granite', skip='k'); rockrun(m, ax + rr + 0.3, L, LB_BASE, LB_BASE + 0.2, 0, 0.09, 385)
+            m.pane(L / 2 - 0.2, L / 2 + 0.2, 7.5, 8.6, 0.02, False); m.frame(L / 2 - 0.24, L / 2 + 0.24, 7.46, 8.64, 0, 0.05, 0.05, FRAME, flat=True); rockbox(m, L / 2 - 0.45, L / 2 + 0.45, 8.64, 8.9, 0, 0.06, 390); rockbox(m, L / 2 - 0.4, L / 2 + 0.4, 7.28, 7.46, 0, 0.06, 391)
+            m.lathe(L / 2, -0.12, [(0.14, yr), (0.17, yr + 0.4), (0.0, yr + 0.58)], 'granite', 6)
+        else: m.qz(ax - rr, ax + rr, F, ys + rr, -0.5, 0x3a241e); m.pane(W5[0][0], W5[-1][1], 2.6, 4.5, 0.04, True)
+        for a in ((-0.24, ye - 0.22), (L + 0.24, ye - 0.22)): coping(m, a, (L / 2, yr), -0.34, 0.09, 0.18)
+    # the back
+    with m.at(turn(x1, 0, D, 180)):
+        L = x1 - x0; H = [(0.9 + 1.75 * i, 1.95 + 1.75 * i, 2.5, 4.5) for i in range(5)]; m.wall(0, L, -0.3, ye, H if cut else [], 'rbrick', 0, 0, LBR); m.box(0, L, -0.3, LB_BASE + 0.1, 0, 0.07, 'ashlar', 0, PALEST, skip='kb'); gutter(m, 0.3, L, ye, 0, False)
+        for i, h in enumerate(H): hwin(m, *h, 0.2, (0.5,), i in (1, 4), (3.8,) if cut else (), z=0, col=FRAME, rv='stone', rc=REV, sill=False)
+    e = 0.3; k = (yr - ye) / ((z - D) / 2); y = ye - e * k; xe = x1 - 0.3
+    slope(m, [(x0, y, z + e), (xe, y, z + e), (xe, yr, zc), (x0, yr, zc)]); slope(m, [(xe, y, D - e), (x0, y, D - e), (x0, yr, zc), (xe, yr, zc)])
+    if cut: m.bar((x0, yr + 0.02, zc), (xe, yr + 0.02, zc), 0.2, 0x5b6063, 1.0, d=0.1)
+    m.box(x0 + 0.1, x1 + 0.1, -0.2, 0.012, 1.7, 3.3, 'granite', 0, (0.86, 0.85, 0.83), skip='kb')
+    # the flight: eight steps of 17 cm between low walls, four iron rails
+    n, tr = 8, 0.32; rise = F / n; s0, s1, zf = 16.55, 25.5, z + 0.14; ze = zf + (n - 1) * tr
+    if not cut:
+        m.poly([(s0, F, zf), (s1, F, zf), (s1, 0, ze), (s0, 0, ze)], 'granite', (0, 1, 1))
+        for x, q in ((s0, -1), (s1, 1)): m.poly([(x, 0, z), (x, F, z), (x, F, zf), (x, 0, ze)], 'granite', (q, 0, 0))
+        return
+    m.box(s0, s1, F - rise, F, z, zf, 'granite', skip='kblr')
+    for i in range(1, n): m.box(s0, s1, -0.1, F - rise * i, zf + tr * (i - 1), zf + tr * i, 'granite', skip='kblr')
+    for a, b in ((s0 - 0.42, s0), (s1, s1 + 0.42)):
+        for za, zb_, y in ((z, zf + 0.9, F + 0.02), (zf + 0.9, ze + 0.1, F * 0.52)): m.box(a, b, -0.1, y, za, zb_, 'ashlar', 0, PALEST, skip='kb'); m.box(a - 0.05, b + 0.05, y, y + 0.12, za, zb_ + 0.05, 'granite', skip='k' if y < 1 else '')
+    with m.small():
+        for x in (16.95, 19.5, 22.5, 25.1):
+            p = [(x, F + 0.92, zf - 0.1), (x, F + 0.92, zf + 0.15), (x, 0.98, ze + 0.05), (x, 0.86, ze + 0.3)]
+            for a, b in zip(p, p[1:]): m.bar(a, b, 0.05)
+            m.bar((x, F, zf + 0.02), (x, F + 0.92, zf + 0.02), 0.045); m.bar((x, 0.0, ze + 0.05), (x, 0.98, ze + 0.05), 0.045)
+            if lod == 0: m.bar((x, F * 0.5, (zf + ze) / 2), (x, F * 0.5 + 0.93, (zf + ze) / 2), 0.035)
+
+
+def lb(lod):
+    m = M(lod)
+    for part in (lb_wing, lb_hall, lb_tower, lb_porch): n = tris(m); part(m); print('  ', part.__name__, tris(m) - n)
+    if lod == 0:                                                                                              # clipped yews along the foot of the wall
+        with m.small():
+            for i, (x, z, r) in enumerate(((1.2, -1.75, 0.5), (3.3, -1.7, 0.55), (5.3, -1.8, 0.48), (8.3, 1.2, 0.5), (12.3, 1.2, 0.45))): m.lathe(x, z, [(r * 0.8, -0.05), (r * 1.02, r * 0.45), (r * 0.9, r * 1.0), (r * 0.5, r * 1.4), (0, r * 1.5)], (0x2c4425, 0x34502b)[i % 2], 9)
+    return m
+
+
+# the flats: five storeys of dark brick, white bands, an arched ground floor, a white doorway
+
+AP_W, AP_D, AP_B, AP_1, AP_T, AP_P = 35.0, 13.0, 1.05, 4.55, 16.15, 0.35      # width, depth, top of the base, top of the ground floor, foot of the cornice, how far the ends stand out
+AP_F = [4.55 + 2.9 * i for i in range(4)]; AP_DOOR = 17.5
+
+
+def swin(m, x, y0, w, h, lit, z=0.0, key=True, ac=False):
+    """A white sash with a white sill and a white keystone."""
+    if m.lod == 2: win(m, x, y0, w, h, lit, z, tr=0); return
+    if m.lod == 1:
+        x0, x1, y1, ym = x - w / 2, x + w / 2, y0 + h, y0 + h / 2; zp = z - 0.1; m.reveal(x0, x1, y0, y1, 0.1, 'rbrick', col=FLR, z=z, skip='b'); m.qz(x0, x1, y0, y1, zp, CREAM)
+        for a, b in ((y0 + 0.08, ym - 0.03), (ym + 0.03, y1 - 0.08)): m.pane(x0 + 0.08, x1 - 0.08, a, b, zp + 0.025, lit)
+        m.box(x0 - 0.1, x1 + 0.1, y0 - 0.13, y0, zp, z + 0.08, CREAM, skip='kblr')
+        if key: m.qz(x - 0.1, x + 0.1, y1, y1 + 0.3, z + 0.03, CREAM)
+        return
+    zp = z - 0.16; x0, x1, y1 = x - w / 2, x + w / 2, y0 + h; ym = y0 + h * 0.5; t = 0.07; m.reveal(x0, x1, y0, y1, 0.16, 'rbrick', col=FLR, z=z, skip='b')
+    m.pane(x0 + 0.03, x1 - 0.03, y0 + 0.03, y1 - 0.03, zp, lit); m.box(x0 - 0.1, x1 + 0.1, y0 - 0.13, y0, zp, z + 0.08, CREAM, skip='kb')
+    with m.small():
+        m.frame(x0, x1, y0, y1, zp, zp + 0.1, t, CREAM, flat=True); m.frame(x0 + t, x1 - t, ym - 0.03, y1 - t, zp, zp + 0.075, 0.045, CREAM, flat=True); m.frame(x0 + t, x1 - t, y0 + t, ym + 0.02, zp, zp + 0.04, 0.045, CREAM, flat=True)
+        if key: keystone(m, x, y1, z)
+        if ac: m.box(x - 0.3, x + 0.3, y0 + 0.02, y0 + 0.42, zp, z + 0.32, 0xc9c7bf, 1.0, skip='k'); m.cellz(x - 0.27, x + 0.27, y0 + 0.06, y0 + 0.38, z + 0.325, 'louvre', 1.0)
+
+
+def keystone(m, x, y, z):
+    m.poly([(x - 0.075, y - 0.02, z + 0.06), (x + 0.075, y - 0.02, z + 0.06), (x + 0.12, y + 0.32, z + 0.06), (x - 0.12, y + 0.32, z + 0.06)], CREAM, (0, 0, 1))
+    if m.lod == 0:
+        for k in (-1, 1): m.poly([(x + k * 0.075, y - 0.02, z), (x + k * 0.075, y - 0.02, z + 0.06), (x + k * 0.12, y + 0.32, z + 0.06), (x + k * 0.12, y + 0.32, z)], CREAM, (k, 0, 0))
+
+
+def ap_side(m, x0, x1, xs, small, z, seed, door=None, plain=False, pad=(0, 0)):
+    """One length of wall in its frame. xs: middles of the full windows; small: of the narrow ones; door: the middle of the white doorway."""
+    lod = m.lod; cut = lod < 2; r, y0, ys = 0.6, 1.85, 3.2; lit = lambda x, f: rnd(seed, x, f) < 0.4; clear = lambda x, d: door is None or abs(x - door) > d
+    up = [(x - w / 2, x + w / 2, f + 0.75, f + 0.75 + h) for f in AP_F for l, w, h in ((xs, 1.12, 1.72), (small, 0.62, 1.2)) for x in l]
+    g = [(x - 0.56, x + 0.56, 1.95, 3.65) for x in xs] if plain else [(x - r, x + r, y0, ys + r) for x in xs if clear(x, 1.6)]
+    s = [(x - 0.31, x + 0.31, 2.2, 3.4) for x in small if clear(x, 1.6)]; bw = [(x - 0.45, x + 0.45, 0.3, 0.8) for x in xs if clear(x, 1.9)]
+    m.wall(x0, x1, AP_1, AP_T + 0.2, up if cut else [], 'rbrick', z, 0, FLR); m.wall(x0, x1, AP_B, AP_1, g + s + ([(door - 1.0, door + 1.0, AP_B, 4.02)] if door else []) if cut else [], 'rbrick', z, 0, FLR); m.wall(x0 - pad[0], x1 + pad[1], -0.3, AP_B, (bw if lod == 0 else []) + ([(door - 1.0, door + 1.0, -0.3, AP_B)] if door else []) if cut else [], 'rbrick', z + 0.05, 0, tint('rbrick', 0x5a322d))
+    if cut and not plain:
+        for q in g: spandrel(m, (q[0] + q[1]) / 2, ys, r, ys + r, z, 'rbrick', FLR)
+    for q in bw:
+        if lod == 0: m.reveal(*q, 0.18, 'rbrick', col=FLR, z=z + 0.05); m.pane(*q, z - 0.1, False); m.frame(*q, z - 0.1, z - 0.06, 0.05, CREAM, flat=True)
+        elif cut: m.pane(*q, z + 0.07, False)
+    for q in up: x = (q[0] + q[1]) / 2; f = round(q[2]); big = q[1] - q[0] > 1; swin(m, x, q[2], q[1] - q[0], q[3] - q[2], lit(x, f), z, big and not plain, big and rnd(x, f, 8) > 0.9)
+    for q in g:
+        x = (q[0] + q[1]) / 2
+        if plain: swin(m, x, 1.95, 1.12, 1.7, lit(x, 0), z, False)
+        elif not cut: m.qz(x - r, x + r, y0, ys + r * 0.8, z + 0.02, CREAM); m.pane(x - r + 0.1, x + r - 0.1, y0 + 0.1, ys + r * 0.7, z + 0.05, lit(x, 0))
+        else:
+            awin(m, x, y0, ys, r, lit(x, 0), z, 0.18, 2, 'rbrick', FLR); m.box(x - r - 0.1, x + r + 0.1, y0 - 0.13, y0, z, z + 0.08, CREAM, skip='kb'); keystone(m, x, ys + r, z)
+            if lod == 0: ring(m, x, ys, r + 0.01, r + 0.24, z, z + 0.03, 'rbrick', tint('rbrick', 0x5c322c), inner=False)
+    for q in s: swin(m, (q[0] + q[1]) / 2, 2.2, 0.62, 1.2, lit(q[0], 1), z, False)
+    if cut and not plain:
+        for f in AP_F[1:3]:                                                                                   # pale panels between the pairs, two floors up
+            for a, b in zip(xs, xs[1:]):
+                if 2.6 < b - a < 3.4: m.box((a + b) / 2 - 0.42, (a + b) / 2 + 0.42, f + 0.02, f + 0.4, z, z + 0.04, 'stone', col=tint('stone', 0xb8b0a2), skip='k')
+
+
+def ap_bands(m, path):
+    """The white courses and the cornice, along the front and round both ends."""
+    i = path.index((7.1, 0)) + 1; low = [path[:i] + [(AP_DOOR - 1.3, 0)], [(AP_DOOR + 1.3, 0)] + path[i:]]
+    if m.lod == 2:
+        for y, h, o, P in ((AP_B - 0.12, 0.3, 0.12, low), (AP_1 - 0.3, 0.32, 0.1, [path])):
+            for q in P: m.sweep(q, [(0, y), (o, y), (o, y + h), (0, y + h)], CREAM)
+        m.sweep(path, [(0, AP_T), (0.62, AP_T + 0.5), (0.68, AP_T + 0.95), (0, AP_T + 1.0)], CREAM); return
+    n = m.lod == 0; y = AP_F[3] + 0.28; T = AP_T
+    for q in low: m.sweep(q, [(0.05, AP_B - 0.12), (0.12, AP_B - 0.1), (0.12, AP_B + 0.1), (0, AP_B + 0.18)], CREAM)
+    m.sweep(path, [(0, y), (0.05, y), (0.05, y + 0.14), (0, y + 0.16)], CREAM)
+    m.sweep(path, [(0, AP_1 - 0.34), (0.05, AP_1 - 0.34), (0.05, AP_1 - 0.12), (0.12, AP_1 - 0.08), (0.12, AP_1 + 0.02), (0, AP_1 + 0.06)] if n else [(0, AP_1 - 0.34), (0.08, AP_1 - 0.3), (0.12, AP_1), (0, AP_1 + 0.06)], CREAM)
+    C = [(0, T), (0.05, T), (0.05, T + 0.24), (0.1, T + 0.28), (0.1, T + 0.48), (0.5, T + 0.52), (0.5, T + 0.7), (0.56, T + 0.74), (0.66, T + 0.92), (0.68, T + 0.98), (0, T + 1.06)] if n else [(0, T), (0.07, T + 0.04), (0.1, T + 0.48), (0.5, T + 0.52), (0.68, T + 0.95), (0, T + 1.05)]
+    R = [CREAM] * (len(C) - 1); R[3 if n else 1] = ('dentil', tint('dentil', 0x857f74)); m.sweep(path, C, R)
+
+
+def ap(lod):
+    m = M(lod); cut = lod < 2; P = AP_P; e0, e1 = 7.1, 27.9; T = AP_T + 1.0; pr = T + 0.45
+    ap_side(m, 0, e0, (1.9, 5.2), (3.55,), P, 1, pad=(0.05, 0.05)); ap_side(m, e0, e1, (8.8, 11.75, 14.7, AP_DOOR, 20.3, 23.25, 26.2), (10.28, 13.2, 21.8, 24.7), 0.0, 2, door=AP_DOOR); ap_side(m, e1, AP_W, (29.8, 33.1), (31.45,), P, 3, pad=(0.05, 0.05))
+    for x, k in ((e0, 1), (e1, -1)): m.poly([(x, -0.3, 0), (x, -0.3, P), (x, T, P), (x, T, 0)], 'rbrick', (k, 0, 0), None, 0, FLR)
+    front = [(0, -AP_D), (0, P), (e0, P), (e0, 0), (e1, 0), (e1, P), (AP_W, P), (AP_W, -AP_D)]; ap_bands(m, front)
+    with m.at(turn(0, 0, -AP_D, -90)): ap_side(m, 0, AP_D + P, (2.0, 4.9, 8.4, 11.3), (6.65,), 0, 4, pad=(0.05, 0.05))
+    with m.at(turn(AP_W, 0, 0, 90)): ap_side(m, -P, AP_D, (2.0, 4.9, 8.4, 11.3), (6.65,), 0, 5, pad=(0.05, 0.05))
+    with m.at(turn(AP_W, 0, -AP_D, 180)):
+        m.lod = max(lod, 1); ap_side(m, 0, AP_W, (2.2, 5.0, 8.6, 11.4, 23.6, 26.4, 30.0, 32.8), (14.6, 20.4), 0, 6, plain=True, pad=(0.05, 0.05)); m.lod = lod
+        if cut:                                                                                               # the back stair: its landings' windows fall between the floors; one door
+            for i in range(4): m.pane(16.9, 18.1, 3.5 + 2.9 * i, 5.2 + 2.9 * i, 0.03, i % 2 == 0); m.frame(16.84, 18.16, 3.44 + 2.9 * i, 5.26 + 2.9 * i, 0, 0.05, 0.07, CREAM, flat=True)
+            m.box(16.9, 18.1, 0.05, 2.25, 0.05, 0.09, 0x4a5053, 1.0, skip='k'); m.box(16.6, 18.4, 2.5, 2.62, 0, 0.95, 0x3a3d3f, 1.0, skip='k'); m.box(16.6, 18.4, -0.1, 0.1, 0.05, 1.0, 'granite', skip='kb')
+            for x in (0.5, 14.0, 21.2, AP_W - 0.5): m.bar((x, 0.1, 0.12), (x, T, 0.12), 0.11, 0x5a4a42)
+    # the parapet and the roof behind it
+    B_ = [('rbrick', FLR), 'granite', ('rbrick', FLR)]; m.sweep(front, [(0, T), (0, pr), (-0.32, pr), (-0.32, T - 0.35)], B_, cap=True); m.sweep([(AP_W, -AP_D), (0, -AP_D)], [(0, AP_T + 0.2), (0, pr), (-0.32, pr), (-0.32, T - 0.35)], B_)
+    flat_roof(m, 0.2, AP_W - 0.2, -AP_D + 0.2, 0.0, T - 0.3, *((8, 3) if cut else (1, 1)))
+    m.box(15.5, 19.5, T - 0.3, T + 2.4, -11.3, -7.3, 'rbrick', 0, FLR, skip='b')
+    if cut: m.box(15.35, 19.65, T + 2.4, T + 2.55, -11.45, -7.15, 'granite', skip=''); m.qz(17.0, 18.0, T - 0.2, T + 1.8, -7.27, 0x4a5053, 1.0)
+    for x in (5.2, 29.6): m.box(x - 0.5, x + 0.5, T - 0.3, T + 2.2, -9.9, -9.1, 'rbrick', 0, FLR, skip='b')
+    if cut:
+        with m.small():
+            for x, z, w, h in ((10, -5.5, 1.6, 1.0), (24.5, -4.8, 1.3, 0.9), (22.2, -8.8, 0.9, 0.7)): m.box(x - w / 2, x + w / 2, T - 0.15, T - 0.15 + h, z - w / 2, z + w / 2, 0xaeb0ad, 1.0, skip='b'); m.cellz(x - w * 0.42, x + w * 0.42, T - 0.05, T - 0.25 + h, z + w / 2 + 0.012, 'louvre', 1.0)
+    ap_door(m); c = AP_DOOR; m.box(c - 1.6, c + 1.6, -0.2, 0.012, 0.3, 1.7, 'granite', 0, (0.8, 0.79, 0.77), skip='kb'); return m
+
+
+def ap_door(m):
+    """A white doorway as tall as the ground floor: two flat columns, a bracketed shelf, glass doors under a clear transom; the name on the frieze."""
+    c = AP_DOOR; lod = m.lod
+    if lod == 2: m.box(c - 1.75, c + 1.75, 0, 5.0, 0, 0.5, CREAM, skip='kb'); m.qz(c - 0.9, c + 0.9, 0.16, 2.6, 0.52, 0x3a2c24); m.pane(c - 0.85, c + 0.85, 2.75, 3.85, 0.53, True); return
+    zz = 0.42; yb, yt = 4.02, 4.95; m.box(c - 1.3, c + 1.3, -0.2, 0.16, -0.5, 0.95, 'granite', skip='kb'); m.box(c - 1.6, c + 1.6, -0.2, 0.06, 0.95, 1.35, 'granite', skip='kb')
+    for k in (-1, 1):
+        a, b = sorted((c + k * 1.0, c + k * 1.62)); m.box(a, b, 0.0, 0.5, 0, zz + 0.05, CREAM, skip='kb'); m.box(a + 0.04, b - 0.04, 0.5, yb - 0.3, 0, zz, CREAM, skip='kbt'); m.box(a - 0.03, b + 0.03, yb - 0.3, yb, 0, zz + 0.06, CREAM, skip='k')
+        if lod == 0: m.frame(a + 0.14, b - 0.14, 0.7, yb - 0.5, zz, zz + 0.02, 0.05, CREAM, 0, flat=True); m.box(a + 0.12, b - 0.12, yt - 0.33, yt, zz, zz + 0.4, CREAM, skip='kt')
+        m.poly([(c + k * 1.0, 0.16, -0.45), (c + k * 1.0, 0.16, zz), (c + k * 1.0, yb, zz), (c + k * 1.0, yb, -0.45)], CREAM, (-k, 0, 0))
+    m.box(c - 1.7, c + 1.7, yb, yt - 0.02, 0, zz + 0.02, CREAM, skip='k'); m.box(c - 1.95, c + 1.95, yt, yt + 0.16, 0, zz + 0.5, CREAM, skip='k'); m.box(c - 2.02, c + 2.02, yt + 0.16, yt + 0.26, 0, zz + 0.58, CREAM, skip='k'); m.poly([(c - 1.0, yb, -0.45), (c + 1.0, yb, -0.45), (c + 1.0, yb, 0), (c - 1.0, yb, 0)], CREAM, (0, -1, 0))
+    text(m, 'THE BENEFIT OF THE DOUBT', 0.155, Matrix.Translation((c, 4.27, zz + 0.022)), 0x2b3b33, 1.0, extrude=0.0, res=1, font='georgiab.ttf', space=1.0)
+    curtain(m, c - 1.0, c + 1.0, 2, (0.16, 2.75, yb), -0.4, lambda i, j: True, 0x4a3224)
+    with m.at(Matrix.Translation((0, 0.16, 0))): doors(m, c, 1.7, 2.3, -0.4, 0x4a3224, pull=0xa8873f)
+    with m.small(): m.bar((c, yb, 0.1), (c, yb - 0.22, 0.1), 0.03); m.ball(c, yb - 0.36, 0.1, 0.15, LAMP, 0.92, n=10 if lod == 0 else 6)
+
+
+# the fire station: a square tower under a green pyramid, five white doors in pale block, a green porch roof, a shop at the far end
+
+FS_W, FS_D, FS_TW, FS_H1, FS_L1 = 37.8, 21.0, 5.0, 23.6, 28.35            # width, depth, the tower's right edge, the engine hall's, the entrance link's
+FS_BAY = [6.86 + 3.72 * i for i in range(5)]; FS_DOOR = 26.0; FS_SHOP = 31.3
+FS_TOP = [(5.0, 8.7, 9.0), (8.7, 12.4, 9.7), (12.4, 16.2, 10.35), (16.2, 19.9, 9.7), (19.9, 23.6, 9.0)]
+
+
+def fs_tower(m):
+    lod = m.lod; cut = lod < 2; w, H = FS_TW, 14.6; h = w / 2; n = (24, 12, 8)[lod]; R, cy = 1.12, 12.0; e = h + 0.85; y, yp = H - 0.05, H + 3.5; EDGE = 0x35604c
+    with m.at(Matrix.Translation((h, 0, 0.4 - h))):
+        for k in range(4):
+            with m.at(turn(0, 0, 0, 90 * k) @ Matrix.Translation((0, 0, h))):
+                m.wall(-h, h, -0.3, H, [], 'rbrick', 0, 0, STR)
+                for y0, y1 in (((-0.3, 0.75),) if cut else ()) + ((3.15, 3.45), (6.55, 6.85), (10.1, 10.4)): m.box(-h - 0.045, h + 0.045, y0, y1, 0, 0.045, 'ashlar', 0, BLOCK, skip='klr' if cut else 'klrtb')
+                m.poly([(a, b, 0.03) for a, b in apts(0, cy, R, n, 0, 360)[:-1]], GLASS, (0, 0, 1), None, 0.7 if k in (0, 3) else 0.2); ring(m, 0, cy, R - 0.12, R + 0.1, 0, 0.09, CREAM, n=n, a0=0, a1=360)
+                if not cut: continue
+                m.box(-0.11, 0.11, cy - R, cy + R, 0.03, 0.1, CREAM, skip='ktb'); m.box(-R, R, cy - 0.11, cy + 0.11, 0.03, 0.102, CREAM, skip='klr'); m.box(-h - 0.08, h + 0.08, H - 0.35, H, 0, 0.08, CREAM, skip='klrt')
+                if k == 0:
+                    for x in (-1.0, 1.0): m.pane(x - 0.4, x + 0.4, 4.2, 5.7, 0.03, x > 0); m.frame(x - 0.47, x + 0.47, 4.13, 5.77, 0, 0.06, 0.08, CREAM, flat=True); m.qz(x - 0.4, x + 0.4, 4.92, 4.98, 0.04, CREAM)
+        for k in range(4):
+            with m.at(turn(0, 0, 0, 90 * k)):
+                slope(m, [(-e, y, e), (e, y, e), (0, yp, 0)], 'zinc', 1.0, tint('zinc', PINE)); m.qz(-e, e, y - 0.24, y, e, EDGE, 1.0); m.poly([(-e, y - 0.24, e), (e, y - 0.24, e), (0, y - 0.24, 0)], CREAM, (0, -1, 0))
+                if lod == 0:
+                    with m.small():
+                        m.bar((e, y + 0.02, e), (0, yp + 0.02, 0), 0.09, EDGE)
+                        for i in range(1, 14): x = -e + e * i / 7; m.bar((x, y + 0.015, e), (x, y + (yp - y) * (1 - abs(x) / e), abs(x) + 0.02), 0.035, 0x4a7c64)
+        if cut: m.lathe(0, 0, [(0.12, yp - 0.08), (0.05, yp + 0.15), (0.03, yp + 1.3), (0, yp + 1.35)], EDGE, 6, a=1.0)
+
+
+def fs_hall(m):
+    """The engine hall: five doors under flat arches, pale block round them that steps up to the windows, dark letters under a stepped parapet."""
+    lod = m.lod; cut = lod < 2; a, b = FS_TW, FS_H1; h, w, ys, rise = 9.0, 2.86, 3.7, 0.42; yb = 4.75; n = (10, 5, 2)[lod]
+    holes = [(c - w / 2, c + w / 2, 0.0, ys + rise) for c in FS_BAY]; ups = [(c - 0.86, c + 0.86, 5.72, 7.15) for c in FS_BAY]
+    m.wall(a, b, 0 if cut else -0.3, yb, holes if cut else [], 'ashlar', 0.05, 0, BLOCK); m.wall(a, b, yb, h, ups if cut else [], 'rbrick', 0, 0, STR)
+    if cut: m.poly([(a, yb, 0), (b, yb, 0), (b, yb, 0.05), (a, yb, 0.05)], 'ashlar', (0, 1, 0), None, 0, BLOCK)
+    for i, c in enumerate(FS_BAY):
+        p = [(c - w / 2 + w * j / n, ys + rise * (1 - (2 * j / n - 1) ** 2)) for j in range(n + 1)]
+        if cut:
+            for (xa, ya), (xb, y2) in zip(p, p[1:]): m.poly([(xa, ya, 0.05), (xb, y2, 0.05), (xb, ys + rise, 0.05), (xa, ys + rise, 0.05)], 'ashlar', (0, 0, 1), None, 0, BLOCK); m.poly([(xa, ya, 0.05), (xb, y2, 0.05), (xb, y2, -0.4), (xa, ya, -0.4)], 'ashlar', (0, -1, 0), None, 0, BLOCK)
+            m.reveal(c - w / 2, c + w / 2, 0, ys, 0.45, 'ashlar', col=BLOCK, z=0.05, skip='tb')
+            for y0, y1, q in ((yb, 5.12, 1.5), (5.12, 5.5, 1.2), (5.5, 5.72, 0.95)): m.box(c - q, c + q, y0, y1, 0, 0.05, 'ashlar', 0, BLOCK, skip='kb')      # the block steps up to the sill
+            hwin(m, *ups[i], 0.18, (0.5,), rnd(i, 61) > 0.45, (6.45,), z=0.0, col=CREAM, rv='stone', rc=REV, sill=False)
+            if lod == 0: m.outframe(*ups[i], 0, 0.05, 0.1, CREAM)
+        else: m.qz(c - 0.95, c + 0.95, 5.6, 7.2, 0.03, CREAM); m.pane(c - 0.8, c + 0.8, 5.75, 7.1, 0.06, i % 2 == 0)
+        fs_door(m, c, w, ys, p, i)
+    for y in (7.62, 8.62): m.box(a, b, y, y + 0.12, 0, 0.04 if cut else 0.02, 'ashlar', 0, BLOCK, skip='klr' if cut else 'klrtb')
+    if cut: text(m, 'FIRE & MILD RESCUE', 0.56, Matrix.Translation(((a + b) / 2, 7.9, 0.03)), CREAM, 1.0, extrude=0.05 if lod == 0 else 0.0, res=1 if lod == 0 else 0, font='georgiab.ttf', space=1.25)
+    for i, (x0, x1, t) in enumerate(FS_TOP):                                                                  # the parapet in five steps
+        m.wall(x0, x1, h - 0.02, t, [], 'rbrick', 0, 0, STR); m.box(x0, x1, h - 0.8, t, -0.35, -0.34, 'rbrick', 0, STR, skip='flrtb'); m.box(x0 - (0.08 if i in (1, 2) else 0), x1 + (0.08 if i in (2, 3) else 0), t, t + 0.14, -0.42, 0.08, 'ashlar', 0, BLOCK, skip='')
+        for x, k, on in ((x0, -1, i in (1, 2)), (x1, 1, i in (2, 3))):
+            if on: m.poly([(x, h - 0.5, -0.35), (x, h - 0.5, 0), (x, t, 0), (x, t, -0.35)], 'rbrick', (k, 0, 0), None, 0, STR)
+    if cut:
+        m.box(13.8, 14.8, 9.05, 10.0, 0, 0.05, 'ashlar', 0, BLOCK, skip='k')
+        for i, x in enumerate((5.3, *[c + 1.86 for c in FS_BAY[:4]], 23.3)):                                  # a lamp on each pier and posts beside each door
+            fs_lamp(m, x, 5.65)
+            with m.small():
+                for q in (0.12,) if i == 0 else (-0.12,) if i == 5 else (-0.25, 0.25): m.lathe(x + q, 0.5, [(0.09, -0.1), (0.09, 0.95), (0.05, 1.02), (0, 1.03)], 0x3b4a42, 8 if lod == 0 else 5, a=1.0)
+    # the roof, the sides that show and the back
+    y = 8.6; flat_roof(m, a, b, -FS_D, -0.35, y, *((5, 5) if cut else (1, 1))); cap = lambda L0, L1: m.box(L0, L1, h, h + 0.12, -0.36, 0.05, 'ashlar', 0, BLOCK, skip='')
+    with m.at(turn(a, 0, -FS_D, -90)): 
+        S = [(1.6 + 3.7 * i, 3.3 + 3.7 * i, 5.5, 7.1) for i in range(4)]; m.wall(0, FS_D - 0.35, -0.3, h, S if cut else [], 'rbrick', 0, 0, STR); cap(0, FS_D - 4.6)
+        for i, q in enumerate(S):
+            hwin(m, *q, 0.18, (0.5,), i == 2, (), z=0, col=CREAM, rv='stone', rc=REV, sill=False)
+            if cut: m.box(q[0] - 0.1, q[1] + 0.1, q[2] - 0.17, q[2], 0, 0.08, 'ashlar', 0, BLOCK, skip='k'); m.box(q[0] - 0.12, q[1] + 0.12, q[3], q[3] + 0.24, 0, 0.04, 'ashlar', 0, BLOCK, skip='k')
+        if cut: m.box(0, FS_D - 5, 4.6, 4.75, 0, 0.04, 'ashlar', 0, BLOCK, skip='k')
+    with m.at(turn(b, 0, 0, 90)): m.wall(0, FS_D, 0, h, [], 'rbrick', 0, 0, STR); cap(0.4, FS_D)
+    for x, k, d in ((a, 1, -4.6), (b, -1, -0.35)): m.poly([(x + k * 0.35, y, -FS_D), (x + k * 0.35, y, d), (x + k * 0.35, h, d), (x + k * 0.35, h, -FS_D)], 'rbrick', (k, 0, 0), None, 0, STR)
+    with m.at(turn(b, 0, -FS_D, 180)):
+        m.wall(0, b - a, -0.3, h, [], 'rbrick', 0, 0, STR); cap(0, b - a)
+        for i in range(3):
+            c = 3.2 + 6.1 * i; m.box(c - 1.6, c + 1.6, 0, 4.0, 0, 0.03, CREAM, 1.0, skip='kb')
+            if cut:
+                m.pane(c - 1.3, c + 1.3, 1.7, 2.3, 0.04, False)
+                for j in range(1, 5): m.qz(c - 1.6, c + 1.6, 0.8 * j - 0.02, 0.8 * j + 0.02, 0.036, 0xb8b4a8)
+            for q in (-1.1, 1.1): m.pane(c + q - 0.55, c + q + 0.55, 5.6, 7.0, 0.03, i == 1); m.frame(c + q - 0.62, c + q + 0.62, 5.53, 7.07, 0, 0.05, 0.08, CREAM, flat=True) if cut else None
+    if cut:
+        with m.small():
+            for x, z, w_, h_ in ((9, -9, 2.2, 1.3), (17, -12, 2.6, 1.4), (12, -16, 1.4, 1.0)): m.box(x - w_ / 2, x + w_ / 2, y + 0.1, y + 0.1 + h_, z - w_ / 2, z + w_ / 2, 0xaeb0ad, 1.0, skip='b'); m.cellz(x - w_ * 0.42, x + w_ * 0.42, y + 0.2, y + h_, z + w_ / 2 + 0.012, 'louvre', 1.0)
+            m.bar((20.5, y, -14), (20.5, y + 6.5, -14), 0.05, 0x8a8d8c)                                      # the radio mast
+            for h2, q in ((5.6, 0.7), (5.0, 0.5), (4.4, 0.35)): m.bar((20.5 - q, y + h2, -14), (20.5 + q, y + h2, -14), 0.03, 0x8a8d8c)
+
+
+def fs_door(m, c, w, ys, head, i):
+    """A white sectional door with two rows of glass across it."""
+    z = -0.38 if m.lod < 2 else 0.08; a, b = c - w / 2, c + w / 2; lit = i in (1, 2, 4); W = 0xe9e8e2
+    if m.lod == 2: m.qz(a, b, 0, ys + 0.3, z, W, 1.0); m.pane(a + 0.12, b - 0.12, 1.55, 2.5, z + 0.03, lit); return
+    m.poly([(a, 0, z), (b, 0, z)] + [(x, y, z) for x, y in head[::-1]], W, (0, 0, 1), None, 1.0)
+    if m.lod == 0:
+        for y in (0.52, 1.02, 2.98, 3.44): m.box(a, b, y - 0.012, y + 0.012, z, z + 0.012, 0xb9b8b2, 1.0, skip='klr')
+        text(m, str(i + 1), 0.3, Matrix.Translation((c, 3.06, z + 0.012)), 0x7a2a22, 1.0, extrude=0, res=1, font='georgiab.ttf')
+    n = 5 if m.lod == 0 else 4; q = (w - 0.24) / n
+    for y0, y1 in ((1.52, 1.98), (2.04, 2.5)):
+        for j in range(n): m.pane(a + 0.15 + q * j, a + 0.09 + q * (j + 1), y0, y1, z + 0.014, lit)
+    with m.small(): m.box(a, b, -0.02, 0.07, z, z + 0.04, BLACK, skip='kblr'); m.box(c - 0.12, c + 0.12, 0.62, 0.68, z, z + 0.05, 0x8a8d8c, 1.0, skip='k')
+
+
+def fs_lamp(m, x, y):
+    """A dark bracket with a bell of glass."""
+    n = 8 if m.lod == 0 else 5
+    with m.small(): m.box(x - 0.07, x + 0.07, y - 0.1, y + 0.55, 0.0, 0.05, IRON, 1.0, skip='k'); m.bar((x, y + 0.45, 0.04), (x, y + 0.52, 0.32), 0.035); m.lathe(x, 0.32, [(0.13, y + 0.1), (0.17, y + 0.3), (0.05, y + 0.45), (0, y + 0.52)], IRON, n, a=1.0); m.ball(x, y + 0.08, 0.32, 0.12, LAMP, 0.92, n=n)
+
+
+def fs_link(m):
+    """The way in for people: a plain set-back wall, glass doors under a green tin roof on two posts, and the flag."""
+    lod = m.lod; cut = lod < 2; a, b, z, h = FS_H1, FS_L1, -2.4, 8.3; col = tint('stone', 0x9b927f); c = FS_DOOR; up = (a + 1.3, a + 3.4, 5.4, 7.1); g = (a + 0.9, b - 0.9, 0.0, 2.9); DG = 0x3a4a42; EDGE = 0x35604c
+    m.wall(a, b, -0.3, h, [up, g] if cut else [], 'stone', z, 0, col); m.box(a, b, h, h + 0.14, z - 0.36, z + 0.05, 0x5a5f58, 1.0, skip='')
+    if cut: hwin(m, *up, 0.16, (0.5,), True, (), z=z, col=FRAME, rv='stone', rc=col, sill=False); m.reveal(*g, 0.2, 'stone', col=col, z=z, skip='b'); curtain(m, g[0], g[1], 3, (0.0, 2.35, 2.9), z - 0.2, lambda i, j: True, DG); doors(m, c, 1.7, 2.2, z - 0.2, DG); m.poly([(a, 0.02, z - 0.2), (b, 0.02, z - 0.2), (b, 0.02, 0.6), (a, 0.02, 0.6)], 'granite', (0, 1, 0))
+    else: m.pane(g[0], g[1], 0.1, 2.8, z + 0.03, True); m.pane(*up, z + 0.03, True)
+    zf, yf, yb = 0.75, 3.15, 4.75; x0, x1 = a - 0.25, b - 0.05
+    slope(m, [(x0, yf, zf), (x1, yf, zf), (x1, yb, z), (x0, yb, z)], 'zinc', 1.0, tint('zinc', PINE)); slope(m, [(x0, yf - 0.2, zf), (x1, yf - 0.2, zf), (x1, yb - 0.2, z), (x0, yb - 0.2, z)], CREAM, down=True); m.qz(x0, x1, yf - 0.2, yf, zf, EDGE, 1.0)
+    for x, k in ((x0, -1), (x1, 1)): m.poly([(x, yf - 0.2, zf), (x, yf, zf), (x, yb, z), (x, yb - 0.2, z)], EDGE, (k, 0, 0), None, 1.0)
+    for x in (a + 0.25, b - 0.4): m.box(x - 0.13, x + 0.13, 0, yf - 0.1, 0.4, 0.66, 'rbrick', 0, STR, skip='tb')
+    if lod == 0:
+        with m.small():
+            for i in range(12): x = x0 + (x1 - x0) * i / 11; m.bar((x, yf + 0.015, zf), (x, yb + 0.015, z), 0.035, 0x4a7c64)
+    if cut: m.box(c - 0.9, c + 0.9, yf - 0.32, yf - 0.2, 0.1, 0.35, LAMP, 0.92, skip='t')
+    flat_roof(m, a, b, -FS_D, z - 0.3, h - 0.3, *((1, 3) if cut else (1, 1)))
+    with m.at(turn(b, 0, -FS_D, 180)): m.wall(0, b - a, -0.3, h, [], 'stone', 0, 0, col); m.box(0, b - a, h, h + 0.14, -0.36, 0.05, 0x5a5f58, 1.0, skip='')
+    x, zz = b - 0.7, z - 1.4; m.lathe(x, zz, [(0.07, h - 0.3), (0.035, h + 7.0)], 0xd8d8d4, (8, 5, 3)[lod], a=1.0)                                # the flag
+    if cut: m.ball(x, h + 7.06, zz, 0.09, 0xb8913f, 1.0, n=6)
+    k = (7, 4, 1)[lod]; F = lambda t: (x - 0.04 - 1.85 * t, 0.16 * sin(t * 5.0) * t, zz + 0.32 * sin(t * 6.2) * (0.3 + t))
+    for i in range(k):
+        t0, t1 = i / k, (i + 1) / k; (xa, ya, za), (xb, yc, zb) = F(t0), F(t1); y0, y1 = h + 5.7, h + 6.85
+        m.cell((xb, y0 - yc, zb), (xa, y0 - ya, za), (xa, y1 - ya, za), (xb, y1 - yc, zb), 'flag', 0.0, crop=(1 - t1, 1 - t0, 0, 1)); m.cell((xa, y0 - ya, za - 0.004), (xb, y0 - yc, zb - 0.004), (xb, y1 - yc, zb - 0.004), (xa, y1 - ya, za - 0.004), 'flag', 0.0, crop=(t0, t1, 0, 1))
+
+
+def fs_shop(m):
+    """The far end: a two-storey brick shop, its board and its door where the town's list has them."""
+    lod = m.lod; cut = lod < 2; a, b, h, HS = FS_L1, FS_W, 8.9, 4.35; d0, d1 = FS_SHOP - 0.95, FS_SHOP + 0.95; g0, g1 = a + 0.55, b - 0.55; ups = [(a + 0.9 + 2.85 * i, a + 2.75 + 2.85 * i, 5.45, 7.2) for i in range(3)]; DK = 0x2c3a40
+    m.wall(a, b, HS, h, ups if cut else [], 'rbrick', 0, 0, STR); m.wall(a, b, -0.3, HS, [(g0, g1, 0.0, 3.05)] if cut else [], 'rbrick', 0, 0, STR); course = lambda x0, x1, y0, y1, o: m.box(x0, x1, y0, y1, 0, o, 'ashlar', 0, BLOCK, skip='k')
+    if cut:
+        m.reveal(g0, g1, 0, 3.05, 0.3, 'rbrick', col=STR, skip='b'); m.poly([(g0, 0.03, -0.3), (g1, 0.03, -0.3), (g1, 0.03, 0.05), (g0, 0.03, 0.05)], 'granite', (0, 1, 0))
+        for x0, x1, n in ((g0, d0, 1), (d1, g1, 2)): m.box(x0, x1, 0, 0.5, -0.3, -0.16, DK, 1.0, skip='kb'); curtain(m, x0, x1, n, (0.5, 2.4, 3.05), -0.27, lambda i, j: j > 0 or n > 1, DK)
+        curtain(m, d0, d1, 1, (2.4, 3.05), -0.27, lambda i, j: True, DK); m.qz(d0, d1, 0, 2.4, -0.3, DK, 1.0); doors(m, FS_SHOP, 1.7, 2.25, -0.3, DK)
+        m.box(a + 0.35, b - 0.35, 3.05, 4.3, 0, 0.07, DK, 1.0, skip='k'); course(a + 0.25, b - 0.25, 4.3, 4.45, 0.22); course(a, b, 7.62, 7.74, 0.04)
+        for i, q in enumerate(ups): hwin(m, *q, 0.18, (0.5,), rnd(i, 71) > 0.5, (6.4,), z=0, col=CREAM, rv='stone', rc=REV, sill=False); course(q[0] - 0.1, q[1] + 0.1, q[2] - 0.17, q[2], 0.08); course(q[0] - 0.12, q[1] + 0.12, q[3], q[3] + 0.24, 0.04)
+        fs_lamp(m, a + 0.3, 4.75); fs_lamp(m, b - 0.3, 4.75)
+    else:
+        m.pane(g0, g1, 0.5, 3.0, 0.03, True); m.qz(a + 0.35, b - 0.35, 3.05, 4.3, 0.03, DK)
+        for q in ups: m.qz(q[0] - 0.08, q[1] + 0.08, q[2] - 0.08, q[3] + 0.08, 0.03, CREAM); m.pane(*q, 0.06, q[0] > 31)
+    with m.at(turn(b, 0, 0, 90)):
+        S = [(2.2 + 4.6 * i, 3.9 + 4.6 * i, y, y + 1.7) for i in range(4) for y in (1.5, 5.45)]; m.wall(0, FS_D, -0.3, h, S if cut else [], 'rbrick', 0, 0, STR)
+        for i, q in enumerate(S): hwin(m, *q, 0.18, (0.5,), rnd(i, 72) > 0.6, (), z=0, col=CREAM, rv='stone', rc=REV, sill=False); course(q[0] - 0.1, q[1] + 0.1, q[2] - 0.17, q[2], 0.08) if cut else None
+    with m.at(turn(a, 0, -FS_D, -90)): m.wall(0, FS_D, 0, h, [], 'rbrick', 0, 0, STR)
+    pr = h + 0.55
+    with m.at(turn(b, 0, -FS_D, 180)):
+        m.wall(0, b - a, -0.3, pr, [], 'rbrick', 0, 0, STR); m.box(1.2, 2.3, 0, 2.2, 0, 0.04, 0x4a5053, 1.0, skip='kb'); m.box(0, b - a, pr, pr + 0.14, -0.38, 0.06, 'ashlar', 0, BLOCK, skip='')
+        for x in (3.4, 6.2):
+            for y in (1.5, 5.45): m.pane(x, x + 1.5, y, y + 1.6, 0.03, y > 5 and x > 5); m.frame(x - 0.07, x + 1.57, y - 0.07, y + 1.67, 0, 0.05, 0.08, CREAM, flat=True) if cut else None
+    B_, S_ = ('rbrick', STR), ('ashlar', BLOCK); m.sweep([(a, -FS_D), (a, 0), (b, 0), (b, -FS_D)], [(0, h - 0.02), (0, pr), (0.06, pr), (0.06, pr + 0.14), (-0.38, pr + 0.14), (-0.38, h - 0.3)] if cut else [(0, h - 0.02), (0, pr + 0.14), (-0.38, pr + 0.14), (-0.38, h - 0.3)], [B_, S_, S_, S_, B_] if cut else [B_, S_, B_])
+    flat_roof(m, a + 0.3, b - 0.3, -FS_D + 0.3, -0.3, h - 0.1, *((2, 4) if cut else (1, 1)))
+    if cut:
+        with m.small(): m.box(32, 33.8, h, h + 1.2, -9, -7.4, 0xaeb0ad, 1.0, skip='b'); m.box(34.5, 35.3, h, h + 2.0, -14, -13.2, 'rbrick', 0, STR, skip='b')
+
+
+def fs(lod):
+    m = M(lod)
+    for part in (fs_tower, fs_hall, fs_link, fs_shop): n = tris(m); part(m); print('  ', part.__name__, tris(m) - n)
+    m.box(0, FS_W, -0.2, 0.012, -0.4, 2.2, 'granite', 0, (0.78, 0.77, 0.75), skip='kb'); return m
+
+
+PLAN['lb'] = [(0, 15.8, 2.6, 13.0), (6.4, 15.8, 0, 11), (15.8, 26, 0.5, 8.3)]; PLAN['ap'] = [(0, AP_W, 0, AP_D)]; PLAN['fs'] = [(0, 5, -0.4, 4.6), (5, 23.6, 0, 21), (23.6, 28.35, 2.4, 21), (28.35, 37.8, 0, 21)]
+
+
 def lamps():
     L = []
     for k in (-1, 1): L.append(('th', 'POINT', (20 + k * 1.72, 3.4, PVZ + 0.76), None, 110, 0.06)); L.append(('th', 'POINT', (k and (20 + k * 0.6), 4.6, 0.9), None, 16, 0.15))
@@ -723,35 +1288,47 @@ def lamps():
     for x, z in LAMPS: L.append(('sq', 'POINT', (x + 0.3, 3.8, z), None, 520, 0.06))
     L.append(('sq', 'POINT', (0, 3.5, 0), None, 190, 0.06))
     for k in (-1, 1): L.append(('sq', 'SPOT', (k * 6, 0.4, -29.2), (k * 6, 0, -31), 10, 120))
+    for x in LB_ARCH: L.append(('lb', 'POINT', (x, 4.72, -1.95), None, 70, 0.06))
+    L += [('lb', 'SPOT', (10.3, 0.2, 3.6), (10.3, 8, 0.3), 260, 70), ('lb', 'SPOT', (13.6, 0.2, 2.4), (14.65, 8.5, -1.0), 200, 55), ('lb', 'SPOT', (3.2, 0.2, -0.6), (3.2, 5, -2.6), 70, 90)]
+    L += [('ap', 'POINT', (AP_DOOR, 3.3, 0.45), None, 90, 0.08)] + [('ap', 'SPOT', (x, 0.2, 2.2), (x, 13, 0.2), 340, 60) for x in (3.55, AP_W - 3.55)]
+    for x in (5.3, *[c + 1.86 for c in FS_BAY[:4]], 23.3, FS_L1 + 0.3, FS_W - 0.3): L.append(('fs', 'POINT', (x, 5.5 if x < 24 else 4.62, 0.55), None, 46, 0.06))
+    L += [('fs', 'POINT', (FS_DOOR, 2.6, 0.2), None, 60, 0.08), ('fs', 'SPOT', (2.5, 0.2, 3.0), (2.5, 12, 0.4), 300, 50)]
     return L
 
 
 VIEWS = {'th_front': ('th', (20, 1.7, 34), (20, 8.5, 0), 26), 'th_steps': ('th', (13.0, 1.7, 10), (20.5, 4.5, 0), 24), 'th_crest': ('th', (18.0, 14.5, 9.5), (20, 18.2, 1), 40), 'th_loggia': ('th', (13.5, 1.7, 13), (20, 10.5, 0), 34), 'th_corner': ('th', (-9, 1.7, 11), (3, 6.5, -4), 24),
          'th_side': ('th', (-13, 1.7, -4), (0, 6, -13), 22), 'th_back': ('th', (56, 6, -44), (24, 7, -20), 26), 'th_wing': ('th', (33, 1.7, 9), (33, 7, 0), 24),
-         'sq_air': ('sq', (-26, 22, 38), (0, 0, 0), 28), 'sq_stage': ('sq', (7, 1.7, 14), (0, 2.4, 0), 26), 'sq_soldier': ('sq', (3.5, 1.7, 29), (0, 4.6, 21), 30), 'sq_man': ('sq', (2.0, 7.4, 26), (0, 7.9, 21), 60), 'sq_names': ('sq', (13, 1.7, -12), (17, 1.8, -20.5), 32), 'sq_lamp': ('sq', (5.5, 1.7, 9.5), (3.4, 3.0, 14.2), 34), 'sq_bench': ('sq', (-4.0, 1.5, 6.4), (-7.5, 0.4, 7.2), 30), 'sq_north': ('sq', (8, 1.7, -22), (-6, 1, -14), 24), 'sq_bed': ('sq', (-6.0, 1.4, 8.0), (-9.5, 0.3, 9.5), 30), 'sq_terrace': ('sq', (-20, 1.7, 22), (-26, 0.8, 6), 26), 'sq_rail': ('sq', (2.0, 1.7, 7.4), (0.4, 2.2, 3), 28)}
+         'sq_air': ('sq', (-26, 22, 38), (0, 0, 0), 28), 'sq_stage': ('sq', (7, 1.7, 14), (0, 2.4, 0), 26), 'sq_soldier': ('sq', (3.5, 1.7, 29), (0, 4.6, 21), 30), 'sq_man': ('sq', (2.0, 7.4, 26), (0, 7.9, 21), 60), 'sq_names': ('sq', (13, 1.7, -12), (17, 1.8, -20.5), 32), 'sq_lamp': ('sq', (5.5, 1.7, 9.5), (3.4, 3.0, 14.2), 34), 'sq_bench': ('sq', (-4.0, 1.5, 6.4), (-7.5, 0.4, 7.2), 30), 'sq_north': ('sq', (8, 1.7, -22), (-6, 1, -14), 24), 'sq_bed': ('sq', (-6.0, 1.4, 8.0), (-9.5, 0.3, 9.5), 30), 'sq_terrace': ('sq', (-20, 1.7, 22), (-26, 0.8, 6), 26), 'sq_rail': ('sq', (2.0, 1.7, 7.4), (0.4, 2.2, 3), 28),
+         'lb_street': ('lb', (30, 1.7, 14), (14.5, 5.6, -1), 22), 'lb_across': ('lb', (12, 1.7, 22), (13, 5.8, 0), 24), 'lb_steps': ('lb', (20.5, 1.7, 8), (21, 3.6, 0), 24), 'lb_porch': ('lb', (17.5, 3.0, 1.2), (22.0, 3.0, -3), 20), 'lb_tower': ('lb', (15.8, 1.7, 9), (14.0, 8.5, -1), 26), 'lb_left': ('lb', (-14, 1.7, 9), (6, 5, -4), 24), 'lb_side': ('lb', (40, 1.7, -2), (25, 5, -4), 28), 'lb_back': ('lb', (-14, 13, -34), (12, 5, -7), 26),
+         'ap_front': ('ap', (17.5, 1.7, 26), (17.5, 8, 0), 20), 'ap_corner': ('ap', (-11, 1.7, 16), (10, 8, 0), 22), 'ap_door': ('ap', (15.0, 1.7, 7.5), (17.8, 3.0, 0), 26), 'ap_top': ('ap', (8, 12, 14), (3, 15, 0), 34), 'ap_back': ('ap', (46, 12, -40), (18, 7, -8), 26),
+         'fs_front': ('fs', (18, 1.7, 27), (18, 6.5, 0), 20), 'fs_left': ('fs', (-9, 1.7, 17), (8, 7, 0), 22), 'fs_bay': ('fs', (11.5, 1.7, 9), (13.5, 4.4, 0), 24), 'fs_link': ('fs', (24.5, 1.7, 9.5), (27.5, 3.6, -1), 24), 'fs_shop': ('fs', (40, 1.7, 13), (31, 4.5, 0), 26), 'fs_tower': ('fs', (-6, 9, 17), (2, 13, -1), 32), 'fs_back': ('fs', (52, 14, -44), (20, 5, -10), 26)}
+BRICK = ('lb', 'ap', 'fs')
 
 
 def main():
     for ob in list(bpy.data.objects): bpy.data.objects.remove(ob)
     os.makedirs(OUT, exist_ok=True); os.makedirs(SHOTS, exist_ok=True); H, S, info = [], [], {}
-    for name, fn, lods in (('th', th, (0, 1, 2)), ('sq', sq, (0, 1, 2)), ('fl', fl, (0, 1)), ('sh', sh, (2,))):
+    just = next((f[7:].split(',') for f in FLAGS if f.startswith('--just=')), None)
+    for name, fn, lods in (('th', th, (0, 1, 2)), ('lb', lb, (0, 1, 2)), ('ap', ap, (0, 1, 2)), ('fs', fs, (0, 1, 2)), ('sq', sq, (0, 1, 2)), ('fl', fl, (0, 1)), ('sh', sh, (2,))):
+        if just and name not in just: continue
         for lod in lods:
-            ob = to_object(fn(lod), f'{name}_{lod}'); k = drop_hidden(ob) if name == 'th' and lod < 2 else 0; (H if name == 'th' else S).append(ob); info[ob.name] = dict(tris=sum(len(p.vertices) - 2 for p in ob.data.polygons), hidden=k)
+            ob = to_object(fn(lod), f'{name}_{lod}'); k = drop_hidden(ob) if name in ('th', *BRICK) and lod < 2 else 0; (H if name in ('th', *BRICK) else S).append(ob); info[ob.name] = dict(tris=sum(len(p.vertices) - 2 for p in ob.data.polygons), hidden=k)
             if name not in ('fl', 'sh'): vertex_ao(ob, lod < 2, 1.2 if lod < 2 else 2.5)
             print(ob.name, info[ob.name], round(time.time() - T0), flush=True)
     obs = H + S
     for ob in obs: ob.hide_set(ob.name not in ('th_0', 'sq_0')); ob.location = (0, 0, 0)
     blend = os.path.join(SHOTS, 'downtown3.blend'); bpy.ops.wm.save_as_mainfile(filepath=blend)
     for ob in obs: ob.hide_set(False)
-    if '--no-bake' not in FLAGS: bake([o for o in obs if o.name in ('th_0', 'th_1', 'sq_0', 'sq_1')], 'downtown3_o', 'downtown3_l')
+    if '--no-bake' not in FLAGS:
+        bake([o for o in obs if o.name in ('th_0', 'th_1', 'sq_0', 'sq_1')], 'downtown3_o', 'downtown3_l'); bake([o for o in obs if o.name[:2] in BRICK and o.name[-1] != '2'], 'downtown3_p', 'downtown3_k')
     if '--no-export' not in FLAGS:
         info['near'] = write_glb([o for o in obs if o.name != 'fl_1'], os.path.join(OUT, 'downtown3.glb')); info['far'] = write_glb([o for o in obs if not o.name.endswith('_0')], os.path.join(OUT, 'downtown3_far.glb'))
-        info['KB'] = {f: os.path.getsize(os.path.join(OUT, f)) // 1000 for f in ('downtown3.glb', 'downtown3_far.glb', 'downtown3_o.webp', 'downtown3_l.webp') if os.path.exists(os.path.join(OUT, f))}
+        info['KB'] = {f: os.path.getsize(os.path.join(OUT, f)) // 1000 for f in ('downtown3.glb', 'downtown3_far.glb', 'downtown3_o.webp', 'downtown3_l.webp', 'downtown3_p.webp', 'downtown3_k.webp') if os.path.exists(os.path.join(OUT, f))}
     if '--no-bake' not in FLAGS: bpy.ops.wm.save_as_mainfile(filepath=blend)
     if '--look' in FLAGS:
         views = dict(VIEWS); only = next((f[7:].split(',') for f in FLAGS if f.startswith('--only=')), None)
-        for sheet, group in (('downtown2_c.webp', 'th'), ('downtown3_c.webp', 'sq')):
-            g = {n: v for n, v in views.items() if v[0] == group and (not only or n in only)}
+        for sheet, group in (('downtown2_c.webp', ('th', *BRICK)), ('downtown3_c.webp', ('sq',))):
+            g = {n: v for n, v in views.items() if v[0] in group and (not only or n in only)}
             if not g: continue
             globals()['VIEWS'] = g; show(obs, sheet)
     print('DT3 ' + json.dumps(info))

@@ -4,7 +4,7 @@
 #
 # Writes public/models/downtown2_c.webp (colour), downtown2_n.webp (relief) and downtown2_s.webp (colour at half size, for phones). U runs round the sheet:
 # the strips tile sideways every 8 m (the hotel's panels every 7.68 m) and never up and down; the cells in the bottom rows
-# do not tile. The lower third holds what the arts center and the dorm need: two bricks, grey sheet metal, their signs. REG and CELL below are the contract with downtown2.py, which cuts every wall into bands one strip high.
+# do not tile. The lower third holds what the arts center and the dorm need: two bricks, grey sheet metal, their signs; over it lies the slate of downtown3.py's library. REG and CELL below are the contract with downtown2.py, which cuts every wall into bands one strip high.
 import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -20,6 +20,7 @@ REG = {
     'wood': (1344, 160, 0.8, 8.0),      # the canopy's underside: eight boards
     'key': (1504, 96, 0.42, 8.0),       # the key pattern band
     'dentil': (1600, 48, 0.2, 8.0),     # a row of small blocks under a cornice
+    'slate': (1984, 64, 0.9, 8.0),      # the library's roof: six courses, 32 slates round
     'roman': (2048, 320, 1.2, 8.0),     # long thin bricks, some courses standing proud: 24 courses, 25 bricks round
     'rbrick': (2368, 320, 1.2, 8.0),    # orange-red brick in running bond: 16 courses, 36 bricks round
     'zinc': (2688, 192, 1.575, 8.0),    # weathered grey sheet metal: panels half a floor high, 16 round
@@ -185,6 +186,18 @@ def zinc():
     put('zinc', c, h)
 
 
+def slate():
+    n = 64 - 2 * PAD; m = REG['slate'][2]; S = 6; r = np.random.default_rng(171); y = (np.arange(n * S) + 0.5) / (n * S) * m; x = (np.arange(N) + 0.5) / (N / 8.0)
+    g, big = noise(n * S, N, 1.1, 172), noise(n * S, N, 2.4, 173); c = np.zeros((n * S, N, 3)); h = np.zeros((n * S, N))
+    pal = [srgb(96, 100, 106), srgb(86, 92, 100), srgb(106, 107, 108), srgb(92, 98, 98), srgb(100, 96, 102)]
+    for k in range(6):
+        rows = np.where((y >= k * 0.15) & (y < (k + 1) * 0.15))[0]; yy = y[rows] - k * 0.15; d = (x - (k % 2) * 0.125 - 0.03 * r.random()) % 8; j = np.minimum((d / 0.25).astype(int), 31); dx = d - j * 0.25
+        base = np.array([pal[i] for i in r.integers(0, 5, 32)]) * (1 + r.normal(0, 0.07, 32))[:, None]; lift = r.normal(0, 0.0012, 32)[j]
+        side = 1 - sm(0.002, 0.007, np.minimum(dx, 0.25 - dx))[None, :]; foot = np.exp(-(0.15 - yy) / 0.013)[:, None]; lip = np.exp(-yy / 0.02)[:, None]       # the shadow under the course above, the pale edge at the foot
+        c[rows] = base[j][None] * ((1 + 0.05 * g[rows] + 0.05 * big[rows]) * (1 - 0.45 * side) * (1 - 0.5 * lip) * (1 + 0.12 * foot))[..., None]; h[rows] = 0.009 * yy[:, None] / 0.15 + lift[None] - 0.004 * side
+    put('slate', c.reshape(n, S, N, 3).mean(1), h.reshape(n, S, N).mean(1))
+
+
 def relief(mask, depth, edge=1.2):
     """A height field from a 0..1 mask with rounded edges, and the shade that gathers at its foot."""
     im = Image.fromarray((np.clip(mask, 0, 1) * 255).astype(np.uint8))
@@ -340,7 +353,7 @@ def cells():
 def main():
     COL[1648:] = srgb(150, 144, 132)
     ashlar(); panel(); granite(); stone(); wood(); key(); dentil()
-    bricks('roman', 131, srgb(186, 104, 76), 0.05, 0.32, 0.007, 0.055, 0.012); bricks('rbrick', 151, srgb(178, 98, 66), 0.075, 8 / 36, 0.009, 0.085); zinc(); cells()
+    bricks('roman', 131, srgb(186, 104, 76), 0.05, 0.32, 0.007, 0.055, 0.012); bricks('rbrick', 151, srgb(178, 98, 66), 0.075, 8 / 36, 0.009, 0.085); zinc(); slate(); cells()
     out = os.environ.get('BLD_OUT') or os.path.join(ROOT, 'public', 'models')
     im = Image.fromarray((np.clip(COL, 0, 1) * 255 + 0.5).astype(np.uint8)); im.save(os.path.join(out, 'downtown2_c.webp'), quality=88, method=6)
     im.resize((1024, 1536), Image.LANCZOS).save(os.path.join(out, 'downtown2_s.webp'), quality=86, method=6)

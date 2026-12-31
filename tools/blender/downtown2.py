@@ -47,7 +47,7 @@ def sheet_contract():
 
 
 REG, CELL = sheet_contract()
-MEAN = {'ashlar': 0xc0b7a4, 'panel': 0xd0c7b7, 'granite': 0x9b9892, 'stone': 0xcac0ad, 'wood': 0x9b683b, 'key': 0xa39b8b, 'dentil': 0x888174, 'roman': 0xa35e49, 'rbrick': 0x9c5d48, 'zinc': 0x888e92}
+MEAN = {'ashlar': 0xc0b7a4, 'panel': 0xd0c7b7, 'granite': 0x9b9892, 'stone': 0xcac0ad, 'wood': 0x9b683b, 'key': 0xa39b8b, 'dentil': 0x888174, 'roman': 0xa35e49, 'rbrick': 0x9c5d48, 'zinc': 0x888e92, 'slate': 0x585a5e}
 FIT = {'stone', 'granite', 'wood', 'key', 'dentil'}
 STRETCH = {'key', 'dentil'}
 STEP = {}                                       # strips that may only slide by whole bricks or slabs (downtown3.py)
@@ -1233,6 +1233,8 @@ def drop_hidden(ob):
         e = max(f.edges, key=lambda e: e.calc_length()); L = e.calc_length()                        # a long thin face: look all the way along it
         if L > 1.2: d = (e.verts[1].co - e.verts[0].co) / L; pts += [c + d * (L * (i / k - 0.5) * 0.96) for k in (ceil(L / 0.4),) for i in range(k + 1)]
         if f.calc_area() > 1.0: pts += [v.co.lerp(c, 0.5) for v in f.verts]
+        if L > 2.5:                                                                                  # a strip of wall mostly behind a sign: its two long edges as well
+            s = n.cross(d); w = max(abs((v.co - c).dot(s)) for v in f.verts) * 0.9; pts += [c + d * (L * (i / k - 0.5) * 0.98) + s * w * q for k in (ceil(L / 0.4),) for i in range(k + 1) for q in (-1, 1)]
         if all(tree.ray_cast(p + n * 0.004, t * x + b * y + n * z)[0] is not None for p in pts for x, y, z in HEMI): gone.append(f)
     k = len(gone); bmesh.ops.delete(bm, geom=gone, context='FACES'); bm.to_mesh(me); bm.free(); me.update(); return k
 
